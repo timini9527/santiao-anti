@@ -24,17 +24,21 @@ class AvatarPage(PersonalPage, CommonPage):
 
     def push_local_image_to_gallery(self, local_image_path: str, remote_filename: Optional[str] = None) -> str:
         """
-        将电脑本地图片推送到手机相机胶卷相册，并强制刷新系统媒体库索引，使其排在相机胶卷最前列
+        将电脑本地图片推送到设备相册，并按运行平台执行对应媒体库入库：
+        - Android：推送至 /storage/emulated/0/DCIM/Camera 并触发 MediaProvider scan_file 与 mobile: scanMedia；
+        - iOS：直接通过 XCUITest push_file 注入相册；
+        - HarmonyOS：通过 hdc file send 推送至设备相册目录（未配置 udid 时显式提示）。
         :param local_image_path: 电脑本地图片路径
         :param remote_filename: 手机端保存的文件名，默认带时间戳防止重名
-        :return: 手机上的绝对保存路径
+        :return: 设备端保存路径 / 文件名
         """
         import os
         import base64
+        import subprocess
         if not os.path.exists(local_image_path):
             raise FileNotFoundError(f"本地图片文件不存在: {local_image_path}")
 
-        logger.info(f"{LogIcon.ACTION} 📤 [Action - Avatar] 准备将本地图片推送至设备相机胶卷: {local_image_path}")
+        logger.info(f"{LogIcon.ACTION} 📤 [Action - Avatar] [{self._platform_name}] 准备推送本地图片至设备相册: {local_image_path}")
         with open(local_image_path, "rb") as f:
             b64_data = base64.b64encode(f.read()).decode("utf-8")
 
@@ -45,7 +49,34 @@ class AvatarPage(PersonalPage, CommonPage):
         if not filename.startswith("IMG_"):
             filename = f"IMG_{filename}"
 
-        # 相机胶卷标准物理存储路径 (采用 /storage/emulated/0 避免符号链接导致媒体扫描器忽略)
+        # 1. iOS 分流：XCUITest 原生 push_file 直接写入相册，严禁执行 Android adb / scanMedia
+        if self._platform_name == "ios":
+            self.driver.push_file(filename, b64_data)
+            logger.info(f"{LogIcon.SUCCESS} [iOS] 本地图片已推送至设备相册: {filename}")
+            time.sleep(0.5)
+            return filename
+
+        # 2. HarmonyOS 分流：通过 hdc file send 推送至系统相册目录
+        if self._platform_name == "harmonyos":
+            udid = getattr(self.driver, "_factory_udid", None) or (
+                getattr(self.driver, "capabilities", None) or {}
+            ).get("udid")
+            remote_path = f"/storage/media/100/local/files/Pictures/{filename}"
+            hdc_cmd = ["hdc"]
+            if udid:
+                hdc_cmd.extend(["-t", str(udid)])
+            subprocess.run(
+                [*hdc_cmd, "file", "send", os.path.abspath(local_image_path), remote_path],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+            )
+            logger.info(f"{LogIcon.SUCCESS} [HarmonyOS] 本地图片已通过 hdc 推送至设备目录: {remote_path}")
+            time.sleep(0.5)
+            return remote_path
+
+        # 3. Android 链路：推送至相机胶卷并通过 MediaProvider scan_file + scanMedia 实时入库
         remote_dir = "/storage/emulated/0/DCIM/Camera"
         remote_path = f"{remote_dir}/{filename}"
 
@@ -60,7 +91,6 @@ class AvatarPage(PersonalPage, CommonPage):
         # 2. 媒体库核心注册：通过宿主机本地 ADB 触发 Android 系统 ContentProvider 官方 scan_file 入库
         # 这是 Android 10+ 官方提供的标准入库方式，彻底解决媒体库 datetaken 为 NULL、非重启不刷新的系统限制
         try:
-            import subprocess
             udid = getattr(self.driver, "_factory_udid", None) or self.driver.capabilities.get("udid")
             adb_cmd = ["adb"]
             if udid:
@@ -77,7 +107,6 @@ class AvatarPage(PersonalPage, CommonPage):
         except Exception as adb_err:
             logger.debug(f"{LogIcon.WARN} 官方 scan_file 入库执行跳过: {adb_err}")
 
-        # 3. 辅助降级扩展调用：UiAutomator2 原生 scanMedia
         try:
             self.driver.execute_script("mobile: scanMedia", {"filepath": remote_path})
         except Exception:

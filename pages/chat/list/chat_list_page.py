@@ -1,10 +1,6 @@
 import time
-from typing import Optional, Literal
-from appium.webdriver.common.appiumby import AppiumBy
+from typing import Optional
 from appium.webdriver.webelement import WebElement
-from selenium.webdriver.common.by import By
-from common.base_page import BasePage 
-from pages.home.home_page import HomePage
 from locators.home.home_locator import HomeLocator as HL
 from pages.chat.core.chat_page import ChatPage
 import allure
@@ -59,7 +55,7 @@ class ChatListPage(ChatPage):
             if session_elems:
                 for elem in session_elems:
                     try:
-                        elem_text = self.clean_ui_text(elem.text.strip())
+                        elem_text = self.clean_ui_text(self.read_element_attr(elem, "text").strip())
                         target_name_clean = self.clean_ui_text(target_name.strip())
                         if match_type == "exact" and target_name_clean == elem_text:
                             return elem
@@ -93,8 +89,10 @@ class ChatListPage(ChatPage):
         chat_rows = self.find_elements(HL.CONVERSATION_ITEM, timeout=3, raise_exception=False)
         for row in chat_rows:
             try:
-                name_elem = row.find_element(*HL.CONVERSATION_NAME)
-                elem_text = name_elem.text.strip()
+                name_elems = self.find_child_elements(row, HL.CONVERSATION_NAME)
+                if not name_elems:
+                    continue
+                elem_text = self.read_element_attr(name_elems[0], "text").strip()
                 if match_type == "exact" and elem_text == target_name:
                     return row
                 elif match_type == "partial" and target_name in elem_text:
@@ -303,7 +301,7 @@ class ChatListPage(ChatPage):
         while time.time() < end_time:
             elements = self.find_elements(HL.CONVERSATION_NAME, timeout=1, raise_exception=False)
             if elements:
-                names = self.clean_ui_text([e.get_attribute("text") for e in elements if e])
+                names = self.clean_ui_text([self.read_element_attr(e, "text") for e in elements if e])
                 if names and names[0] == expect_name:
                     return True
             time.sleep(0.3)

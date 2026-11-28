@@ -93,3 +93,14 @@ class CommonAlbumLocator:
 
     PHOTO_CHECK_BUTTON_LONG_WEBP_GIF = PHOTO_CHECK_BUTTON_IMAGE_LONG_WEBP_GIF
     PHOTO_ONLY_VIDEO_ITEM = PHOTO_VIDEO_ITEM
+
+    # 系统或第三方裁剪库兜底确认/取消按钮（从 album_page 下沉归口）
+    SYSTEM_CROP_CONFIRM_BTN = (
+        AppiumBy.XPATH,
+        "//*[@text='确定' or @text='完成' or @text='保存' "
+        "or contains(@resource-id, 'ok') or contains(@resource-id, 'confirm') or contains(@resource-id, 'save')]",
+    )
+    SYSTEM_CROP_CANCEL_BTN = (
+        AppiumBy.XPATH,
+        "//*[@text='取消' or contains(@resource-id, 'cancel')]",
+    )

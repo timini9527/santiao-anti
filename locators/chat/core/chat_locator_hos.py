@@ -1,4 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
+from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.hos_by import HosBy
 
 
@@ -8,6 +9,11 @@ class _ChatLocatorHos:
     底层原生支持 ArkUI 控件标签 (Text, Button, Image, List, ListItem, TextInput, TextArea, Row, Column, Stack, Flex, NavDestination 等)
     全面覆盖聊天页面消息流、输入交互、多媒体气泡、顶部导航、加号面板与长按上下文操作。
     """
+
+    PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
+    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN
+    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE
+    TOP_TITLE = _CommonLocatorHos.TOP_TV_TITLE
 
     # ==================================================================================================================
     # 1. 聊天页面基础列表与行容器 (Message List & Item Rows)

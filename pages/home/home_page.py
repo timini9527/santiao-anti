@@ -803,8 +803,7 @@ class HomePage(BasePage):
             bool: 是否操作成功
         """
         logger.info(f"{LogIcon.FIND} 👤 [Action - Home] 好友页面 - 准备查找并点击好友: {name}")
-        from appium.webdriver.common.appiumby import AppiumBy
-        locator = (AppiumBy.XPATH, f'//*[@resource-id="{HomeLocator.PACKAGE_ID}/tv_name" and @text="{name}"]')
+        locator = HomeLocator.get_contact_by_name(name)
         try:
             self.click(locator, timeout=5)
             logger.info(f"{LogIcon.SUCCESS} 👤 [Action - Home] 好友页面 - 找到并点击好友成功: {name}")

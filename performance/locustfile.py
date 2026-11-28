@@ -65,6 +65,9 @@ def generate_dynamic_tasks() -> Dict[Callable, int]:
         headers: Dict[str, Any] = iface.get("headers") or {}
         params: Dict[str, Any] = iface.get("params") or {}
         body: Dict[str, Any] = iface.get("body") or {}
+        expected_code: Any = iface.get("expected_code")
+        code_field: str = str(iface.get("code_field") or "code")
+        expected_text: str = str(iface.get("expected_text") or "")
 
         # 利用闭包固定当前接口的所有上下文参数
         def create_task_closure(
@@ -74,6 +77,9 @@ def generate_dynamic_tasks() -> Dict[Callable, int]:
             req_headers: Dict[str, Any] = headers,
             req_params: Dict[str, Any] = params,
             req_body: Dict[str, Any] = body,
+            req_expected_code: Any = expected_code,
+            req_code_field: str = code_field,
+            req_expected_text: str = expected_text,
         ) -> Callable:
             def single_api_task(user: FastHttpUser) -> None:
                 display_name = f"[{req_method}] {req_name}"
@@ -89,13 +95,45 @@ def generate_dynamic_tasks() -> Dict[Callable, int]:
                     kwargs["json"] = req_body
 
                 with user.client.request(req_method, req_path, **kwargs) as response:
-                    # 状态码校验 (2xx 与 3xx 判定为请求成功)
-                    if 200 <= response.status_code < 400:
-                        response.success()
-                    elif response.status_code == 0:
+                    # 1. HTTP 状态码校验
+                    if response.status_code == 0:
                         response.failure("网络连接拒绝或超时 (Connection Refused/Timeout)")
-                    else:
+                        return
+                    if not (200 <= response.status_code < 400):
                         response.failure(f"HTTP错误码: {response.status_code}")
+                        return
+
+                    # 2. 业务码与关键响应内容校验（杜绝 HTTP 200 但业务失败的假绿压测）
+                    if req_expected_text and req_expected_text not in (response.text or ""):
+                        response.failure(f"响应体未包含预期文本: {req_expected_text}")
+                        return
+
+                    content_type = str(response.headers.get("Content-Type") or "").lower()
+                    if req_expected_code is not None or "application/json" in content_type:
+                        try:
+                            payload = response.json()
+                        except Exception as json_err:
+                            if req_expected_code is not None:
+                                response.failure(f"预期 JSON 响应但解析失败: {json_err}")
+                                return
+                            payload = None
+
+                        if isinstance(payload, dict) and req_code_field in payload:
+                            actual_code = payload.get(req_code_field)
+                            if req_expected_code is not None:
+                                if actual_code != req_expected_code:
+                                    response.failure(
+                                        f"业务码不匹配: 预期 {req_code_field}={req_expected_code}, 实际 {actual_code}"
+                                    )
+                                    return
+                            elif actual_code not in (0, 200, "0", "200"):
+                                response.failure(f"业务错误码: {req_code_field}={actual_code}")
+                                return
+                        elif req_expected_code is not None:
+                            response.failure(f"JSON 响应缺少预期业务码字段: {req_code_field}")
+                            return
+
+                    response.success()
 
             single_api_task.__name__ = f"task_{index}_{req_method}_{req_name}"
             return single_api_task

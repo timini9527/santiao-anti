@@ -26,6 +26,7 @@ class ChatEmojiLocator(ChatLocator):
     EMOJI_PACKAGE_IMG = (AppiumBy.ID, EMOJI_PACKAGE_ID)
     EMOJI_NAME_ID = f'{PACKAGE_ID}/emoji_name'           # 表情包标题名字 new UiSelector().text("蟑小螂")
     EMOJI_PACKAGE_NAME = (AppiumBy.ID, EMOJI_NAME_ID)
+    EMOJI_PACKAGE_ROW = (AppiumBy.XPATH, f'//*[@resource-id="{EMOJI_NAME_ID}"]/..')  # 表情包单行父容器（供同行 DOM 绑定）
     EMOJI_PACKAGE_ADDED_ID = f'{PACKAGE_ID}/emoji_added' # 已添加图标
     EMOJI_PACKAGE_ADDED = (AppiumBy.ID, EMOJI_PACKAGE_ADDED_ID)
     # 精确获取已添加的图标

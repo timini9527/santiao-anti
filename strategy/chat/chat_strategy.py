@@ -1,7 +1,7 @@
 import os
 import json
 from dataclasses import dataclass
-from typing import List, Optional, Union, Tuple
+from typing import Any, List, Optional, Union, Tuple
 
 from locators.chat.core.chat_locator import ChatLocator
 from locators.home.home_locator import HomeLocator
@@ -302,19 +302,19 @@ class BubbleMessageScenario:
     desc: str                       # 场景描述
     message_content: str            # 发送的消息内容
     is_sender: bool                 # 是否为发送方-True，False-为接收方
-    bubble_locator: str             # 气泡定位器ID
-    avatar_locator: tuple           # 头像定位器
-    status_locator: Optional[tuple] = None  # 状态标志定位器 (如发送成功/已读，仅发送方常用)
+    bubble_locator: Any             # 气泡定位器（支持 LazyLocator 延迟跨端解析）
+    avatar_locator: Any             # 头像定位器（支持 LazyLocator 延迟跨端解析）
+    status_locator: Optional[Any] = None  # 状态标志定位器 (如发送成功/已读，仅发送方常用)
 
     def __str__(self):
         return self.desc
 
-# --- 定义具体气泡策略实例 ---
+# --- 定义具体气泡策略实例（统一使用 LazyLocator，解除导入期锁死 Android）---
 SENDER_BUBBLE_STRATEGY = BubbleMessageScenario(
     desc="发送方气泡验证",
     message_content="这是发送方测试消息",
     is_sender=True,
-    bubble_locator=ChatLocator.AVATAR_ID,
+    bubble_locator=ChatLocator.MESSAGE_LAYOUT_ITEM,
     avatar_locator=ChatLocator.AVATAR_ITEM,
     status_locator=None
 )
@@ -322,7 +322,7 @@ RECEIVER_BUBBLE_STRATEGY = BubbleMessageScenario(
     desc="接收方气泡验证",
     message_content="这是接收方测试消息",
     is_sender=False,
-    bubble_locator=ChatLocator.AVATAR_ID,
+    bubble_locator=ChatLocator.MESSAGE_LAYOUT_ITEM,
     avatar_locator=ChatLocator.AVATAR_ITEM,
     status_locator=None
 )

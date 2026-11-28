@@ -104,6 +104,16 @@ class _CommonLoactroAndroid:
         f"//*[@resource-id='{PACKAGE_ID}/toast_message' or @class='android.widget.Toast']",
     )
 
+    # --------------------------------------------------------------------------
+    # 6. 动态参数化通用定位器工厂
+    # --------------------------------------------------------------------------
+    @classmethod
+    def get_element_by_text(cls, text: str, exact: bool = True) -> tuple[str, str]:
+        """按可见文本动态构造 Android 原生 UiAutomator 定位器（exact=True 精确匹配，False 模糊包含）。"""
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+        method = "text" if exact else "textContains"
+        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().{method}("{escaped}")')
+
 
 from core.locator_manager import DynamicLocatorMeta
 from locators.common.common_locator_hos import _CommonLocatorHos

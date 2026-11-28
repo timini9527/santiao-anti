@@ -1,6 +1,5 @@
 import time
 from typing import Optional, List, Tuple
-from appium.webdriver.common.appiumby import AppiumBy
 from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
@@ -509,13 +508,12 @@ class MomentsPage(BasePage):
                     logger.info(f"{LogIcon.SETUP} 点击候选评论项以探测删除权限")
                     self.click(item)
                     time.sleep(0.5)
-                    delete_btn = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("删除")')
-                    if self.is_element_exist(delete_btn, timeout=2, raise_exception=False):
+                    if self.find_by_text("删除", exact=True, timeout=2) is not None:
                         logger.info(f"{LogIcon.FIND} 探测到此项为自己发布的评论，保持点击状态")
                         return
                     else:
                         logger.info(f"{LogIcon.FIND} 探测到此项非自己发送的评论，正在返回重试下一条")
-                        self.driver.back()
+                        self.back(prefer_ui=False)
                         time.sleep(0.5)
             logger.warning(f"{LogIcon.WARN} 未能成功探测到属于自己的评论")
 

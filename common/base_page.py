@@ -2,7 +2,7 @@ import os
 import re
 import time
 import allure
-from typing import Union, List
+from typing import Any, List, Optional, Tuple, Union
 from contextlib import contextmanager
 from selenium.common.exceptions import (
     NoSuchElementException,
@@ -16,7 +16,11 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
-from core.locator_manager import LocatorPlatformManager
+from core.locator_manager import (
+    LazyLocator,
+    LocatorPlatformManager,
+    validate_locator_for_platform,
+)
 from core.logger_utils import logger, LogIcon
 from utils.except_utils import catch_exception, check_element_status, catch_elements_exception
 from appium.webdriver.common.appiumby import AppiumBy
@@ -122,14 +126,24 @@ class BasePage:
         """获取当前页面绑定的设备平台"""
         return self._platform_name
 
+    def _resolve_locator(self, locator: Any) -> Tuple[str, str]:
+        """
+        基于当前 Page 实例固化的 self._platform_name 实时解析目标平台定位器：
+        1. 若传入 LazyLocator，按实例平台解析真实 (strategy, value) 元组；
+        2. 若传入静态定位器元组，执行跨端合法性校验，在 iOS / 鸿蒙上提前拦截 Android 专属定位器。
+        """
+        if isinstance(locator, LazyLocator):
+            return locator.resolve(self._platform_name)
+        return validate_locator_for_platform(locator, self._platform_name)
+
     # 使用装饰器包裹，自动处理异常和日志
     @catch_exception
-    def find_element(self, locator: tuple, condition: str = "visibility",
+    def find_element(self, locator: Any, condition: str = "visibility",
                      timeout: int | float = 10, raise_exception: bool = True,
                      expect_missing: bool = False) -> WebElement | None:
         """
         查找并返回单个目标元素，用于后续点击、输入或属性读取
-        :param locator: 元素定位 tuple 格式
+        :param locator: 元素定位 tuple 或 LazyLocator 对象
         :param condition: 等待条件，默认 'visibility' (可见)，可选 'clickable' (可见且可交互)、'presence' (存在于 DOM)
         :param timeout: 超时时间（秒，支持浮点短超时）
         :param raise_exception: 超时未找到时是否按错误级别记录日志（False 为静默探测模式；超时均由装饰器兜底返回 None）
@@ -140,6 +154,7 @@ class BasePage:
             raise ValueError(f"不支持的元素等待条件: {condition!r}，可选值为 'visibility' / 'clickable' / 'presence'")
 
         LocatorPlatformManager.set_thread_platform(self._platform_name)
+        locator = self._resolve_locator(locator)
         logger.info(f"{LogIcon.FIND} 正在查找元素: {locator} (模式: {condition})")
 
         poll_interval = min(0.2, max(0.05, float(timeout))) if timeout and timeout > 0 else 0.05
@@ -177,11 +192,11 @@ class BasePage:
         return wait.until(EC.presence_of_element_located(locator))
 
     @catch_elements_exception
-    def find_elements(self, locator: tuple, condition: str = 'visibility', timeout: int | float = 10,
+    def find_elements(self, locator: Any, condition: str = 'visibility', timeout: int | float = 10,
                       raise_exception: bool = True, expect_missing: bool = False) -> list[WebElement]:
         """
         查找并返回匹配的元素列表（保留长列表中当前屏幕可见的子集，避免因滚出屏幕元素导致整体失败）
-        :param locator: 元素定位 tuple 格式
+        :param locator: 元素定位 tuple 或 LazyLocator 对象
         :param condition: 等待条件，默认 'visibility' (至少一个可见并返回全部可见项)，可选 'clickable' (可见且可交互)、'presence' (存在于 DOM)
         :param timeout: 超时时间（秒，支持浮点短超时）
         :param raise_exception: 超时未找到时是否按错误级别记录日志（False 为静默探测模式；超时均由装饰器兜底返回 []）
@@ -192,6 +207,7 @@ class BasePage:
             raise ValueError(f"不支持的元素列表等待条件: {condition!r}，可选值为 'visibility' / 'clickable' / 'presence'")
 
         LocatorPlatformManager.set_thread_platform(self._platform_name)
+        locator = self._resolve_locator(locator)
         logger.info(f"{LogIcon.FIND} 正在查找元素: {locator} (模式: {condition})")
 
         poll_interval = min(0.2, max(0.05, float(timeout))) if timeout and timeout > 0 else 0.05
@@ -249,75 +265,92 @@ class BasePage:
             logger.warning(f"{LogIcon.WARN} 元素不存在: {locator}")
         return is_exist
 
-    def wait_until_element_disappear(self, locator: tuple, timeout: int = 10) -> bool:
+    def wait_until_element_disappear(self, locator: Any, timeout: int = 10) -> bool:
         """
         等待某个元素从页面上彻底消失（用于处理加载图标、发送状态等）。
-        :param locator: 定位器元组
+        :param locator: 定位器元组或 LazyLocator
         :param timeout: 最大等待时间
         :return: 元素成功消失返回 True，超时仍存在返回 False
         """
+        resolved_locator = self._resolve_locator(locator)
         try:
-            logger.info(f"{LogIcon.WAIT} 等待元素消失: {locator}")
+            logger.info(f"{LogIcon.WAIT} 等待元素消失: {resolved_locator}")
             WebDriverWait(self.driver, timeout, poll_frequency=0.5).until(
-                EC.invisibility_of_element_located(locator)
+                EC.invisibility_of_element_located(resolved_locator)
             )
             return True
         except Exception:
-            logger.warning(f"{LogIcon.WARN} 元素在 {timeout}s 内未能从页面消失: {locator}")
+            logger.warning(f"{LogIcon.WARN} 元素在 {timeout}s 内未能从页面消失: {resolved_locator}")
             return False
 
-    def wait_for_element(self, locator: tuple, timeout: int = 15, interval: float = 1.0,
-                         text: str = None) -> bool:
+    def wait_for_element(self, locator: Any, timeout: int = 15, interval: float = 1.0,
+                         text: Optional[str] = None) -> bool:
         """轮询等待元素出现（用于撤回/警告/禁言等异步上屏的场景）
         与 find_element 的区别：本方法用"短超时多次轮询"而非"一次等满"，
         且恒返回 bool 不抛异常、不触发失败截图，适合赌异步时机的等待点，
         从根上替代"裸 find_element 等满 10s 静默失败 → 下一步对 None 操作崩溃"的反模式。
 
-        :param locator: 定位器元组
+        :param locator: 定位器元组或 LazyLocator
         :param timeout: 总最大等待时间（秒）
         :param interval: 每轮探测间隔（秒）
         :param text: 可选，要求元素文本包含此子串才算命中（用于等"特定内容"的消息）
         :return: 命中返回 True，超时未命中返回 False
         """
-        logger.info(f"{LogIcon.WAIT} 轮询等待元素出现: {locator} (总超时 {timeout}s, 间隔 {interval}s"
+        resolved_locator = self._resolve_locator(locator)
+        logger.info(f"{LogIcon.WAIT} 轮询等待元素出现: {resolved_locator} (总超时 {timeout}s, 间隔 {interval}s"
                     f"{', 文本含 ' + repr(text) if text else ''})")
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                elements = self.driver.find_elements(*locator)
+                elements = self.driver.find_elements(*resolved_locator)
                 for el in elements:
                     if text is None:
-                        logger.info(f"{LogIcon.SUCCESS} 已检测到目标元素: {locator}")
+                        logger.info(f"{LogIcon.SUCCESS} 已检测到目标元素: {resolved_locator}")
                         return True
-                    if text in (el.text or ""):
+                    if text in self.read_element_attr(el, "text"):
                         logger.info(f"{LogIcon.SUCCESS} 已检测到包含文本【{text}】的元素")
                         return True
             except Exception:
                 # 探测期间的 stale / 查找异常都忽略，继续下一轮轮询
                 pass
             time.sleep(interval)
-        logger.warning(f"{LogIcon.WARN} 等待 {timeout}s 仍未检测到目标元素: {locator}"
+        logger.warning(f"{LogIcon.WARN} 等待 {timeout}s 仍未检测到目标元素: {resolved_locator}"
                        f"{'（文本含 ' + repr(text) + '）' if text else ''}")
         return False
 
 
     def read_element_attr(self, element: WebElement, attr: str = "text") -> str:
-        """从已定位的 WebElement 读取属性，统一兼容 iOS 无原生 text 属性的回退顺序"""
+        """从已定位的 WebElement 读取属性，统一兼容三端 text 与 id/resource-id 属性差异"""
         if self._platform_name == "ios" and attr == "text":
             for ios_attr in ("label", "name", "value"):
                 candidate = element.get_attribute(ios_attr)
                 if candidate:
                     return str(candidate)
             return str(element.text or "")
+        if attr in ("resource-id", "id"):
+            if self._platform_name == "ios":
+                for ios_id_attr in ("name", "label"):
+                    candidate = element.get_attribute(ios_id_attr)
+                    if candidate:
+                        return str(candidate)
+                return ""
+            if self._platform_name == "harmonyos":
+                for hos_id_attr in ("id", "key"):
+                    candidate = element.get_attribute(hos_id_attr)
+                    if candidate:
+                        return str(candidate)
+                return ""
+            return str(element.get_attribute("resource-id") or "")
         return element.get_attribute(attr) or ""
 
-    def find_child_elements(self, parent_el: WebElement, child_locator: tuple) -> list[WebElement]:
-        """在指定父容器 WebElement 作用域内查找所有匹配子元素，用于弹窗/列表项局部隔离查找"""
+    def find_child_elements(self, parent_el: WebElement, child_locator: Any = None) -> list[WebElement]:
+        """在指定父容器 WebElement 作用域内查找所有匹配子元素（不传 child_locator 时返回直接子元素列表）"""
         LocatorPlatformManager.set_thread_platform(self._platform_name)
+        resolved_locator = (AppiumBy.XPATH, "./*") if child_locator is None else self._resolve_locator(child_locator)
         try:
-            return parent_el.find_elements(*child_locator) or []
+            return parent_el.find_elements(*resolved_locator) or []
         except Exception as e:
-            logger.debug(f"{LogIcon.FIND} 容器内子元素查找异常 ({child_locator}): {e}")
+            logger.debug(f"{LogIcon.FIND} 容器内子元素查找异常 ({resolved_locator}): {e}")
             return []
 
     def click_element(self, element: WebElement, desc: str = "") -> None:
@@ -554,7 +587,7 @@ class BasePage:
             logger.error(f"{LogIcon.FAIL} 物理按键输入失败，未找到元素: {target}")
             raise NoSuchElementException(f"无法输入，元素未找到: {target}")
         if clear:
-            ele.clear()
+            self.clear_input_element(ele)
         ActionChains(self.driver).click(ele).send_keys(text).perform()
         logger.info(f"{LogIcon.ACTION} ActionChains 物理键盘按键输入成功: {text}")
         return True
@@ -582,21 +615,69 @@ class BasePage:
 
 
     @allure.step("智能UI安全返回")
-    def back(self, prefer_ui: bool = True, timeout: float = 0.3):
+    def back(self, prefer_ui: bool = True, timeout: float = 0.3) -> None:
         """
-        标准智能安全返回（以应用 UI 导航栈为绝对核心）：
-        1. 软键盘抑制：若软键盘处于开启状态，先行收起，防止遮挡。
-        2. UI 按钮精准回退：极速定位并点击页面顶部左上角 UI 返回按钮（精准回退 Fragment 栈）。
-        3. 系统返回极简兜底：若未找到 UI 按钮，仅在必要时执行一次系统返回。
+        三端统一智能安全返回（以应用 UI 导航栈为核心，兼容 Android / iOS / HarmonyOS）：
+        1. 软键盘抑制：检测到软键盘打开时先行尝试收起，防止遮挡页面控件；
+        2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
+        3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
         """
-        # 1. 优先执行系统返回 driver.back()
+        # 1. 软键盘若开启则先轻量收起（避免阻塞导航返回）
+        try:
+            if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
+                self.driver.hide_keyboard()
+                time.sleep(0.15)
+        except Exception:
+            pass
+
+        # 2. UI 顶部返回按钮优先回退（iOS / 鸿蒙尤须优先走页面导航栈）
+        if prefer_ui:
+            try:
+                back_btn = self.find_element(
+                    CommonLocator.TOP_IV_BACK_BTN,
+                    condition="visibility",
+                    timeout=min(0.4, max(0.2, float(timeout))),
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                if back_btn is not None:
+                    self._fast_click_element(back_btn)
+                    logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过顶部 UI 返回按钮安全回退")
+                    if timeout > 0:
+                        time.sleep(timeout)
+                    return
+            except Exception as ui_err:
+                logger.debug(f"{LogIcon.WARN} 顶部 UI 返回按钮探测异常，回落系统返回: {ui_err}")
+
+        # 3. 系统返回兜底
         try:
             self.driver.back()
-            logger.info(f"{LogIcon.ACTION} 执行系统返回 driver.back()")
-            time.sleep(timeout)
+            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 执行系统返回 driver.back()")
+            if timeout > 0:
+                time.sleep(timeout)
             return
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 系统返回未响应或执行失败: {e}")
+            # iOS 兜底：左缘右滑手势返回
+            if self._platform_name == "ios":
+                try:
+                    size = self.driver.get_window_size()
+                    w, h = int(size.get("width", 390)), int(size.get("height", 844))
+                    self.driver.execute_script(
+                        "mobile: dragFromToForDuration",
+                        {
+                            "duration": 0.25,
+                            "fromX": 8,
+                            "fromY": int(h * 0.5),
+                            "toX": int(w * 0.72),
+                            "toY": int(h * 0.5),
+                        },
+                    )
+                    logger.info(f"{LogIcon.ACTION} [ios] 系统返回失败，已通过左缘右滑手势兜底返回")
+                    if timeout > 0:
+                        time.sleep(timeout)
+                except Exception as swipe_err:
+                    logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
 
     @allure.step("匹配所有 Toast 弹窗")
     def toast_message(self, expected_toast: str = "", timeout: float = 3.0) -> str:
@@ -614,7 +695,7 @@ class BasePage:
         """
         from utils.cv_recognition.ocr_utils import OcrUtils
 
-        locator = CommonLocator.TOAST_MSG
+        locator = self._resolve_locator(CommonLocator.TOAST_MSG)
         logger.info(f"{LogIcon.WAIT} 开始监听提示框 (期望值: '{expected_toast}', 超时: {timeout}s)")
         
         # 1. 优先通道：XML 定位器快速轮询探测
@@ -625,12 +706,9 @@ class BasePage:
                     EC.presence_of_element_located(locator)
                 )
                 try:
-                    toast_text = element.text
+                    toast_text = self.read_element_attr(element, "text") or (element.text or "")
                 except Exception:
-                    try:
-                        toast_text = element.get_attribute("text")
-                    except Exception:
-                        toast_text = ""
+                    toast_text = ""
                 
                 if toast_text:
                     if expected_toast:
@@ -776,36 +854,39 @@ class BasePage:
         return int(rect['x'] + rect['width'] / 2), int(rect['y'] + rect['height'] / 2)
     
     @allure.step("通过坐标进行点击: {x}, {y}")
-    def click_by_coordinate(self, x: int | float, y: int | float):
-        """ 点击固定坐标 """
-        self.driver.tap([(x, y)])
-        logger.info(f"{LogIcon.ACTION} 通过坐标进行点击，点击坐标: {x}, {y}")
-
+    def click_by_coordinate(self, x: int | float, y: int | float) -> None:
+        """跨平台点击固定坐标（统一复用 tap_point，避免废弃 driver.tap 在 iOS/鸿蒙下失效）。"""
+        self.tap_point(x=x, y=y, duration=80)
+        logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过坐标进行点击，点击坐标: ({x}, {y})")
 
     @allure.step("长按元素，获取弹窗")
-    @allure.step("有多条数据存在时, 长按某一条, 获取弹窗")
     def long_press_action(self, found_ele: WebElement, hold_time: int = 1000) -> None:
         """
-        长按元素，兼容鸿蒙原生长按、Appium longClickGesture 与 W3C Action
+        三端统一长按元素（Android longClickGesture / iOS touchAndHold / HarmonyOS 坐标 longClickGesture），
+        异常时自动回退至 W3C Action 中心点长按。
         """
-        native_long_click = getattr(found_ele, "long_click", None)
-        if getattr(found_ele, "_is_harmony_element", False) and callable(native_long_click):
-            # 鸿蒙元素自身负责坐标校验和恢复代理转发，不进入 Appium/W3C 调用链。
-            native_long_click()
-            logger.info(f"{LogIcon.SUCCESS} 使用鸿蒙原生元素长按成功")
-            time.sleep(0.5)
-            return
-
         try:
-            # 1. 优先使用 Appium 原生的 longClickGesture 绕过 USB 模拟限制与坐标序列化错误
-            self.driver.execute_script(
-                'mobile: longClickGesture',
-                {'elementId': found_ele.id, 'duration': hold_time}
-            )
-            logger.info(f"{LogIcon.SUCCESS} 使用 Appium 原生 longClickGesture 成功长按元素")
+            if self._platform_name == "ios":
+                self.driver.execute_script(
+                    "mobile: touchAndHold",
+                    {"elementId": found_ele.id, "duration": max(0.5, hold_time / 1000.0)},
+                )
+                logger.info(f"{LogIcon.SUCCESS} [ios] 使用 XCUITest mobile: touchAndHold 长按元素成功")
+            elif self._platform_name == "harmonyos":
+                x, y = self.get_element_center(found_ele)
+                self.driver.execute_script(
+                    "mobile: longClickGesture",
+                    {"x": int(x), "y": int(y), "duration": int(hold_time)},
+                )
+                logger.info(f"{LogIcon.SUCCESS} [harmonyos] 使用鸿蒙原生 mobile: longClickGesture 长按成功: ({x}, {y})")
+            else:
+                self.driver.execute_script(
+                    "mobile: longClickGesture",
+                    {"elementId": found_ele.id, "duration": int(hold_time)},
+                )
+                logger.info(f"{LogIcon.SUCCESS} [android] 使用 Appium 原生 longClickGesture 长按元素成功")
         except Exception as e:
-            logger.warning(f"{LogIcon.WARN} Appium 原生 longClickGesture 失败: {e}，尝试 W3C Action 坐标长按")
-            # 2. 备用方案：采用精准中心点坐标的 W3C Action 链，规避越界报错
+            logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 原生长按失败: {e}，尝试 W3C Action 坐标长按")
             try:
                 x, y = self.get_element_center(found_ele)
                 actions = ActionBuilder(self.driver)
@@ -817,7 +898,7 @@ class BasePage:
                 actions.pointer_action.pause(hold_time / 1000.0)
                 actions.pointer_action.pointer_up()
                 actions.perform()
-                logger.info(f"{LogIcon.SUCCESS} 使用 W3C Action 坐标长按成功")
+                logger.info(f"{LogIcon.SUCCESS} [{self._platform_name}] 使用 W3C Action 坐标长按成功")
             except Exception as w3c_err:
                 logger.error(f"{LogIcon.FAIL} 长按操作彻底失败: {w3c_err}")
                 raise w3c_err
@@ -871,36 +952,39 @@ class BasePage:
         actions.perform()
 
     @allure.step("执行滑动操作，A->B 任意区域")
-    def perform_gesture(self, start_elem, end_elem):
+    def perform_gesture(
+        self,
+        start_elem: WebElement,
+        end_elem: WebElement,
+        hold_duration: float = 0.5,
+        hover_duration: float = 1.0,
+    ) -> None:
         """
         执行滑动操作，从 A->B 任意区域
         :param start_elem: 起始元素
         :param end_elem: 结束元素
+        :param hold_duration: 起点按下停顿时长（秒，默认 0.5s）
+        :param hover_duration: 终点悬停停顿时长（秒，默认 1.0s）
         """
-        # 起点 (计算麦克风中心点)
         start_x, start_y = self.get_element_center(start_elem)
-        
-        # 终点 (计算试听区域中心点)
         end_x, end_y = self.get_element_center(end_elem)
 
-        actions, touch_input = self.init_w3c_actions()
-        
-        # 步骤 A：手指移动到麦克风并按下
+        actions, _ = self.init_w3c_actions()
+
+        # 步骤 A：手指移动到起点并按下停顿
         actions.w3c_actions.pointer_action.move_to_location(start_x, start_y)
         actions.w3c_actions.pointer_action.pointer_down()
-        actions.w3c_actions.pointer_action.pause(5) # 按住麦克风 0.5 秒录点声音
-        
-        # 步骤 B：手指滑动到试听区域 (假设用 0.5 秒滑过去)
-        # 注意：如果直线滑过去会触发"上滑取消"，可能需要拐弯滑，根据实际App交互调整
+        if hold_duration > 0:
+            actions.w3c_actions.pointer_action.pause(hold_duration)
+
+        # 步骤 B：手指滑动到终点区域
         actions.w3c_actions.pointer_action.move_to_location(end_x, end_y)
-        
-        # 步骤 C：【核心】在试听区域上方悬停停顿 3 秒！(给主线程留出抓取 UI 的时间)
-        actions.w3c_actions.pointer_action.pause(3.0) 
-        
-        # 步骤 D：松开手指
+
+        # 步骤 C：在终点上方悬停停顿后松手
+        if hover_duration > 0:
+            actions.w3c_actions.pointer_action.pause(hover_duration)
+
         actions.w3c_actions.pointer_action.pointer_up()
-        
-        # 执行整套动作
         actions.perform()
     
     @allure.step("跨平台坐标强点 (模拟人类手指真实触摸)")
@@ -990,82 +1074,41 @@ class BasePage:
         return is_changed, current_source
 
     @allure.step("检查指定区域的 DOM 是否发生变化")
-    def is_element_source_changed(self, locator: tuple, last_element_source: str) -> tuple[bool, str]:
+    def is_element_source_changed(self, locator: Any, last_element_source: str) -> tuple[bool, str]:
         """
-        判断指定区域的内容/布局是否有变化 (用于控制滑动翻页结束)。
-        [优化重构]：优先采用轻量级子元素属性与坐标签名算法，避免每次都获取并全量解析整页 XML。
-        若获取子元素异常，自动降级回退到 XML 全量解析兜底。
+        判断指定容器区域的内容/布局是否有变化 (用于控制列表滑动触底判定)。
+        三端全定位策略无关实现：
+        1. 先按实例平台解析并定位容器元素本身（兼容 Android/iOS/鸿蒙全部定位策略，不在 BasePage 硬拆 ID/XPath）；
+        2. 优先读取容器内直接子节点的文本与 Y 坐标生成轻量签名；
+        3. 若容器不可达或当前驱动不支持相对子查找，自动降级至全页 DOM 源码比对。
         """
-        # 1. 尝试使用极速子元素状态签名方式 (首选，耗时约 50ms)
         try:
-            child_loc = None
-            if locator[0] == AppiumBy.ID:
-                child_loc = (AppiumBy.XPATH, f'//*[@resource-id="{locator[1]}"]/*')
-            elif locator[0] == AppiumBy.XPATH:
-                base_xpath = locator[1].rstrip('/')
-                child_loc = (AppiumBy.XPATH, f'{base_xpath}/*')
-
-            if child_loc:
-                elements = self.find_elements(child_loc, timeout=2, raise_exception=False, expect_missing=True)
-                features = []
-                for el in elements:
+            container = self.find_element(
+                locator,
+                condition="presence",
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if container is not None:
+                children = container.find_elements(AppiumBy.XPATH, "./*") or []
+                features: list[str] = []
+                for el in children:
                     try:
-                        text = el.text or ""
-                        res_id = el.get_attribute("resource-id") or ""
-                        y = el.rect.get("y", 0)
-                        features.append(f"{res_id}_{text}_{y}")
+                        text = self.read_element_attr(el, "text")
+                        y = (el.rect or {}).get("y", 0)
+                        features.append(f"{text}_{y}")
                     except Exception:
-                        pass
+                        continue
                 if features:
                     signature = "|".join(features)
                     is_changed = (signature != last_element_source) if last_element_source else True
                     logger.info(f"{LogIcon.FIND} 区域子元素状态是否变化: {is_changed} (签名长度: {len(signature)})")
                     return is_changed, signature
         except Exception as fast_err:
-            logger.debug(f"{LogIcon.WARN} 极速节点状态特征计算失败: {fast_err}，将使用全量 XML 降级兜底...")
+            logger.debug(f"{LogIcon.WARN} 区域子元素特征计算失败，降级至全页 DOM 源码比对: {fast_err}")
 
-        # 2. 降级兜底：获取 page_source 并做 XML 局部解析 (耗时约 1500-3000ms)
-        import xml.etree.ElementTree as ET
-        full_source = self.driver.page_source
-        try:
-            root = ET.fromstring(full_source.encode('utf-8'))
-            target_node = None
-            if locator[0] == AppiumBy.ID:
-                target_id = locator[1]
-                for node in root.iter():
-                    if node.get('resource-id') == target_id:
-                        target_node = node
-                        break
-            elif locator[0] == AppiumBy.XPATH:
-                xpath_expr = locator[1]
-                if xpath_expr.startswith('//'):
-                    xpath_expr = '.' + xpath_expr
-                elif xpath_expr.startswith('/'):
-                    xpath_expr = '.' + xpath_expr
-                
-                try:
-                    target_node = root.find(xpath_expr)
-                except Exception:
-                    import re
-                    match = re.search(r"@resource-id=['\"]([^'\"]+)['\"]", locator[1])
-                    if match:
-                        res_id = match.group(1)
-                        for node in root.iter():
-                            if node.get('resource-id') == res_id:
-                                target_node = node
-                                break
-
-            if target_node is not None:
-                current_element_source = ET.tostring(target_node, encoding='unicode')
-                is_changed = (current_element_source != last_element_source) if last_element_source else True
-                return is_changed, current_element_source
-            else:
-                logger.warning(f"{LogIcon.WARN} 在当前 DOM 中未找到目标区域: {locator}")
-                return True, ""
-                
-        except Exception as e:
-            logger.error(f"{LogIcon.FAIL} 降级提取指定区域 XML 失败: {e}")
-            return True, ""
+        return self.is_page_source_changed(last_element_source)
 
 
     @allure.step("执行滑动操作")
@@ -1208,7 +1251,7 @@ class BasePage:
             # 1. 优先采用列表条目指纹比对（100% 免疫阻尼回弹坐标抖动）
             if item_locator:
                 elems = self.find_elements(item_locator, timeout=1, expect_missing=True)
-                current_items_text = [e.text for e in elems if e.text]
+                current_items_text = [t for e in elems if (t := self.read_element_attr(e, "text"))]
                 if i > 0 and current_items_text and current_items_text == previous_items_text:
                     logger.info(f"{LogIcon.SUCCESS} 列表条目指纹无变化，确认已触达边界 (滑动次数: {i})")
                     break
@@ -1264,32 +1307,103 @@ class BasePage:
         return None
 
     @allure.step("按键操作: 触发物理/软键盘按键")
-    def press_keycode(self, keycode: int = 66, input_locator=None) -> bool:
+    def press_keycode(self, keycode: int = 66, input_locator: Any = None) -> bool:
         """
         [通用动作] 模拟发送物理/软键盘 Keycode 按键 (默认 66 为 ENTER/SEARCH 键，4 为 BACK 返回键)
         :param keycode: Android 按键码 (66: ENTER/搜索, 4: BACK/返回, 67: DELETE/退格 等)
-        :param input_locator: 输入框定位符 (iOS/Web 兼容回落模式)
+        :param input_locator: 输入框定位符 (iOS/鸿蒙/Web 兼容回落模式)
         """
         try:
-            # 方式 A: Appium Android 原生 press_keycode
-            if hasattr(self, 'driver') and hasattr(self.driver, 'press_keycode'):
+            # 方式 A: Android 原生 press_keycode
+            if self._platform_name == "android" and hasattr(self, "driver") and hasattr(self.driver, "press_keycode"):
                 logger.info(f"{LogIcon.ACTION} 使用 Android Keycode {keycode} 触发按键")
                 self.driver.press_keycode(keycode)
                 return True
 
-            # 方式 B: 通用 Selenium Keys (iOS / Web 兼容回落)
-            elif input_locator:
-                logger.info(f"{LogIcon.ACTION} 使用 send_keys(Keys.ENTER) 触发搜索")
-                element = self.find_element(*input_locator)
-                element.send_keys(Keys.ENTER)
+            # 方式 B: 跨平台语义映射（返回键 / 回车键）
+            if keycode == 4:
+                self.back()
                 return True
 
-            else:
-                logger.warning(f"{LogIcon.WARN} 无法触发 Keycode {keycode}: 当前驱动无 press_keycode 且未传入 input_locator")
-                return False
+            if self._platform_name == "harmonyos" and keycode == 66:
+                try:
+                    self.driver.execute_script("mobile: pressKey", {"keycode": 2054})
+                    logger.info(f"{LogIcon.ACTION} [harmonyos] 通过 mobile: pressKey(2054) 触发回车键")
+                    return True
+                except Exception as hos_err:
+                    logger.debug(f"{LogIcon.WARN} [harmonyos] 回车按键异常，回落输入法回车: {hos_err}")
+
+            # 方式 C: 通用 send_keys(Keys.ENTER) 回落（修正参数解包缺陷）
+            if input_locator is not None:
+                logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 使用 send_keys(Keys.ENTER) 触发回车/搜索")
+                self.send_keys(input_locator, Keys.ENTER, clear=False)
+                return True
+
+            logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 无法触发 Keycode {keycode}: 缺少兼容输入定位器")
+            return False
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 触发键盘按键 Keycode {keycode} 失败: {e}")
             raise e
+
+    @allure.step("三端统一回车/搜索提交")
+    def press_enter(self, input_locator: Any = None) -> bool:
+        """跨平台统一触发软键盘回车/搜索动作（Android / iOS / HarmonyOS）。"""
+        return self.press_keycode(keycode=66, input_locator=input_locator)
+
+    @allure.step("三端统一输入 @ 提醒符号")
+    def input_at_symbol(self, input_locator: Any = None) -> bool:
+        """
+        跨平台统一向当前焦点或指定输入框输入 '@' 符号以唤起群成员 @ 列表：
+        - Android：支持未传定位器时走原生 Keycode 77，传入定位器时走无损追加；
+        - iOS / HarmonyOS：优先向目标输入框追加 '@'，未传定位器时通过 W3C ActionChains 发送 '@'。
+        """
+        if input_locator is not None:
+            self.send_keys(input_locator, "@", clear=False, append=True)
+            return True
+        if self._platform_name == "android" and hasattr(self.driver, "press_keycode"):
+            self.driver.press_keycode(77)
+            logger.info(f"{LogIcon.ACTION} [android] 通过 Keycode 77 输入 '@' 符号")
+            return True
+        ActionChains(self.driver).send_keys("@").perform()
+        logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过 W3C 键盘事件输入 '@' 符号")
+        return True
+
+    @allure.step("按文本跨平台查找元素: {text}")
+    def find_by_text(
+        self,
+        text: str,
+        exact: bool = True,
+        timeout: int | float = 5,
+        raise_exception: bool = False,
+        expect_missing: bool = False,
+    ) -> Optional[WebElement]:
+        """三端统一按可见文本查找元素（定位表达式统一由 CommonLocator.get_element_by_text 按平台路由）。"""
+        locator = CommonLocator.get_element_by_text(text, exact=exact)
+        return self.find_element(
+            locator,
+            condition="visibility",
+            timeout=timeout,
+            raise_exception=raise_exception,
+            expect_missing=expect_missing,
+        )
+
+    @allure.step("按文本跨平台滚动查找元素: {text}")
+    def scroll_to_text(
+        self,
+        text: str,
+        exact: bool = True,
+        container: Optional[WebElement] = None,
+        max_swipes: int = 8,
+        slid_type: str = "up",
+    ) -> Optional[WebElement]:
+        """三端统一滚动查找包含指定文本的控件（定位表达式统一由 CommonLocator.get_element_by_text 按平台路由）。"""
+        locator = CommonLocator.get_element_by_text(text, exact=exact)
+        return self.scroll_to_element(
+            locator=locator,
+            container=container,
+            max_swipes=max_swipes,
+            slid_type=slid_type,
+        )
     
     @allure.step("软键盘管理: 安全稳健收起软键盘")
     def hide_keyboard_robust(self, max_retries: int = 2) -> bool:
@@ -1316,14 +1430,17 @@ class BasePage:
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} driver.hide_keyboard() 执行受限: {e}")
 
-            # 方式 2: 若软键盘仍然打开，采用 Android 系统 Keycode 4 (KEYCODE_BACK) 进行物理级收起
+            # 方式 2: 仅 Android 启用系统 Keycode 4 (KEYCODE_BACK) 物理收起，防止 iOS/鸿蒙误触发页面返回
             retries = 0
-            while hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown() and retries < max_retries:
+            while (
+                self._platform_name == "android"
+                and hasattr(self.driver, "is_keyboard_shown")
+                and self.driver.is_keyboard_shown()
+                and retries < max_retries
+            ):
                 logger.info(f"{LogIcon.ACTION} 软键盘仍处于打开状态，启用 KEYCODE_BACK (Keycode 4) 执行第 {retries + 1} 次系统收起...")
                 if hasattr(self.driver, "press_keycode"):
                     self.driver.press_keycode(4)
-                elif hasattr(self, "press_keycode"):
-                    self.press_keycode(4)
                 time.sleep(0.3)
                 retries += 1
 

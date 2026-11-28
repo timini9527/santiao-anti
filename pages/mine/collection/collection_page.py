@@ -12,7 +12,6 @@ from selenium.webdriver.remote.webelement import WebElement
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.common.appiumby import AppiumBy
-from pages.mine.mine_page import MinePage
 
 
 class CollectionPage(ChatCollectionPage):
@@ -32,7 +31,7 @@ class CollectionPage(ChatCollectionPage):
         """ 进入我的收藏页面 """
         logger.info(f"{LogIcon.SETUP} 准备进入我的收藏页面")
         logger.info(f"{LogIcon.SETUP} 点击【我的】入口")
-        self.click(MinePage.MENU_MINE)
+        self.click(CollectionLocator.MENU_MINE)
         logger.info(f"{LogIcon.SETUP} 点击【我的收藏】选项")
         self.click(CollectionLocator.MINE_COLLECTION_ENTRANCE, force_wait=True)
 

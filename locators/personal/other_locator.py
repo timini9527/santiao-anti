@@ -43,4 +43,7 @@ class OtherLocator:
     # 邮箱编辑框
     EDIT_EMAIL = (AppiumBy.ID, f'{PACKAGE_ID}/edit_email')
 
+    # 所在地地区列表项名称
+    AREA_NAME = (AppiumBy.ID, f'{PACKAGE_ID}/area_name')
+
 

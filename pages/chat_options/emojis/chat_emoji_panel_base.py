@@ -260,23 +260,25 @@ class ChatEmojiPanelBase(BasePage):
         根据父容器相对查找，杜绝上下错位或按钮漏标引发的虚假数组匹配。
         """
         logger.info(f"{LogIcon.FIND} 获取当前屏幕上的表情包信息...")
-        from appium.webdriver.common.appiumby import AppiumBy
-        
+
         current_screen_items = []
         try:
-            # 找到包含 Name 的容器父节点
-            row_elems = self.find_elements((AppiumBy.XPATH, f'//*[@resource-id="{ChatEmojiLocator.EMOJI_NAME_ID}"]/..'), 'visibility', timeout=3)
+            # 找到包含 Name 的容器父节点（定位器已统一收口至 ChatEmojiLocator）
+            row_elems = self.find_elements(ChatEmojiLocator.EMOJI_PACKAGE_ROW, 'visibility', timeout=3)
             if not row_elems:
                 return []
-                
+
             for row in row_elems:
                 try:
-                    name_elem = row.find_element(AppiumBy.XPATH, f'.//*[@resource-id="{ChatEmojiLocator.EMOJI_NAME_ID}"]')
-                    btn_elem = row.find_element(AppiumBy.XPATH, f'.//*[@resource-id="{ChatEmojiLocator.EMOJI_ADD_OR_DEL_ID}"]')
-                    
-                    name_str = name_elem.text
-                    btn_text = btn_elem.text.strip()
-                    
+                    name_elems = self.find_child_elements(row, ChatEmojiLocator.EMOJI_PACKAGE_NAME)
+                    btn_elems = self.find_child_elements(row, ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN)
+                    if not name_elems or not btn_elems:
+                        continue
+                    name_elem, btn_elem = name_elems[0], btn_elems[0]
+
+                    name_str = self.read_element_attr(name_elem, "text")
+                    btn_text = self.read_element_attr(btn_elem, "text").strip()
+
                     if query_type == "name" or btn_text in ["添加", "删除", "移除"]:
                         current_screen_items.append({
                             "name_str": name_str,
@@ -285,10 +287,10 @@ class ChatEmojiPanelBase(BasePage):
                         })
                 except Exception as e:
                     logger.debug(f"{LogIcon.WARN} 单行解析 DOM 异常（可能是未见或局部遮挡），已跳过: {e}")
-                    
+
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 获取屏幕表情包父节点结构失败: {e}")
-             
+
         logger.info(f"{LogIcon.CAMERA} 安全获取到的当前屏表情包数据: [找到 {len(current_screen_items)} 个有效件]")
         return current_screen_items
 

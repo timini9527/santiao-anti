@@ -4,20 +4,44 @@ from common.base_page import BasePage as BP
 import threading
 import time
 import os
-from typing import Optional
+from typing import Optional, Tuple
+from PIL import Image
 
 
 from config import SCREENSHOT_DIR
 
 
 class OcrUtils:
-    """基于 RapidOCR 的屏幕文字识别与坐标点击工具（全局懒加载单例复用 ONNX 模型）。"""
+    """基于 RapidOCR 的屏幕文字识别与坐标点击工具（全局懒加载单例复用 ONNX 模型，支持三端 DPR 坐标换算）。"""
 
     _shared_ocr: Optional[RapidOCR] = None
     _ocr_lock = threading.Lock()
 
     def __init__(self, driver):
         self.driver = driver
+        self._last_image_size: Optional[Tuple[int, int]] = None
+
+    def _pixel_to_driver_point(self, px: float, py: float) -> Tuple[float, float]:
+        """
+        将截图物理像素坐标换算为驱动交互坐标系：
+        - Android / 鸿蒙：截图分辨率与窗口尺寸一致（比例 1.0），原样返回；
+        - iOS Retina (2x/3x)：截屏为物理像素而 WDA tap 使用逻辑点，按 window_size / image_size 等比缩放。
+        """
+        if not self._last_image_size:
+            return px, py
+        img_w, img_h = self._last_image_size
+        if img_w <= 0 or img_h <= 0:
+            return px, py
+        try:
+            win = self.driver.get_window_size()
+            win_w, win_h = float(win.get("width", 0)), float(win.get("height", 0))
+            if win_w > 0 and win_h > 0 and (abs(img_w - win_w) > 2 or abs(img_h - win_h) > 2):
+                sx = win_w / float(img_w)
+                sy = win_h / float(img_h)
+                return round(px * sx, 1), round(py * sy, 1)
+        except Exception:
+            pass
+        return px, py
 
     @property
     def ocr(self) -> RapidOCR:
@@ -35,6 +59,11 @@ class OcrUtils:
         screenshot_path = os.path.join(screenshot_dir, image_name)
         
         self.driver.get_screenshot_as_file(screenshot_path)
+        try:
+            with Image.open(screenshot_path) as img_obj:
+                self._last_image_size = img_obj.size
+        except Exception:
+            self._last_image_size = None
         
         # 默认参数（防止高分屏图片缩放模糊，提高边缘字符敏感度）
         ocr_kwargs = {
@@ -136,12 +165,11 @@ class OcrUtils:
                     center_x = best_match_box[0][0] + (center_weight / total_weight) * box_width
                     logger.warning(f"{LogIcon.WARN} 由于长句包含关键字，原中心已根据字符占比向 x 轴纠偏至: {int(center_x)}")
                 
-                center_x = int(center_x)
-                center_y = int(center_y)
-                
+                tap_x, tap_y = self._pixel_to_driver_point(center_x, center_y)
+
                 # 使用安全的短点击时长（如 100ms/200ms）以防触发系统级长按
-                BP(self.driver).tap_point(x=center_x, y=center_y, duration=click_duration)
-                logger.info(f"{LogIcon.SUCCESS} RapidOCR 找到最佳匹配区域 '{best_text}'，用于目标 '{ocr_text}'，坐标({center_x}, {center_y})")
+                BP(self.driver).tap_point(x=tap_x, y=tap_y, duration=click_duration)
+                logger.info(f"{LogIcon.SUCCESS} RapidOCR 找到最佳匹配区域 '{best_text}'，用于目标 '{ocr_text}'，坐标({tap_x}, {tap_y})")
                 return True
         logger.error(f"{LogIcon.FAIL} 屏幕上未能找到目标文字: {ocr_text}")
         return False
@@ -190,11 +218,10 @@ class OcrUtils:
                 base_x = box[0][0]
                 base_y = box[2][1]
                 
-                target_x = base_x + offset_x
-                target_y = base_y + offset_y
-                
+                target_x, target_y = self._pixel_to_driver_point(base_x + offset_x, base_y + offset_y)
+
                 logger.info(f"{LogIcon.FIND} 基准点({base_x}, {base_y}) | 偏移量({offset_x}, {offset_y}) -> 实际点击坐标({target_x}, {target_y})")
-                
+
                 BP(self.driver).tap_point(x=target_x, y=target_y, duration=click_duration)
                 return True
                 

@@ -527,7 +527,7 @@ class RemarkSettingPage(BasePage):
     def get_common_group_items(self) -> list[WebElement]:
         """ 共同群聊 - 获取共同群聊群聊列表Item """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取共同群聊列表Item")
-        elems = self.find_elements(ContactDetailLocator.TV_NAME, timeout=3, raise_exception=False)
+        elems = self.find_elements(ContactDetailLocator.COMMON_GROUP_ITEM_NAME, timeout=3, raise_exception=False)
         if not elems:
             logger.warning(f"{LogIcon.WARN} 共同群聊列表为空")
             return []

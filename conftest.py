@@ -74,14 +74,8 @@ def pytest_configure(config):
         os.environ.setdefault("PLATFORM", def_plat.strip().lower())
         logger.info(f"{LogIcon.SETUP} 全局目标测试平台已初始化为: {os.environ['PLATFORM']}")
 
-    # 源码运行模式下，顺便同步跨端 Locator 的 IDE 静态跳转目标平台
-    if not getattr(sys, "frozen", False):
-        try:
-            from scripts.sync_ide_platform import sync_ide_platform
-
-            sync_ide_platform(target_platform=os.environ.get("PLATFORM"))
-        except Exception:
-            pass
+    # 注：不再在 pytest 启动期自动改写 locators/ 源码（避免污染 Git 工作区与并发竞态）；
+    # 如需切换 IDE 静态跳转基类，请手动运行 scripts/sync_ide_platform.py。
 
 
 
@@ -206,20 +200,25 @@ def pytest_runtest_makereport(item, call):
     if report.when != "call":
         return
 
-    # 失败时自动截图并保存到 Allure 报告
+    # 失败时自动截图并保存到 Allure 报告（全量覆盖 Android / iOS / 鸿蒙及多设备夹具）
     if report.failed:
-        for driver_name in ["driver_sender", "driver_receiver", "driver", "driver_harmony_sender", "driver_harmony"]:
-            if driver_name in item.funcargs:
-                try:
-                    driver = item.funcargs[driver_name]
-                    allure.attach(
-                        driver.get_screenshot_as_png(),
-                        name=f"失败现场截图 ({driver_name})",
-                        attachment_type=allure.attachment_type.PNG
-                    )
-                    logger.info(f"{LogIcon.CAMERA} 自动捕获失败截图: {driver_name}")
-                except Exception as e:
-                    logger.warning(f"{LogIcon.WARN} 捕获失败截图 {driver_name} 失败: {e}")
+        seen_drivers: set[int] = set()
+        for driver_name in (*_DRIVER_FIXTURE_NAMES, "driver"):
+            if driver_name not in item.funcargs:
+                continue
+            driver = item.funcargs[driver_name]
+            if driver is None or id(driver) in seen_drivers:
+                continue
+            seen_drivers.add(id(driver))
+            try:
+                allure.attach(
+                    driver.get_screenshot_as_png(),
+                    name=f"失败现场截图 ({driver_name})",
+                    attachment_type=allure.attachment_type.PNG,
+                )
+                logger.info(f"{LogIcon.CAMERA} 自动捕获失败截图: {driver_name}")
+            except Exception as e:
+                logger.warning(f"{LogIcon.WARN} 捕获失败截图 {driver_name} 失败: {e}")
 
     # ---- 重跑检测 ----
     # pytest-rerunfailures 会在 item 上挂载 execution_count 属性
@@ -235,10 +234,9 @@ def pytest_runtest_makereport(item, call):
                 f"{LogIcon.WARN} | Session 已重跑: {_session_rerun_count}/{SESSION_MAX_RERUNS}"
             )
 
-        # Allure 标记 Flaky
+        # Allure 标记 Flaky（严禁篡改用例原始 severity 缺陷等级）
         if ALLURE_LABEL:
             allure.dynamic.tag("flaky")
-            allure.dynamic.label("severity", "normal")
 
         # Session 级熔断：当整个会话的重跑总次数超过上限时，跳过后续所有用例的重跑
         if _session_rerun_count >= SESSION_MAX_RERUNS:
@@ -344,211 +342,137 @@ def _is_login_module_request(request: pytest.FixtureRequest) -> bool:
     return False
 
 
-# --- Driver Fixtures (支持 Android / HarmonyOS / iOS 三端独立或协同交互) ---
-@pytest.fixture(scope="session")
-def driver_harmony_sender(request: pytest.FixtureRequest):
-    """ 启动鸿蒙主测/发送方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('harmony_sender')
-    if _is_login_module_request(request):
-        logger.info(f"{LogIcon.SETUP} 检测到 login 模块用例，跳过鸿蒙发送方 MainPage 首页检查")
-    else:
-        MainPage(driver).go_to_main_page(timeout=1.0, max_retries=3)
+def _managed_driver_lifecycle(
+    device_key: str,
+    request: pytest.FixtureRequest | None = None,
+    *,
+    go_main: bool = False,
+    main_timeout: float = 0.3,
+    label: str = "",
+):
+    """
+    三端设备驱动统一生命周期管理器（收敛全部 14 个设备 Fixture 样板逻辑）：
+    1. 拉起对应角色驱动并按需执行非登录模块的首页归位自愈；
+    2. 严格在 finally 中按 DEBUG_MODE 决定保留或释放 Session，防止端口残留。
+    """
+    display_label = label or device_key
+    driver = DriverFactory.get_driver(device_key)
+    if go_main:
+        if request is not None and _is_login_module_request(request):
+            logger.info(f"{LogIcon.SETUP} 检测到 login 模块用例，跳过 {display_label} MainPage 首页检查")
+        else:
+            MainPage(driver).go_to_main_page(timeout=main_timeout, max_retries=3)
     try:
         yield driver
     finally:
-        logger.info(f"{LogIcon.SETUP} 关闭鸿蒙发送方设备驱动 (harmony_sender)")
+        logger.info(f"{LogIcon.SETUP} 关闭设备驱动 ({display_label})")
         if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留鸿蒙会话存活，未主动退出。")
+            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 {display_label} 会话存活，未主动退出。")
         else:
             driver.quit()
+
+
+# --- Driver Fixtures (支持 Android / HarmonyOS / iOS 三端独立或协同交互) ---
+@pytest.fixture(scope="session")
+def driver_harmony_sender(request: pytest.FixtureRequest):
+    """启动鸿蒙主测/发送方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "harmony_sender", request=request, go_main=True, main_timeout=1.0, label="鸿蒙发送方(harmony_sender)"
+    )
 
 
 @pytest.fixture(scope="session")
 def driver_harmony_receiver(request: pytest.FixtureRequest):
-    """ 启动鸿蒙接收方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('harmony_receiver')
-    if _is_login_module_request(request):
-        logger.info(f"{LogIcon.SETUP} 检测到 login 模块用例，跳过鸿蒙接收方 MainPage 首页检查")
-    else:
-        MainPage(driver).go_to_main_page(timeout=1.0, max_retries=3)
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭鸿蒙接收方设备驱动 (harmony_receiver)")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留鸿蒙会话存活，未主动退出。")
-        else:
-            driver.quit()
+    """启动鸿蒙接收方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "harmony_receiver", request=request, go_main=True, main_timeout=1.0, label="鸿蒙接收方(harmony_receiver)"
+    )
 
 
 @pytest.fixture(scope="session")
-def driver_ios_sender():
-    """ 启动 iOS 主测/发送方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('ios_sender')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭 iOS 发送方设备驱动 (ios_sender)")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 iOS 会话存活，未主动退出。")
-        else:
-            driver.quit()
+def driver_ios_sender(request: pytest.FixtureRequest):
+    """启动 iOS 主测/发送方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "ios_sender", request=request, go_main=True, main_timeout=0.8, label="iOS发送方(ios_sender)"
+    )
 
 
 @pytest.fixture(scope="session")
-def driver_ios_receiver():
-    """ 启动 iOS 接收方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('ios_receiver')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭 iOS 接收方设备驱动 (ios_receiver)")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 iOS 会话存活，未主动退出。")
-        else:
-            driver.quit()
+def driver_ios_receiver(request: pytest.FixtureRequest):
+    """启动 iOS 接收方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "ios_receiver", request=request, go_main=True, main_timeout=0.8, label="iOS接收方(ios_receiver)"
+    )
 
 
 @pytest.fixture(scope="session")
 def driver_sender(request: pytest.FixtureRequest):
-    """ 启动发送方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('sender')
-    if _is_login_module_request(request):
-        logger.info(f"{LogIcon.SETUP} 检测到 login 模块用例，跳过发送方 MainPage 首页检查")
-    else:
-        # 热启动自愈：确保初始状态处于主页面（若已在主页 0s 瞬时放行）
-        MainPage(driver).go_to_main_page(timeout=0.3, max_retries=3)
-    try:
-        yield driver
-    finally:
-        # 放进 finally：即使用例 setup/执行阶段抛异常，也保证执行清理逻辑，
-        # 避免 driver 未 quit 导致 systemPort 残留、下次启动端口 busy。
-        logger.info(f"{LogIcon.SETUP} 关闭发送方驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动发送方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "sender", request=request, go_main=True, main_timeout=0.3, label="发送方(sender)"
+    )
+
 
 @pytest.fixture(scope="session")
 def driver_receiver(request: pytest.FixtureRequest):
-    """ 启动接收方设备 (Session 级别，热启动模式下保持存活) """
-    driver = DriverFactory.get_driver('receiver')
-    if _is_login_module_request(request):
-        logger.info(f"{LogIcon.SETUP} 检测到 login 模块用例，跳过接收方 MainPage 首页检查")
-    else:
-        MainPage(driver).go_to_main_page(timeout=0.3, max_retries=3)
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭接收方驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动接收方设备 (Session 级别，热启动模式下保持存活)"""
+    yield from _managed_driver_lifecycle(
+        "receiver", request=request, go_main=True, main_timeout=0.3, label="接收方(receiver)"
+    )
 
 
 @pytest.fixture(scope="session")
 def driver_android_sender(driver_sender):
-    """ 启动安卓主测/发送方设备 (显式端前缀别名，等价于 driver_sender) """
+    """启动安卓主测/发送方设备 (显式端前缀，等价于 driver_sender)"""
     return driver_sender
 
 
 @pytest.fixture(scope="session")
 def driver_android_receiver(driver_receiver):
-    """ 启动安卓接收方设备 (显式端前缀别名，等价于 driver_receiver) """
+    """启动安卓接收方设备 (显式端前缀，等价于 driver_receiver)"""
     return driver_receiver
 
 
 @pytest.fixture(scope="session")
 def driver_device3():
-    """ 启动第3个设备 """
-    driver = DriverFactory.get_driver('device3')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第3个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 3 台设备"""
+    yield from _managed_driver_lifecycle("device3", label="第3台设备(device3)")
+
 
 @pytest.fixture(scope="session")
 def driver_device4():
-    """ 启动第4个设备 """
-    driver = DriverFactory.get_driver('device4')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第4个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 4 台设备"""
+    yield from _managed_driver_lifecycle("device4", label="第4台设备(device4)")
+
 
 @pytest.fixture(scope="session")
 def driver_device5():
-    """ 启动第5个设备 """
-    driver = DriverFactory.get_driver('device5')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第5个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 5 台设备"""
+    yield from _managed_driver_lifecycle("device5", label="第5台设备(device5)")
+
 
 @pytest.fixture(scope="session")
 def driver_device6():
-    """ 启动第6个设备 """
-    driver = DriverFactory.get_driver('device6')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第6个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 6 台设备"""
+    yield from _managed_driver_lifecycle("device6", label="第6台设备(device6)")
+
 
 @pytest.fixture(scope="session")
 def driver_device7():
-    """ 启动第7个设备 """
-    driver = DriverFactory.get_driver('device7')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第7个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 7 台设备"""
+    yield from _managed_driver_lifecycle("device7", label="第7台设备(device7)")
+
 
 @pytest.fixture(scope="session")
 def driver_device8():
-    """ 启动第8个设备 """
-    driver = DriverFactory.get_driver('device8')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第8个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 8 台设备"""
+    yield from _managed_driver_lifecycle("device8", label="第8台设备(device8)")
+
 
 @pytest.fixture(scope="session")
 def driver_device9():
-    """ 启动第9个设备 """
-    driver = DriverFactory.get_driver('device9')
-    try:
-        yield driver
-    finally:
-        logger.info(f"{LogIcon.SETUP} 关闭第9个设备驱动")
-        if os.environ.get("DEBUG_MODE") == "1":
-            logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 Appium Driver 存活，未主动退出。您可以随时使用 Inspector 连接。")
-        else:
-            driver.quit()
+    """启动第 9 台设备"""
+    yield from _managed_driver_lifecycle("device9", label="第9台设备(device9)")
 
 
 # --- Page Object Fixtures (依赖注入) ---

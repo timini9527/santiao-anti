@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pages.login.login_page import LoginPage
 from common.toast_enums import ToastMsg
 from core.logger_utils import logger, LogIcon
-from utils.account_pool import VerificationAccountPool, is_rate_limit_toast
+from utils.account_pool import VerificationAccountPool, is_rate_limit_toast, resolve_app_env
 from utils.file_reader.data_loader import load_yaml_data, render_template_data
 
 
@@ -25,33 +25,6 @@ _VERIFICATION_YAML_DATA = _load_verification_yaml()
 def load_verification_login_test_cases() -> list[dict]:
     """返回验证码登录参数化用例列表"""
     return _VERIFICATION_YAML_DATA.get("verification_cases", [])
-
-
-def resolve_app_env(driver: object = None) -> str:
-    """
-    解析当前被测 App 后端业务环境（test / gray / prod）。
-    优先级：环境变量 APP_ENV > devices.yaml 的 app_env > 环境变量 ENV > driver._factory_env > devices.yaml 的 current_env > 'test'
-    """
-    env_from_os = (os.environ.get("APP_ENV") or "").strip().lower()
-    if env_from_os:
-        return env_from_os
-
-    try:
-        devices_cfg = load_yaml_data("devices.yaml") or {}
-    except Exception:
-        devices_cfg = {}
-
-    app_env = str(devices_cfg.get("app_env") or "").strip().lower()
-    if app_env:
-        return app_env
-
-    fallback_env = (
-        os.environ.get("ENV")
-        or getattr(driver, "_factory_env", None)
-        or devices_cfg.get("current_env")
-        or "test"
-    )
-    return str(fallback_env).strip().lower()
 
 
 def resolve_verification_vars(
@@ -168,24 +141,14 @@ _PRIORITY_SEVERITY_MAP = {
 class TestVerificationLogin:
     """验证码登录全路径功能测试"""
 
-    # 标记是否已经进入过手机号/验证码登录表单页
-    _has_entered_verification_login = False
-
     @pytest.fixture(autouse=True)
     def enter_verification_login_page(self, request, driver_sender):
-        """智能路由：初始化页面对象，并根据用例标签决定是否首次点击进入手机号登录表单"""
+        """智能路由：初始化页面对象，并根据用例标签与真实 UI 状态幂等进入手机号登录表单"""
         self.loginPage = LoginPage(driver_sender)
-
-        current_test_node = request.node
-        is_lo_test = current_test_node.get_closest_marker("no_login_entrance") is not None
+        is_lo_test = request.node.get_closest_marker("no_login_entrance") is not None
 
         if not is_lo_test:
-            if not TestVerificationLogin._has_entered_verification_login:
-                logger.info(f"{LogIcon.ACTION} 首次进入验证码登录表单，执行点击操作。")
-                self.loginPage.click_phone_login_button()
-                TestVerificationLogin._has_entered_verification_login = True
-            else:
-                logger.debug(f"{LogIcon.ACTION} 检测到已经处于验证码登录表单页，跳过点击，直接开始测试。")
+            self.loginPage.ensure_on_phone_login_page()
         else:
             logger.info(f"{LogIcon.ACTION} 探测到 @pytest.mark.no_login_entrance 标签，停留在登录首页，不进入手机号表单。")
 
@@ -368,8 +331,6 @@ class TestVerificationLogin:
                         check.equal(msg, ToastMsg.LOGOUT_SUCCESS, "⚠️ 环境清理失败：退出登录动作未成功！")
                     is_back = self.loginPage.wait_for_login_page()
                     check.is_true(is_back, f"❌ 账号 {case.account} 退出登录失败，未回到登录页")
-                    # 鸿蒙/iOS 登出后回到登录入口主页，重置标记确保下一条用例正常重新进入手机号表单
-                    TestVerificationLogin._has_entered_verification_login = False
                 elif entered_code_page or self.loginPage.is_on_verification_login_page(timeout=1):
                     logger.info(f"{LogIcon.FIND} 当前停留在验证码四宫格输入页，点击左上角返回至手机号表单...")
                     self.loginPage.click_back_btn()

@@ -129,7 +129,7 @@ class LoginPage(BasePage):
                 if back_btn and back_btn.is_displayed():
                     back_btn.click()
                 else:
-                    self.press_back()
+                    self.back(prefer_ui=False)
                 time.sleep(0.5)
 
         logger.warning(f"{LogIcon.FAIL} 达到最大重试次数 ({max_retries} 次)，仍未能回到登录主页面")
@@ -157,6 +157,18 @@ class LoginPage(BasePage):
     # ==========================
     # 核心入口与模式切换
     # ==========================
+    # 登录页 - 确保当前已位于手机号登录表单页（以真实 UI 状态为准，替代脆弱布尔锁）
+    def ensure_on_phone_login_page(self) -> None:
+        """
+        幂等进入手机号登录表单页：
+        1. 先快速探测当前是否已停留在手机号表单页（复用常驻输入框特征，已在表单页时直接短路返回）；
+        2. 否则执行标准入口点击与自愈进入表单页。
+        """
+        if self.is_on_phone_login_page(timeout=0.5):
+            logger.debug(f"{LogIcon.SUCCESS} [Action - Login] 当前已位于手机号登录表单页，跳过入口点击")
+            return
+        self.click_phone_login_button()
+
     # 登录页 - 点击进入手机号登录按钮
     def click_phone_login_button(self) -> None:
         """如果在启动页，点击进入‘手机号登录’界面的按钮（乐观直达，找不到再进入表单短路与返回自愈）。"""

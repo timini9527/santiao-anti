@@ -1,7 +1,6 @@
 from typing import Optional
 from core.logger_utils import logger, LogIcon
 from common.base_page import BasePage
-from appium.webdriver.common.appiumby import AppiumBy
 from selenium.webdriver.remote.webelement import WebElement
 from locators.groups.bot.group_bot_locator import GroupBotLocator
 import time
@@ -349,7 +348,7 @@ class GroupBotPage(BasePage):
             kw_list = [k for k in text.split() if k]
 
         logger.info(f"{LogIcon.SETUP} 准备填入关键词列表: {kw_list}")
-        dialog_input = self.find_element((AppiumBy.CLASS_NAME, "android.widget.EditText"), timeout=1, raise_exception=False)
+        dialog_input = self.find_element(GroupBotLocator.KEYWORD_DIALOG_INPUT, timeout=1, raise_exception=False)
         if not dialog_input:
             self.click_keyword_add_btn()
 
@@ -903,7 +902,9 @@ class GroupBotPage(BasePage):
         
         # 2. 设置验证时间
         self.click(GroupBotLocator.VERIFY_TIME_ROW)
-        time_option = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{verify_time}")')
+        time_option = self.find_by_text(verify_time, exact=True, timeout=5)
+        if not time_option:
+            raise RuntimeError(f"❌ 未找到入群验证时间选项: '{verify_time}'")
         self.click(time_option)
         
         # 3. 设置处理方式
@@ -997,11 +998,9 @@ class GroupBotPage(BasePage):
     def delete_timed_msg(self, content_pattern: str) -> None:
         """根据内容模糊匹配删除定时消息任务"""
         logger.info(f"{LogIcon.SETUP} 准备删除定时消息，内容匹配: {content_pattern}")
-        # 点击指定条目的修改按钮进入编辑页
-        modify_btn_loc = (AppiumBy.ANDROID_UIAUTOMATOR, 
-                          f'new UiSelector().textContains("{content_pattern}").fromParent(new UiSelector().text("修改"))')
+        # 点击指定条目的修改按钮进入编辑页（定位器已收口至 GroupBotLocator）
         try:
-            self.click(modify_btn_loc)
+            self.click(GroupBotLocator.get_timed_msg_modify_btn(content_pattern))
             self.click(GroupBotLocator.TIMED_MSG_DELETE_BTN)
             self.click_confirm()
             logger.info(f"{LogIcon.SETUP} 成功删除定时消息")
@@ -1011,6 +1010,4 @@ class GroupBotPage(BasePage):
     # 检查列表中是否存在指定内容的定时消息
     def is_timed_msg_present(self, content_pattern: str, timeout: int = 5) -> bool:
         """检查列表中是否存在包含指定内容的定时消息条目"""
-        locator = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().textContains("{content_pattern}")')
-        elements = self.find_elements(locator, timeout=timeout)
-        return len(elements) > 0
+        return self.find_by_text(content_pattern, exact=False, timeout=timeout) is not None

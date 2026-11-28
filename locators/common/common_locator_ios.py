@@ -169,6 +169,20 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
 
     @classmethod
+    def get_element_by_text(cls, text: str, exact: bool = True) -> Tuple[str, str]:
+        """按可见文本动态构造 iOS Predicate 通用定位器（exact=True 精确匹配，False 模糊包含）。"""
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+        if exact:
+            return (
+                AppiumBy.IOS_PREDICATE,
+                f'label == "{escaped}" OR name == "{escaped}" OR value == "{escaped}"',
+            )
+        return (
+            AppiumBy.IOS_PREDICATE,
+            f'label CONTAINS "{escaped}" OR name CONTAINS "{escaped}" OR value CONTAINS "{escaped}"',
+        )
+
+    @classmethod
     def get_title_by_text(cls, title_text: str) -> Tuple[str, str]:
         """
         根据指定标题文本精准定位导航栏或页面中的标题元素

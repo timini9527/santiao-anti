@@ -3,13 +3,12 @@ import allure
 import pytest
 from appium import webdriver
 from appium.options.common.base import AppiumOptions
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
 
 from hypium import BY, UiDriver
 from hypium.model.basic_data_type import InputTextMode
 from core.logger_utils import LogIcon, logger
+from pages.chat.core.chat_page import ChatPage
+from pages.main.main_page import MainPage
 
 
 # ==============================================================================
@@ -54,7 +53,8 @@ class TestAppiumHarmonyOSDriver:
             command_executor=self.APPIUM_SERVER_URL,
             options=options,
         )
-        driver.implicitly_wait(10)
+        driver.implicitly_wait(0)
+        driver._platform_name = "harmonyos"
         logger.info(f"{LogIcon.SUCCESS} [Appium-HarmonyOS-Driver] 驱动会话创建成功")
 
         try:
@@ -73,60 +73,27 @@ class TestAppiumHarmonyOSDriver:
     @pytest.mark.p0
     def test_send_message_via_appium_harmonyos_driver(self, appium_driver):
         """
-        测试用例：通过 appium-harmonyos-driver 原生 WebDriver 协议向指定会话发送消息。
+        测试用例：通过 appium-harmonyos-driver 与标准 PageObject 向指定会话发送消息。
         测试步骤：
-        1. 在主会话列表中检索并点击 '测试0222' 会话项；
-        2. 定位聊天输入框并输入指定消息文本；
-        3. 点击发送按钮完成消息下发；
-        4. 检索聊天流，断言发送的消息内容已成功上屏。
+        1. 通过 MainPage 在主会话列表中检索并点击 '测试0222' 会话项；
+        2. 通过 ChatPage 定位聊天输入框并发送指定消息文本；
+        3. 通过 ChatPage 校验最新一条消息已成功上屏。
         """
         send_content = f"AppiumHarmonyOS_{int(time.time())}"
-        wait = WebDriverWait(appium_driver, timeout=15, poll_frequency=0.5)
+        main_page = MainPage(appium_driver)
+        chat_page = ChatPage(appium_driver)
 
         with allure.step(f"1. 查找并点击会话: '{self.TARGET_SESSION_NAME}'"):
-            logger.info(
-                f"{LogIcon.ACTION} 查找目标会话控件: {self.TARGET_SESSION_NAME}"
-            )
-            # 通过显式等待查找文本节点并点击进入
-            session_element = wait.until(
-                EC.presence_of_element_located((By.XPATH, f"//*[@text='{self.TARGET_SESSION_NAME}']")),
-                message=f"超时未找到会话项: {self.TARGET_SESSION_NAME}"
-            )
-            session_element.click()
-            time.sleep(1.0)
+            entered = main_page.click_conversation_by_name(self.TARGET_SESSION_NAME, timeout=10.0)
+            assert entered, f"超时未找到会话项: {self.TARGET_SESSION_NAME}"
 
-        with allure.step("2. 定位输入框并输入消息内容"):
-            logger.info(f"{LogIcon.ACTION} 写入测试消息: '{send_content}'")
-            # 兼容 ArkUI 常见输入组件类型；避免主动 click 导致强制呼出输入法软键盘
-            input_box = wait.until(
-                EC.presence_of_element_located((
-                    By.XPATH,
-                    "//TextInput | //TextArea | //RichEditor | //*[@id='inputText']",
-                )),
-                message="超时未找到聊天输入框组件"
-            )
-            input_box.send_keys(send_content)
-            time.sleep(0.3)
+        with allure.step("2. 通过标准 ChatPage 发送文本消息"):
+            chat_page.send_message(send_content, fast=False, wait_time=1.0)
 
-        with allure.step("3. 触发发送操作"):
-            logger.info(f"{LogIcon.ACTION} 点击发送按钮")
-            send_button = wait.until(
-                EC.element_to_be_clickable((
-                    By.XPATH,
-                    "//*[@text='发送'] | //Button[@text='发送'] | //NavDestination//Row//Row/Stack/Image",
-                )),
-                message="超时未找到可点击的发送按钮"
+        with allure.step("3. 校验消息是否成功发送并上屏"):
+            assert chat_page.find_by_text(send_content, exact=True, timeout=10) is not None, (
+                f"❌ 未在消息列表中检索到发送的消息: '{send_content}'"
             )
-            send_button.click()
-            time.sleep(1.0)
-
-        with allure.step("4. 校验消息是否成功发送并上屏"):
-            logger.info(f"{LogIcon.FIND} 验证消息上屏展示: '{send_content}'")
-            sent_message_element = wait.until(
-                EC.presence_of_element_located((By.XPATH, f"//*[@text='{send_content}']")),
-                message=f"❌ 未在消息列表中检索到发送的消息: {send_content}"
-            )
-            assert sent_message_element is not None
             logger.info(f"{LogIcon.SUCCESS} [Appium-HarmonyOS-Driver] 消息发送成功并验证通过")
 
 
@@ -269,6 +236,8 @@ class TestHarmonyAppiumFrameworkIntegration:
             chat_page.click_send_button()
 
         with allure.step("3. 校验消息是否成功上屏"):
-            assert chat_page.is_message_displayed(send_content), f"❌ 消息未成功上屏: {send_content}"
+            assert chat_page.find_by_text(send_content, exact=True, timeout=10) is not None, (
+                f"❌ 消息未成功上屏: {send_content}"
+            )
             logger.info(f"{LogIcon.SUCCESS} [Standard Framework] 鸿蒙消息发送并校验成功")
 

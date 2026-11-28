@@ -7,9 +7,10 @@ iOS 平台左边侧滑页面定位器 (XCUITest / WebDriverAgent 原生架构)
   3. 仅无标识的动态结构锚点保留精简 XPath
 """
 from appium.webdriver.common.appiumby import AppiumBy
+from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class _SideSlipLocatorIos:
+class _SideSlipLocatorIos(_CommonLocatorIos):
     """
     iOS 平台首页左侧侧滑抽屉页面 (Navigation Drawer) 元素定位器
     对齐 UI 树结构与业务域：
@@ -17,6 +18,8 @@ class _SideSlipLocatorIos:
       2. 核心功能菜单项 (会员中心/靓号商城/我的动态/我的收藏/设置中心)
       3. 动态菜单项文本定位能力
     """
+
+    PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
 
     # =========================================================================
     # 1. 侧滑栏基础容器 (Drawer Layout & Container)

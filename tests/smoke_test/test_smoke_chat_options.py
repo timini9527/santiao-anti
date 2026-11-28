@@ -146,7 +146,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             self.chatPage.verify_location_enter_map_detail()
             result = self.positionPage.verify_map_location_info(poi_title, poi_detail)
             check.is_true(result, f'发送位置 {poi_title} {poi_detail} 地图显示位置信息不一致')
-            self.chatPage.click_top_back_bnt()
+            self.chatPage.click_back_button()
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)

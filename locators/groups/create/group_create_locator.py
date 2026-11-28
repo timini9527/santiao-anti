@@ -7,7 +7,6 @@ class GroupCreateLocator(CommonLocator):
 
     
     FRIEND_HEADER = (AppiumBy.ID, f"{PACKAGE_ID}/friend_header")                                        # 群聊页面 群成员头像
-    FRIEND_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/friend_name")                                            # 群聊页面 群成员名称
 
     # =======================================================
     # 群聊 + 进入好友选择页面

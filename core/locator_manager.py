@@ -6,11 +6,162 @@ import inspect
 import threading
 import os
 from contextlib import contextmanager
-from typing import Any, Type, Optional
+from typing import Any, Iterator, Optional, Tuple, Type
 from core.logger_utils import logger, LogIcon
 from utils.file_reader.data_loader import load_yaml_data
 
 _thread_local = threading.local()
+
+_HARMONY_PLATFORMS = ("harmonyos", "openharmony", "hos")
+_IOS_PLATFORMS = ("ios", "apple", "xcuitest")
+
+
+class LocatorNotAdaptedError(RuntimeError):
+    """跨端定位器未适配异常：当 iOS 或鸿蒙端落入 Android 专属定位策略时立即阻断并指明缺失项。"""
+
+
+def normalize_platform_name(platform: Optional[str]) -> str:
+    """将平台名称归一化为标准小写标识：'android' / 'harmonyos' / 'ios'。"""
+    raw = str(platform or "android").strip().lower()
+    if raw in _HARMONY_PLATFORMS:
+        return "harmonyos"
+    if raw in _IOS_PLATFORMS:
+        return "ios"
+    return "android"
+
+
+def is_locator_tuple(value: Any) -> bool:
+    """判断对象是否为标准 (strategy, value) 二元组元素定位器。"""
+    return (
+        isinstance(value, tuple)
+        and len(value) == 2
+        and isinstance(value[0], str)
+        and isinstance(value[1], str)
+    )
+
+
+def is_android_exclusive_locator(locator: Any) -> bool:
+    """判断定位器是否使用了仅 Android UiAutomator2 有效的专属定位策略。"""
+    if not isinstance(locator, (tuple, list)) or len(locator) != 2:
+        return False
+    by = str(locator[0]).strip().lower()
+    val = str(locator[1])
+    if by in ("-android uiautomator", "android_uiautomator"):
+        return True
+    if ":id/" in val or "android.widget." in val or "android.view." in val:
+        return True
+    return False
+
+
+def validate_locator_for_platform(
+    locator: Any,
+    platform: str,
+    source: str = "",
+) -> Tuple[str, str]:
+    """校验定位器是否与目标平台兼容，在 iOS / 鸿蒙上命中 Android 专属定位器时立即显式报错。"""
+    norm_plat = normalize_platform_name(platform)
+    if norm_plat in ("ios", "harmonyos") and is_android_exclusive_locator(locator):
+        src_hint = f" [{source}]" if source else ""
+        raise LocatorNotAdaptedError(
+            f"跨端定位器未适配 [{norm_plat}] 平台{src_hint}："
+            f"当前解析到 Android 专属定位器 {locator!r}，请先补齐对应平台定位器后再运行。"
+        )
+    if isinstance(locator, list) and len(locator) == 2:
+        return (str(locator[0]), str(locator[1]))
+    return locator
+
+
+class LazyLocator:
+    """
+    平台无关的延迟元素定位器引用：
+    1. 在模块 import 期、类属性定义期与实参求值期均不绑定具体平台，彻底消除导入期冻死 Android 与双端切换串台；
+    2. 传入 BasePage 方法时由实例固化的 self._platform_name 实时解析目标平台定位器；
+    3. 实现完整序列协议（__iter__ / __len__ / __getitem__），无缝兼容历史 *locator 解包写法。
+    """
+
+    __slots__ = ("locator_cls", "attr_name", "call_args", "call_kwargs", "_is_call")
+
+    def __init__(
+        self,
+        locator_cls: Type,
+        attr_name: str,
+        call_args: tuple = (),
+        call_kwargs: Optional[dict[str, Any]] = None,
+        is_call: bool = False,
+    ) -> None:
+        self.locator_cls = locator_cls
+        self.attr_name = attr_name
+        self.call_args = call_args
+        self.call_kwargs = call_kwargs or {}
+        self._is_call = is_call
+
+    def resolve(self, platform: Optional[str] = None) -> Tuple[str, str]:
+        """按指定平台（或当前上下文平台）实时解析最终 (strategy, value) 定位器元组。"""
+        target_platform = normalize_platform_name(
+            platform if platform is not None else LocatorPlatformManager.get_current_platform()
+        )
+        cls_name = getattr(self.locator_cls, "__name__", str(self.locator_cls))
+        raw_attr = self.locator_cls._resolve_attr_for_platform(self.attr_name, target_platform)
+        result = raw_attr(*self.call_args, **self.call_kwargs) if self._is_call else raw_attr
+        return validate_locator_for_platform(
+            result,
+            target_platform,
+            source=f"{cls_name}.{self.attr_name}",
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.resolve())
+
+    def __len__(self) -> int:
+        return len(self.resolve())
+
+    def __getitem__(self, index: Any) -> Any:
+        return self.resolve()[index]
+
+    def __eq__(self, other: Any) -> bool:
+        if isinstance(other, LazyLocator):
+            return (
+                self.locator_cls is other.locator_cls
+                and self.attr_name == other.attr_name
+                and self.call_args == other.call_args
+                and self.call_kwargs == other.call_kwargs
+                and self._is_call == other._is_call
+            )
+        if isinstance(other, tuple):
+            return self.resolve() == other
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash((self.locator_cls, self.attr_name, self._is_call, self.call_args))
+
+    def __repr__(self) -> str:
+        cls_name = getattr(self.locator_cls, "__name__", str(self.locator_cls))
+        if self._is_call:
+            return f"<LazyLocator {cls_name}.{self.attr_name}(...)>"
+        return f"<LazyLocator {cls_name}.{self.attr_name}>"
+
+
+class LazyLocatorMethod:
+    """动态参数化定位器方法延迟代理：调用后生成 LazyLocator，将平台路由推迟至 BasePage 执行期。"""
+
+    __slots__ = ("locator_cls", "attr_name")
+
+    def __init__(self, locator_cls: Type, attr_name: str) -> None:
+        self.locator_cls = locator_cls
+        self.attr_name = attr_name
+
+    def __call__(self, *args: Any, **kwargs: Any) -> LazyLocator:
+        return LazyLocator(
+            self.locator_cls,
+            self.attr_name,
+            call_args=args,
+            call_kwargs=kwargs,
+            is_call=True,
+        )
+
+    def __repr__(self) -> str:
+        cls_name = getattr(self.locator_cls, "__name__", str(self.locator_cls))
+        return f"<LazyLocatorMethod {cls_name}.{self.attr_name}>"
 
 
 class LocatorPlatformManager:
@@ -171,19 +322,24 @@ class DynamicLocatorMeta(type):
         )
         return type(name, resolved_bases, namespace)
 
-    def _resolve_target_cls(cls) -> Type:
+    def _resolve_target_cls_for_platform(cls, platform: str) -> Type:
+        """按显式指定的平台标识解析对应的物理定位器实现类。"""
         android_cls = type.__getattribute__(cls, "_android_cls")
         harmony_cls = type.__getattribute__(cls, "_harmony_cls")
         ios_cls = type.__getattribute__(cls, "_ios_cls")
-        plat = LocatorPlatformManager.get_current_platform()
-        if plat in ("harmonyos", "openharmony", "hos"):
+        norm_plat = normalize_platform_name(platform)
+        if norm_plat == "harmonyos":
             return harmony_cls or android_cls
-        elif plat in ("ios", "apple"):
+        if norm_plat == "ios":
             return ios_cls or android_cls
         return android_cls
 
-    def __getattr__(cls, name: str) -> Any:
-        target_cls = cls._resolve_target_cls()
+    def _resolve_target_cls(cls) -> Type:
+        return cls._resolve_target_cls_for_platform(LocatorPlatformManager.get_current_platform())
+
+    def _resolve_attr_for_platform(cls, name: str, platform: str) -> Any:
+        """按显式指定平台获取目标属性或方法（缺失时优雅回退至 Android 基础类）。"""
+        target_cls = cls._resolve_target_cls_for_platform(platform)
         android_cls = type.__getattribute__(cls, "_android_cls")
 
         if hasattr(target_cls, name):
@@ -195,9 +351,38 @@ class DynamicLocatorMeta(type):
         target_name = getattr(target_cls, "__name__", str(target_cls))
         base_name = getattr(android_cls, "__name__", str(android_cls))
         raise AttributeError(
-            f"跨端元素定位器代理错误: 平台 '{LocatorPlatformManager.get_current_platform()}' 对应的 "
+            f"跨端元素定位器代理错误: 平台 '{normalize_platform_name(platform)}' 对应的 "
             f"[{target_name}] 及基础类 [{base_name}] 均未定义属性或方法: '{name}'"
         )
+
+    def _lookup_sample_attr(cls, name: str) -> Any:
+        """在不依赖当前运行平台的情况下嗅探属性定义形态（用于区分定位器元组、动态方法与纯字符串常量）。"""
+        for attr_key in ("_android_cls", "_harmony_cls", "_ios_cls"):
+            candidate_cls = type.__getattribute__(cls, attr_key)
+            if candidate_cls is not None and hasattr(candidate_cls, name):
+                return getattr(candidate_cls, name)
+        android_cls = type.__getattribute__(cls, "_android_cls")
+        base_name = getattr(android_cls, "__name__", str(android_cls))
+        raise AttributeError(
+            f"跨端元素定位器代理错误: [{cls.__name__}] 及其基础类 [{base_name}] 均未定义属性或方法: '{name}'"
+        )
+
+    def __getattr__(cls, name: str) -> Any:
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+
+        sample = cls._lookup_sample_attr(name)
+
+        # 1. 标准定位器二元组：返回平台无关的 LazyLocator，推迟至 BasePage 实例按 self._platform_name 解析
+        if is_locator_tuple(sample):
+            return LazyLocator(cls, name)
+
+        # 2. 动态参数化定位器方法：返回 LazyLocatorMethod，调用后生成 LazyLocator
+        if callable(sample):
+            return LazyLocatorMethod(cls, name)
+
+        # 3. 纯字符串/配置常量（如 PACKAGE_ID / AVATAR_ID 等）：直接按当前上下文平台返回具体值
+        return cls._resolve_attr_for_platform(name, LocatorPlatformManager.get_current_platform())
 
     def __dir__(cls):
         target_cls = cls._resolve_target_cls()

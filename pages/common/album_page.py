@@ -2,7 +2,6 @@ import random
 import time
 from typing import List, Tuple
 from selenium.webdriver.remote.webelement import WebElement
-from appium.webdriver.common.appiumby import AppiumBy
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from locators.common.album_locator import CommonAlbumLocator
@@ -170,11 +169,10 @@ class CommonAlbumPage(BasePage):
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击右上角完成/操作按钮")
             self.click(CommonAlbumLocator.TOP_IV_ACTION_BTN)
         else:
-            # 2. 兜底尝试点击系统或第三方裁剪库的确认按钮
-            system_crop = (AppiumBy.XPATH, "//*[@text='确定' or @text='完成' or @text='保存' or contains(@resource-id, 'ok') or contains(@resource-id, 'confirm') or contains(@resource-id, 'save')]")
-            if self.is_element_exist(system_crop, timeout=2):
+            # 2. 兜底尝试点击系统或第三方裁剪库的确认按钮（定位器已收口至 CommonAlbumLocator）
+            if self.is_element_exist(CommonAlbumLocator.SYSTEM_CROP_CONFIRM_BTN, timeout=2):
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击系统裁剪确认按钮")
-                self.click(system_crop)
+                self.click(CommonAlbumLocator.SYSTEM_CROP_CONFIRM_BTN)
             else:
                 logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 未检测到明显的裁剪确认或保存按钮，跳过直接进行下一步")
         time.sleep(1)
@@ -183,10 +181,9 @@ class CommonAlbumPage(BasePage):
     def cancel_crop_action(self) -> None:
         """ 取消图片裁剪操作 """
         logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 准备取消图片裁剪")
-        system_cancel = (AppiumBy.XPATH, "//*[@text='取消' or contains(@resource-id, 'cancel')]")
-        if self.is_element_exist(system_cancel, timeout=2):
+        if self.is_element_exist(CommonAlbumLocator.SYSTEM_CROP_CANCEL_BTN, timeout=2):
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击裁剪取消按钮")
-            self.click(system_cancel)
+            self.click(CommonAlbumLocator.SYSTEM_CROP_CANCEL_BTN)
         else:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 未找到取消按钮，执行物理 Back 返回")
             self.back()

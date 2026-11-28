@@ -210,22 +210,20 @@ def catch_elements_exception(func):
 # ==========================================
 def check_element_status(func):
     """
-    专门用于包裹 is_element_exist 类方法
-    核心功能：
-      1. 探查指定元素是否存在/可见，找到返回 True，未找到/正常超时返回 False；
-      2. 引入 concurrent.futures 单线程池隔离执行，设置硬超时上限；
-      3. 彻底避免 Appium/UiAutomator2 底层 Socket 卡死导致 Python 主线程挂起假死。
+    用于包裹返回元素存在状态的探测方法：
+    - 找到或返回真值时返回 True，超时/缺失返回 False；
+    - 通信异常（HTTPError）或驱动会话异常（WebDriverException）直接上抛，严禁伪装成元素不存在。
     """
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        locator, raise_err, expect_missing = _extract_common_args(func, self, args, kwargs)
+        locator, _, _ = _extract_common_args(func, self, args, kwargs)
         try:
             result = func(self, *args, **kwargs)
-            return True if result is None else bool(result)
-        except TimeoutException:
+            return bool(result)
+        except (TimeoutException, NoSuchElementException):
             logger.warning(f"{LogIcon.WAIT} 元素不存在 (正常超时): {locator}")
             return False
-        except Exception as e:
-            logger.error(f"{LogIcon.FAIL} 检查元素时发生意外异常: {locator} | 详情: {str(e)}")
-            return False
+        except (HTTPError, WebDriverException) as e:
+            logger.error(f"{LogIcon.FAIL} 检查元素状态时发生通信/驱动异常: {locator} | {type(e).__name__}: {e}")
+            raise
     return wrapper

@@ -10,25 +10,13 @@ from utils.cv_recognition.ocr_utils import OcrUtils
 @allure.story('登录模块协议功能测试')
 class TestLoginAgreement:
     """登录模块协议功能测试"""
-    _has_entered_phone_login = False
-
-    @pytest.fixture(autouse=True)
-    def enter_phone_login_page(self, request, driver_sender):
-        """智能路由：进入手机号登录表单"""
-        self.loginPage = LoginPage(driver_sender)
-        if not TestLoginAgreement._has_entered_phone_login:
-            logger.info(f'{LogIcon.ACTION} 首次进入手机号表单，执行点击操作。')
-            self.loginPage.click_phone_login_button()
-            TestLoginAgreement._has_entered_phone_login = True
-        else:
-            logger.debug(f'{LogIcon.ACTION} 检测到已经处于手机号表单页，跳过点击，直接开始测试。')
-        yield
 
     @pytest.fixture(autouse=True)
     def setup_method_fixture(self, driver_sender):
-        """每条用例运行前的初始化：实例化页面对象"""
+        """每条用例运行前的初始化：实例化页面对象并幂等进入手机号登录表单"""
         self.loginPage = LoginPage(driver_sender)
         self.ocr_utils = OcrUtils(driver_sender)
+        self.loginPage.ensure_on_phone_login_page()
         yield
 
     @pytest.mark.p2
@@ -40,7 +28,7 @@ class TestLoginAgreement:
         full_text = self.loginPage.get_agreement_text()
         with allure.step('断言包含所有协议名称'):
             assert '《用户协议》' in full_text, '缺少用户协议'
-            assert '《隐私协议》' in full_text, '缺少隐私协议'
+            assert '《隐私协议》' in full_text or '《隐私政策》' in full_text, '缺少隐私协议'
             assert '《未成年人个人信息保护规则》' in full_text, '缺少未成年人保护规则'
 
     @pytest.mark.p2

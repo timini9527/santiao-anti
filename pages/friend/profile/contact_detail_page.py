@@ -298,28 +298,19 @@ class ContactDetailPage(CommonPage):
         Returns:
             bool: 是否操作成功
         """
-        from appium.webdriver.common.appiumby import AppiumBy
         logger.info(f"{LogIcon.SETUP} 准备设置备注为: {remark_name}")
         try:
             # 1. 点击设置备注项
             self.click_remark()
             time.sleep(1)
-            
-            # 2. 定位备注名输入框输入内容
-            remark_input_locator = (
-                AppiumBy.XPATH,
-                '//android.widget.EditText'
-            )
+
+            # 2. 定位备注名输入框输入内容（定位器已收口至 ContactDetailLocator）
             logger.info(f"{LogIcon.SETUP} 输入新备注名: {remark_name}")
-            self.send_keys(remark_input_locator, remark_name)
-            
+            self.send_keys(ContactDetailLocator.REMARK_INPUT_FALLBACK, remark_name)
+
             # 3. 点击完成/保存按钮
-            save_btn_locator = (
-                AppiumBy.XPATH,
-                '//*[@text="完成" or @text="保存" or @text="确定"]'
-            )
             logger.info(f"{LogIcon.SETUP} 点击保存备注按钮")
-            self.click(save_btn_locator)
+            self.click(ContactDetailLocator.REMARK_SAVE_BTN)
             logger.info(f"{LogIcon.SUCCESS} 设置好友备注成功")
             time.sleep(1)
             return True

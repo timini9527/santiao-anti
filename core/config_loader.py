@@ -1,51 +1,68 @@
-import yaml
+import copy
 import os
+from typing import Any
+import yaml
 from core.logger_utils import logger, LogIcon
 
 
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """递归深合并两个配置字典（环境级嵌套字段如 headers/db_info 仅覆盖指定子键，不丢失公共字段）。"""
+    merged = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
 class ConfigLoader:
+    """YAML 配置加载器（支持环境变量覆盖、嵌套字典深合并及 verify/verify_ssl 语义统一）。"""
 
-    def __init__(self, config_path = f"config/api_config.yaml"):
-        # print(f"🚀 加载配置文件: {os.path.dirname(os.path.dirname(__file__))}")
+    def __init__(self, config_path: str = "config/api_config.yaml"):
         self.config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), config_path)
-        self._config  = self.load_yaml_data()
+        self._config = self.load_yaml_data()
 
+    def load_yaml_data(self) -> dict[str, Any]:
+        """加载 YAML 并根据 current_env 深合并组装最终配置"""
+        if not os.path.exists(self.config_path):
+            logger.error(f"{LogIcon.FAIL} 配置文件不存在: {self.config_path}")
+            raise FileNotFoundError(f"配置文件不存在: {self.config_path}")
 
-    def load_yaml_data(self):
-         """加载 YAML 并根据 current_env 组装最终配置"""
-         if not os.path.exists(self.config_path):
-             logger.error(f"{LogIcon.FAIL} 配置文件不存在: {self.config_path}")
-             raise FileNotFoundError(f"配置文件不存在: {self.config_path}")
+        with open(self.config_path, 'r', encoding='utf-8') as f:
+            raw_data = yaml.safe_load(f) or {}
 
-         with open(self.config_path, 'r', encoding='utf-8') as f:
-             raw_data  = yaml.safe_load(f)
+        # 1. 获取当前环境 (优先读取系统环境变量，方便 CI/CD 注入)
+        current_env = os.getenv('ENV', raw_data.get('current_env', 'test'))
 
-         # 1. 获取当前环境 (优先读取系统环境变量，方便 CI/CD 注入)
-         # 如果 Jenkins 设置了 export ENV=prod，则覆盖 yaml 里的 test  获取环境名, 默认为 test
-         current_env = os.getenv('ENV', raw_data.get('current_env', 'test'))
-         # print(f"🚀 当前环境: {current_env}")
+        # 2. 获取公共配置与特定环境配置
+        common_config = raw_data.get('common') or {}
+        env_config = (raw_data.get('envs') or {}).get(current_env) or {}
 
-         # 2. 获取公共配置 没有公共配置时，返回空字典
-         common_config = raw_data.get('common', {})
-         # print(f"🚀 公共配置: {common_config}")
+        # 3. 递归深合并（环境配置覆盖公共配置，且保留嵌套字典的其余默认键）
+        merged = _deep_merge(common_config, env_config)
 
-         # 3. 获取特定环境配置 没有特定环境配置时，返回空字典
-         env_config = raw_data.get('envs', {}).get(current_env, {})
-         # print(f"🚀 特定环境配置: {env_config}")
+        # 4. 统一 verify 与 verify_ssl 语义（环境级显式配置优先于公共默认配置）
+        if "verify" in env_config:
+            ssl_verify = bool(env_config["verify"])
+        elif "verify_ssl" in env_config:
+            ssl_verify = bool(env_config["verify_ssl"])
+        elif "verify" in common_config:
+            ssl_verify = bool(common_config["verify"])
+        elif "verify_ssl" in common_config:
+            ssl_verify = bool(common_config["verify_ssl"])
+        else:
+            ssl_verify = True
+        merged["verify"] = ssl_verify
+        merged["verify_ssl"] = ssl_verify
 
-         # 4. 合并配置 (环境配置 覆盖 公共配置) 重新赋值给 common_config 更新配置
-         # 例如：UAT 环境的 timeout 会覆盖或添加 common 里的 timeout
-         common_config.update(env_config)
-
-         # 将环境名也存进去，方便日志打印
-         common_config['env_name'] = current_env
-         # print(f"🚀 最终配置: {common_config}")
-         return common_config
+        merged['env_name'] = current_env
+        return merged
 
     @property
-    def data(self):
-         """获取最终配置"""
-         return self._config
+    def data(self) -> dict[str, Any]:
+        """获取最终配置"""
+        return self._config
 
 
 # 单例模式：初始化一次，全局使用

@@ -88,8 +88,8 @@ class _HomeLocatorAndroid:
     # 会话内容
     CONVERSATION_CONTENT_ID = f"{PACKAGE_ID}/tv_message"
     CONVERSATION_CONTENT = (AppiumBy.ID, CONVERSATION_CONTENT_ID)
-    # 会话未读消息数外部
-    CONVERSATION_UNREAD_COUNT = (AppiumBy.ID, f"{PACKAGE_ID}/fb_msg_unread_count")
+    # 会话未读消息数外部容器（避免与下方 CONVERSATION_UNREAD_COUNT 同名覆盖）
+    CONVERSATION_UNREAD_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/fb_msg_unread_count")
     # 会话未读消息数内部
     CONVERSATION_UNREAD_COUNT_INNER = (AppiumBy.ID, f"{PACKAGE_ID}/tv_unread_count")
 
@@ -216,6 +216,12 @@ class _HomeLocatorAndroid:
         return (AppiumBy.XPATH, 
                 f'//*[@resource-id="{cls.CONVERSATION_ID}" and .//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and contains(@text, "{name}")]]'
                 f'//*[@resource-id="{cls.CONVERSATION_USER_NAME_ID}"]')
+
+    # 好友页面：按好友昵称精确获取好友条目
+    @classmethod
+    def get_contact_by_name(cls, name: str) -> tuple[str, str]:
+        """好友页面按昵称定位好友条目"""
+        return (AppiumBy.XPATH, f'//*[@resource-id="{cls.PACKAGE_ID}/tv_name" and @text="{name}"]')
 
 
 # =========================================================================

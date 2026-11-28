@@ -116,6 +116,8 @@ class ContactDetailLocator:
     TV_CARD_REMARK = (AppiumBy.ID, f"{PACKAGE_ID}/card_remark")             # 设置备注与标签
     REMARK_NAME_ITEM = (AppiumBy.ID, f"{PACKAGE_ID}/item_remark_name")      # 备注名item
     ET_REMARK = (AppiumBy.ID, f"{PACKAGE_ID}/et_remark")                    # 备注名输入框
+    REMARK_INPUT_FALLBACK = (AppiumBy.XPATH, '//android.widget.EditText')   # 备注名通用输入框（兼容无 ID 弹窗/页面）
+    REMARK_SAVE_BTN = (AppiumBy.XPATH, '//*[@text="完成" or @text="保存" or @text="确定"]')  # 备注保存/完成按钮
     IV_REMARK_CLEAR = (AppiumBy.ID, f"{PACKAGE_ID}/iv_remark_clear")        # 备注名清除按钮
     TV_NICKNAME_HINT = (AppiumBy.ID, f"{PACKAGE_ID}/tv_nickname_hint")      # 昵称提示
 
@@ -165,7 +167,7 @@ class ContactDetailLocator:
     
     # 共同群聊详情页面
     TV_SEARCH_HINT = (AppiumBy.ID, f"{PACKAGE_ID}/tv_search_hint")                  # 搜索共同群聊
-    TV_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_name")                                # 群聊列表项
+    COMMON_GROUP_ITEM_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_name")                 # 共同群聊列表项名称（避免覆盖顶部 TV_NAME）
 
     # 共同群聊 - 通过群名称获取对应的列表项
     @classmethod

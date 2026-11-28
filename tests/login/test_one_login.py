@@ -12,21 +12,13 @@ from core.logger_utils import logger, LogIcon
 class TestOneLogin:
     """一键登录模块测试"""
 
-    _has_entered_phone_login = False
-
     @pytest.fixture(autouse=True)
     def enter_phone_login_page(self, request, driver_sender):
-        """智能路由：初始化页面对象，并根据用例标签决定是否进入手机号登录表单"""
+        """智能路由：初始化页面对象，并根据用例标签与当前 UI 状态决定是否进入手机号登录表单"""
         self.loginPage = LoginPage(driver_sender)
-        current_test_node = request.node
-        is_lo_test = current_test_node.get_closest_marker("no_login_entrance") is not None
+        is_lo_test = request.node.get_closest_marker("no_login_entrance") is not None
         if not is_lo_test:
-            if not TestOneLogin._has_entered_phone_login:
-                logger.info(f"{LogIcon.ACTION} 首次进入手机号表单，执行点击操作。")
-                self.loginPage.click_phone_login_button()
-                TestOneLogin._has_entered_phone_login = True
-            else:
-                logger.debug(f"{LogIcon.ACTION} 检测到已经处于手机号表单页，跳过点击，直接开始测试。")
+            self.loginPage.ensure_on_phone_login_page()
         else:
             logger.info(f"{LogIcon.ACTION} 探测到 @pytest.mark.no_login_entrance 标签，停留在登录首页，不进入手机号表单。")
         yield

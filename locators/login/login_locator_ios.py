@@ -7,7 +7,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class _LoginLocatorIos:
+class _LoginLocatorIos(_CommonLocatorIos):
     """
     iOS 平台登录页面元素定位器 (XCUITest / WebDriverAgent 原生架构)
 
@@ -17,8 +17,7 @@ class _LoginLocatorIos:
     3. IOS_CLASS_CHAIN：原生层级链，用于精准父子/后代遍历 (如导航栏首按钮、输入框内部清除按钮)；
     4. XPATH：规范使用 XCUIElementType* 前缀，仅用于复杂祖先/跨分支反向锚定场景。
 
-    注意：本类不继承 CommonLocator。DynamicLocatorProxy 在类定义阶段解析基类，
-    若继承会固化为 Android 基类，导致 iOS 页面继承到 resource-id 定位器。
+    直接继承具体平台基类 _CommonLocatorIos，确保登录页复用通用导航/弹窗定位器时路由至 iOS 实现。
     """
 
     # iOS 应用 Bundle ID (与 config/devices.yaml 中 appium:bundleId 保持一致)

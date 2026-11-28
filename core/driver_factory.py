@@ -19,6 +19,58 @@ from utils.file_reader.data_loader import load_yaml_data
 
 
 class DriverFactory:
+    # 多设备并发拉起时的 systemPort 分配互斥锁与设备预占表，防止并发抢占同一端口
+    _PORT_LOCK: threading.Lock = threading.Lock()
+    _DEVICE_RESERVED_PORT: dict[str, int] = {}
+
+    @classmethod
+    def _allocate_free_system_port(cls, preferred_port: int, device_slot: str) -> int:
+        """
+        并发安全分配空闲的 Android UiAutomator2 systemPort：
+        1. 优先复用设备自身在 devices.yaml 中配置的 preferred_port；
+        2. 排除已被其他设备并发预占的端口及系统正占用的端口（含 TIME_WAIT）；
+        3. 若首选端口不可用，则在 [preferred_port, 8260) 与 [8200, preferred_port) 内顺次探活并登记预占。
+        """
+        with cls._PORT_LOCK:
+            # 同一设备重建会话时先释放其旧预占记录
+            cls._DEVICE_RESERVED_PORT.pop(device_slot, None)
+            reserved_by_others = set(cls._DEVICE_RESERVED_PORT.values())
+
+            in_use_ports: set[int] = set()
+            use_psutil = False
+            try:
+                import psutil
+                for conn in psutil.net_connections(kind="inet"):
+                    if conn.laddr:
+                        in_use_ports.add(conn.laddr.port)
+                use_psutil = True
+            except (ImportError, Exception):
+                use_psutil = False
+
+            def _is_port_free(port: int) -> bool:
+                if port in reserved_by_others:
+                    return False
+                if use_psutil:
+                    return port not in in_use_ports
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    try:
+                        s.bind(("127.0.0.1", port))
+                        return True
+                    except OSError:
+                        return False
+
+            candidates = [preferred_port]
+            candidates.extend(p for p in range(preferred_port + 1, max(preferred_port + 40, 8260)) if p != preferred_port)
+            candidates.extend(p for p in range(8200, preferred_port) if p not in candidates)
+
+            for port in candidates:
+                if _is_port_free(port):
+                    cls._DEVICE_RESERVED_PORT[device_slot] = port
+                    return port
+
+            cls._DEVICE_RESERVED_PORT[device_slot] = preferred_port
+            return preferred_port
+
     @staticmethod
     def get_driver(device_key: str):
         return RecoverableDriver(device_key)
@@ -195,6 +247,7 @@ class DriverFactory:
             driver._factory_appium_url = appium_url
             driver._factory_udid = desired_caps.get("udid")
             driver._factory_env = current_env
+            driver._factory_app_package = str(pkg or "")
             driver._platform_name = "harmonyos"
             return driver
 
@@ -293,6 +346,7 @@ class DriverFactory:
             driver._factory_appium_url = appium_url
             driver._factory_udid = desired_caps.get("udid")
             driver._factory_env = current_env
+            driver._factory_app_package = str(normalized_caps.get("appium:bundleId") or "")
             driver._platform_name = "ios"
             return driver
 
@@ -304,11 +358,10 @@ class DriverFactory:
         desired_caps = copy.deepcopy(common_caps)
         desired_caps.update(device_config)
 
-        # 🔌 动态分配 free systemPort 解决 Windows TCP TIME_WAIT 导致第一次重启失败的问题
+        # 🔌 动态分配 free systemPort（线程互斥 + 优先尊重设备配置端口，解决并发抢占与 TIME_WAIT）
         system_port = desired_caps.get('systemPort')
         if system_port:
-            base_port = 8200 if 'sender' in device_key.lower() else 8220
-            free_port = system_port
+            preferred_port = int(system_port)
 
             # 💡 先清理「原始配置端口」与设备端残留：上次用例异常 / debug 退出时 driver 未正常 quit，
             # 老的 adb forward 规则与手机端 uiautomator2 server 仍占用「原始 systemPort」。必须在动态分配
@@ -318,9 +371,9 @@ class DriverFactory:
                 forward_command = ["adb"]
                 if origin_udid:
                     forward_command.extend(["-s", origin_udid])
-                forward_command.extend(["forward", "--remove", f"tcp:{system_port}"])
+                forward_command.extend(["forward", "--remove", f"tcp:{preferred_port}"])
                 subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理原始配置端口的 adb 转发规则: tcp:{system_port}")
+                logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理原始配置端口的 adb 转发规则: tcp:{preferred_port}")
                 if origin_udid:
                     subprocess.run(
                         ["adb", "-s", origin_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server"],
@@ -336,31 +389,9 @@ class DriverFactory:
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理原始端口残留异常: {e}")
 
-            try:
-                # 优先使用 psutil 检查，因为它可以识别 TIME_WAIT 状态，避免 socket.bind 的假自由判定
-                import psutil
-                for port in range(base_port, base_port + 20):
-                    in_use = False
-                    for conn in psutil.net_connections(kind='inet'):
-                        if conn.laddr and conn.laddr.port == port:
-                            in_use = True
-                            break
-                    if not in_use:
-                        free_port = port
-                        break
-            except (ImportError, Exception):
-                # 如果未安装 psutil 或权限不足，回退到 socket 探测
-                import socket
-                for port in range(base_port, base_port + 20):
-                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                        try:
-                            s.bind(('127.0.0.1', port))
-                            free_port = port
-                            break
-                        except socket.error:
-                            continue
+            free_port = DriverFactory._allocate_free_system_port(preferred_port, actual_key)
             desired_caps['systemPort'] = free_port
-            logger.info(f"{LogIcon.SETUP} [DriverFactory] 动态分配 systemPort: {free_port} (原始配置: {system_port})")
+            logger.info(f"{LogIcon.SETUP} [DriverFactory] 动态分配 systemPort: {free_port} (原始配置: {preferred_port})")
         
         # == 支持环境变量与 Web 回执动态覆盖 ==
         env_udid = os.environ.get("REMOTE_UDID")
@@ -477,6 +508,12 @@ class DriverFactory:
         driver._factory_appium_url = appium_url
         driver._factory_udid = desired_caps.get("udid")
         driver._factory_env = current_env
+        driver._factory_app_package = str(
+            desired_caps.get("appium:appPackage") or desired_caps.get("appPackage") or ""
+        )
+        driver._factory_app_activity = str(
+            desired_caps.get("appium:appActivity") or desired_caps.get("appActivity") or ""
+        )
         driver._platform_name = "android"
         return driver
 
@@ -703,3 +740,151 @@ class RecoverableDriver:
     @property
     def raw_driver(self):
         return object.__getattribute__(self, "_driver")
+
+    @property
+    def app_package(self) -> str:
+        """返回当前驱动会话对应的被测应用包名 / Bundle ID（唯一来源：devices.yaml / capabilities）。"""
+        return resolve_driver_app_package(self)
+
+    def is_app_in_foreground(self, package: str | None = None) -> bool:
+        """检查目标被测应用是否处于前台运行状态（自适应 Android / iOS / HarmonyOS）。"""
+        return is_driver_app_in_foreground(self, package=package)
+
+    def activate_target_app(self, package: str | None = None, clear_top: bool = False) -> bool:
+        """将目标被测应用唤醒至前台（Android clear_top=True 时优先清栈回主入口，失败回退 activate_app）。"""
+        return activate_driver_app(self, package=package, clear_top=clear_top)
+
+
+# =========================================================================
+# 三端应用进程与前后台生命周期管理原语（统一归口 core 层，devices.yaml 为唯一配置源）
+# =========================================================================
+def _get_driver_platform(driver: Any) -> str:
+    """规范化提取驱动绑定的平台标识（android / ios / harmonyos）。"""
+    from core.locator_manager import normalize_platform_name
+
+    explicit = getattr(driver, "_platform_name", None)
+    if explicit:
+        return normalize_platform_name(str(explicit))
+    caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None) or {}
+    return normalize_platform_name(str(caps.get("platformName") or "android"))
+
+
+def resolve_driver_app_package(driver: Any) -> str:
+    """
+    解析驱动对应的目标被测应用包名 / Bundle ID：
+    优先级：DriverFactory 建连时绑定的 _factory_app_package → 会话 capabilities → config/devices.yaml。
+    严禁读取 driver.current_package，防止 App 退至后台或闪退时误判系统桌面为被测应用。
+    """
+    bound_pkg = getattr(driver, "_factory_app_package", None)
+    if bound_pkg:
+        return str(bound_pkg)
+
+    platform = _get_driver_platform(driver)
+    caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None) or {}
+
+    if platform == "ios":
+        pkg = caps.get("appium:bundleId") or caps.get("bundleId")
+        if pkg:
+            return str(pkg)
+        ios_cfg = load_yaml_data("devices.yaml").get("ios_app", {})
+        return str(ios_cfg.get("appium:bundleId") or ios_cfg.get("bundleId") or "")
+
+    if platform == "harmonyos":
+        pkg = (
+            caps.get("appium:bundleName")
+            or caps.get("bundleName")
+            or caps.get("appium:appPackage")
+            or caps.get("appPackage")
+        )
+        if pkg:
+            return str(pkg)
+        hos_cfg = load_yaml_data("devices.yaml").get("harmony_app", {})
+        return str(
+            hos_cfg.get("appium:appPackage")
+            or hos_cfg.get("bundleName")
+            or ""
+        )
+
+    pkg = caps.get("appium:appPackage") or caps.get("appPackage")
+    if pkg:
+        return str(pkg)
+    android_cfg = load_yaml_data("devices.yaml").get("app", {})
+    return str(android_cfg.get("appium:appPackage") or android_cfg.get("appPackage") or "")
+
+
+def resolve_driver_app_activity(driver: Any) -> str:
+    """解析 Android 主入口 Activity（优先级：_factory_app_activity → capabilities → config/devices.yaml）。"""
+    bound_act = getattr(driver, "_factory_app_activity", None)
+    if bound_act:
+        return str(bound_act)
+
+    caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None) or {}
+    act = caps.get("appium:appActivity") or caps.get("appActivity")
+    if act:
+        return str(act)
+
+    android_cfg = load_yaml_data("devices.yaml").get("app", {})
+    return str(android_cfg.get("appium:appActivity") or android_cfg.get("appActivity") or "")
+
+
+def is_driver_app_in_foreground(driver: Any, package: str | None = None) -> bool:
+    """检查目标被测应用是否处于前台运行状态（自适应 Android / iOS / HarmonyOS）。"""
+    platform = _get_driver_platform(driver)
+    target_pkg = package or resolve_driver_app_package(driver)
+    if not target_pkg:
+        return False
+    try:
+        # Appium 标准应用状态码：4 表示 RUNNING_IN_FOREGROUND
+        return driver.query_app_state(target_pkg) == 4
+    except UiAutomator2RecoveryError:
+        raise
+    except Exception:
+        if platform == "ios":
+            # iOS 在 WDA 异常查询状态下保守认为处于前台，避免误判离线直接跳出退栈
+            return True
+        try:
+            return getattr(driver, "current_package", "") == target_pkg
+        except UiAutomator2RecoveryError:
+            raise
+        except Exception:
+            return False
+
+
+def activate_driver_app(driver: Any, package: str | None = None, clear_top: bool = False) -> bool:
+    """
+    将目标被测应用唤醒至前台（三端统一底层原语）：
+    - Android 且 clear_top=True：优先使用 mobile: startActivity (FLAG_ACTIVITY_CLEAR_TOP | SINGLE_TOP) 无损清空栈顶，失败回退 activate_app；
+    - iOS / HarmonyOS 及 Android 普通唤醒：统一调用 driver.activate_app(target_pkg)。
+    """
+    platform = _get_driver_platform(driver)
+    target_pkg = package or resolve_driver_app_package(driver)
+    if not target_pkg:
+        logger.warning(f"{LogIcon.WARN} [AppLifecycle] 未解析到 [{platform}] 目标应用包名，跳过唤醒")
+        return False
+
+    if clear_top and platform == "android":
+        activity = resolve_driver_app_activity(driver)
+        if activity:
+            logger.warning(f"{LogIcon.ACTION} [AppLifecycle] 触发 Android Intent 栈顶恢复：无损归位 {activity}...")
+            try:
+                driver.execute_script(
+                    "mobile: startActivity",
+                    {
+                        "component": f"{target_pkg}/{activity}",
+                        "flags": 0x24000000,
+                    },
+                )
+                return True
+            except UiAutomator2RecoveryError:
+                raise
+            except Exception as e:
+                logger.debug(f"{LogIcon.WARN} [AppLifecycle] mobile: startActivity 失败，回退 activate_app: {e}")
+
+    try:
+        driver.activate_app(target_pkg)
+        return True
+    except UiAutomator2RecoveryError:
+        raise
+    except Exception as e:
+        logger.warning(f"{LogIcon.WARN} [AppLifecycle] [{platform}] activate_app({target_pkg}) 失败: {e}")
+        return False

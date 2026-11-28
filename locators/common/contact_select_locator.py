@@ -1,8 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class ContactSelectLocator(CommonLocator):
-    """通用好友/群聊选择组件定位器"""
+
+class _ContactSelectLocatorAndroid(CommonLocator):
+    """Android 平台通用好友/群聊选择组件定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 
     # 顶部导航栏
@@ -79,6 +80,21 @@ class ContactSelectLocator(CommonLocator):
     def get_group_by_name(cls, name: str):
         """通过群名称精确获取群聊条目"""
         return (AppiumBy.XPATH, f'//android.widget.TextView[@resource-id="{cls.CONTACT_NAME_ID}" and @text="{name}"]')
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.common.contact_select_locator_hos import _ContactSelectLocatorHos
+
+
+class ContactSelectLocator(_ContactSelectLocatorHos, _ContactSelectLocatorAndroid, metaclass=DynamicLocatorMeta):
+    """跨端好友/群聊选择组件定位器（iOS 定位器待真机补齐后接入）"""
+
+    _android_cls = _ContactSelectLocatorAndroid
+    _harmony_cls = _ContactSelectLocatorHos
+    _ios_cls = None
 
 
 

@@ -11,10 +11,15 @@ class _ContactSelectLocatorHos(_CommonLocatorHos):
     全面覆盖顶部导航、搜索过滤、联系人与群组列表流、勾选复选框、右侧字母索引及二次转发确认弹窗。
     """
 
-    # 顶部导航栏
+    # 顶部导航栏与二次弹窗公共映射
     IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN          # 返回按钮
     TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                # 标题
     TV_FB_ACTION = _CommonLocatorHos.TOP_IV_CONFIRM_BTN      # 确定按钮
+    TOP_IV_ACTION_BTN = _CommonLocatorHos.TOP_IV_ACTION_BTN  # 右上角确定/操作按钮
+    SECOND_DIALOG_CONTAINER = _CommonLocatorHos.DIALOG_CONTAINER
+    SECOND_DIALOG_TITLE = _CommonLocatorHos.DIALOG_CONFIRM_TITLE
+    SECOND_DIALOG_CANCEL_BUTTON = _CommonLocatorHos.DIALOG_CANCEL_BTN
+    SECOND_DIALOG_CONFIRM_BUTTON = _CommonLocatorHos.DIALOG_CONFIRM_BTN
 
     # 创建新的会话按钮 (原生 HypiumBy 文本直查)
     CREATE_NEW_CONVERSATION = HosBy.type_text("Text", "创建新的会话")

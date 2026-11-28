@@ -153,7 +153,6 @@ class MomentsLocator:
     IV_ARROW_UP = (AppiumBy.ID, f'{PACKAGE_ID}/iv_arrow_up')                # 删除按钮上的向上箭头
     IV_SELECT_AVATAR = (AppiumBy.ID, f'{PACKAGE_ID}/iv_select_avatar')      # 删除好友列表中的头像
     FB_REMOVE = (AppiumBy.ID, f'{PACKAGE_ID}/fb_remove')                    # 删除按钮
-    CB_SELECT = (AppiumBy.ID, f'{PACKAGE_ID}/cb_select')                    # 删除好友列表中的选择框
     CB_ALL_SELECT = (AppiumBy.ID, f'{PACKAGE_ID}/cb_all_select')            # 全选
     
 

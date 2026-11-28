@@ -3,11 +3,9 @@ import os
 import time
 from typing import List, Optional
 
-from appium.webdriver.common.appiumby import AppiumBy
-from selenium.webdriver.common.by import By
-
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
+from locators.personal.other_locator import OtherLocator
 
 
 class RegionCrawler(BasePage):
@@ -111,14 +109,14 @@ class RegionCrawler(BasePage):
         self.current_id += 1
 
     def get_elements_safe(self) -> List[str]:
-        """获取当前可视列表项的地区文本 (直接使用标准 area_name 资源ID)"""
-        from locators.common.common_locator import CommonLocator
+        """获取当前可视列表项的地区文本（统一经 OtherLocator.AREA_NAME 读取）"""
         elements = self.find_elements(
-            (AppiumBy.ID, f"{CommonLocator.PACKAGE_ID}/area_name"),
+            OtherLocator.AREA_NAME,
             timeout=2,
             raise_exception=False
         )
-        return [el.text.strip() for el in elements if el.text and el.text.strip()]
+        texts = [self.read_element_attr(el, "text").strip() for el in elements]
+        return [t for t in texts if t]
 
     def collect_cities(self, max_scrolls: int = 6) -> List[str]:
         """滑动收集二级页面当前省份下的所有城市"""
@@ -137,7 +135,7 @@ class RegionCrawler(BasePage):
     def go_back(self) -> None:
         """返回上一级页面"""
         logger.info(f"{LogIcon.ACTION} [RegionCrawler] 执行返回上一级省份页面...")
-        self.driver.back()
+        self.back(prefer_ui=False)
         time.sleep(0.8)
 
     def crawl(self) -> str:
@@ -173,12 +171,8 @@ class RegionCrawler(BasePage):
                 consecutive_no_new_scrolls = 0
                 logger.info(f"{LogIcon.ACTION} [RegionCrawler] 步骤一：点击省份 '{p_name}' 进入二级城市页面")
 
-                # 定位当前屏中的省份并点击
-                p_element = self.find_element(
-                    (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{p_name}")'),
-                    timeout=2,
-                    raise_exception=False
-                )
+                # 定位当前屏中的省份并点击（复用 BasePage 三端文本查找）
+                p_element = self.find_by_text(p_name, exact=True, timeout=2)
                 if not p_element:
                     logger.warning(f"{LogIcon.WARN} [RegionCrawler] 当前屏幕未找到元素 '{p_name}'，跳过")
                     handled_provinces.add(p_name)

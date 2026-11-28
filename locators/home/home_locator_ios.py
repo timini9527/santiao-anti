@@ -392,6 +392,15 @@ class _HomeLocatorIos:
         )
 
     @classmethod
+    def get_contact_by_name(cls, name: str) -> Tuple[str, str]:
+        """好友页面按昵称定位好友条目"""
+        safe_name = name.replace("'", "\\'")
+        return (
+            AppiumBy.IOS_PREDICATE,
+            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}')",
+        )
+
+    @classmethod
     def get_message_by_name(cls, name: str) -> Tuple[str, str]:
         """通过联系人/会话名称精准获取其会话卡片内的最新消息预览内容"""
         safe_name = name.replace("'", "\\'")

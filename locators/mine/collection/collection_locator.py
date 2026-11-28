@@ -14,7 +14,8 @@ class CollectionLocator(CommonLocator):
     # 聊天页面：收藏入口
     CHAT_COLLECTION_BUTTON = ChatPanelLocator.BTN_COLLECTION
 
-    # 收藏入口 (通常在“我的”页面)
+    # 收藏入口 (底部导航/我的入口，兼容旧收藏进入链路)
+    MENU_MINE = (AppiumBy.ID, 'lottie_mine')
     MINE_COLLECTION_ENTRANCE = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("收藏")')
 
     # 收藏列表页面元素整个容器

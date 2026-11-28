@@ -147,7 +147,7 @@ class TestChatPosition:
             self.chatPositionPage.click_send_button()
         with allure.step('2. 进入地图详情并点击顶部返回'):
             self.chatPage.verify_location_enter_map_detail()
-            self.chatPage.click_top_back_bnt()
+            self.chatPage.click_back_button()
             check.is_true(self.chatPage.verify_is_on_chat_page(), '未能正确返回聊天页面')
 
 

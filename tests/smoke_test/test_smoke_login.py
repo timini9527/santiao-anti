@@ -5,45 +5,22 @@ from pages.login.login_page import LoginPage
 from common.toast_enums import ToastMsg
 from core.logger_utils import logger, LogIcon
 from utils.cv_recognition.ocr_utils import OcrUtils
-from strategy.chat.chat_strategy import PRIVATE_USER1 
-
-
-
-# 分平台登录冒烟默认账号配置（避免三端并行互踢，iOS 建议后续替换为无 999+ 会话的独立轻量号）
-PLATFORM_SMOKE_ACCOUNTS: dict[str, tuple[str, str]] = {
-    'harmonyos': ('19200000006', 'a1234567B'),
-    'android': ('19200000007', 'a1234567B'),
-    'ios': ('19200000008', 'a1234567B'),
-}
-
-# 分平台登录冒烟副账号配置（供连续切换账号场景使用，后续补充各端独立副号即可彻底消除三端并发互踢）
-PLATFORM_SMOKE_SECONDARY_ACCOUNTS: dict[str, tuple[str, str]] = {
-    'harmonyos': ('19200000016', 'a1234567B'),
-    'android': ('19200000017', 'a1234567B'),
-    'ios': ('19200000018', 'a1234567B'),
-}
+from utils.account_pool import resolve_login_vars
 
 
 class BaseSmokeLogin:
-    """登录注册模块的测试基类，提取公共的初始化和状态控制"""
-    _has_entered_phone_login = False
+    """登录注册模块的测试基类，统一从配置池解析账号并按真实 UI 状态进入手机号表单"""
 
     @pytest.fixture(autouse=True)
     def setup_base(self, driver_sender):
         self.loginPage = LoginPage(driver_sender)
         self.ocr_utils = OcrUtils(driver_sender)
-        self.default_account, self.default_password = PLATFORM_SMOKE_ACCOUNTS.get(
-            self.loginPage.platform,
-            PLATFORM_SMOKE_ACCOUNTS['android'],
-        )
-        self.secondary_account, self.secondary_password = PLATFORM_SMOKE_SECONDARY_ACCOUNTS.get(
-            self.loginPage.platform,
-            PLATFORM_SMOKE_SECONDARY_ACCOUNTS['android'],
-        )
-        if not BaseSmokeLogin._has_entered_phone_login:
-            logger.info(f'{LogIcon.ACTION} 首次进入手机号表单，执行点击操作。')
-            self.loginPage.click_phone_login_button()
-            BaseSmokeLogin._has_entered_phone_login = True
+        login_vars = resolve_login_vars(self.loginPage.platform, driver=self.loginPage.driver)
+        self.default_account = login_vars["account"]
+        self.default_password = login_vars["password"]
+        self.secondary_account = login_vars.get("secondary_account") or self.default_account
+        self.secondary_password = login_vars.get("secondary_password") or self.default_password
+        self.loginPage.ensure_on_phone_login_page()
         yield
 
 @allure.epic('IM核心功能测试')
@@ -68,7 +45,7 @@ class TestSmokeLoginAgreement(BaseSmokeLogin):
     @allure.title('主页-《用户协议》跳转验证-状态：已完成')
     def test_agreement_jump(self):
         agreement_name = '《用户协议》'
-        expected_title = '三条软件许可及服务协议 | 用户协议'
+        expected_titles = ('三条软件许可及服务协议', '用户协议')
         with allure.step('1. 获取进入前的标题'):
             pre_title = self.loginPage.get_top_title()
         with allure.step(f'2. 点击 {agreement_name} 并校验跳转页面标题'):
@@ -77,8 +54,11 @@ class TestSmokeLoginAgreement(BaseSmokeLogin):
             else:
                 success = self.ocr_utils.click_text_by_ocr(ocr_text=agreement_name, match_index=0)
             check.is_true(success, f'未能找到并点击 {agreement_name}')
-            protocol_title = self.loginPage.get_top_title()
-            check.is_in(protocol_title, expected_title, f"❌ 预期协议页面 top 标题为: '{expected_title}', 实际: '{protocol_title}'")
+            protocol_title = (self.loginPage.get_top_title() or '').strip()
+            check.is_true(
+                bool(protocol_title) and any(exp in protocol_title for exp in expected_titles),
+                f"❌ 预期协议页面 top 标题非空且包含 {expected_titles}，实际获取: '{protocol_title}'",
+            )
             if pre_title != protocol_title:
                 self.loginPage.click_back_btn()
 
@@ -114,8 +94,6 @@ class TestSmokeLoginAgreement(BaseSmokeLogin):
                     if is_success:
                         self.loginPage.logout_if_logged_in(wait_toast=False)
                         self.loginPage.wait_for_login_page()
-                        # 鸿蒙/iOS 登出后回到登录入口主页，重置标记确保后续用例正常点击进入手机号表单
-                        BaseSmokeLogin._has_entered_phone_login = False
 
 
 
@@ -153,7 +131,6 @@ class TestSmokeLoginPwd(BaseSmokeLogin):
                         check.equal(msg, ToastMsg.LOGOUT_SUCCESS, '⚠️ 环境清理失败：退出登录动作未成功！')
                     is_back = self.loginPage.wait_for_login_page()
                     check.is_true(is_back, '❌ 退出登录后未回到登录页')
-                    BaseSmokeLogin._has_entered_phone_login = False
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -186,14 +163,12 @@ class TestSmokeLoginPwd(BaseSmokeLogin):
                         self.loginPage.logout_if_logged_in(wait_toast=False)
                         is_back = self.loginPage.wait_for_login_page()
                         check.is_true(is_back, f'❌ 账号 {account} 退出登录后未回到登录页')
-                        BaseSmokeLogin._has_entered_phone_login = False
 
             if not is_success or not is_back:
                 # 登录失败或未回到登录页时直接终止，避免停留在原表单造成“记住账号”假通过
                 break
 
             with allure.step(f'账号 {idx} ({account}) - 4. 校验输入框中是否自动填充了刚登录的账号'):
-                self.loginPage.click_phone_login_button()
-                BaseSmokeLogin._has_entered_phone_login = True
+                self.loginPage.ensure_on_phone_login_page()
                 saved_account = (self.loginPage.get_phone_number() or '').strip()
                 check.equal(saved_account, account, f'❌ 未能记住上一次登录成功的账号: {account}')

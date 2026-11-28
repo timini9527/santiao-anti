@@ -1,8 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
+from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.hos_by import HosBy
 
 
-class _SideSlipLocatorHos:
+class _SideSlipLocatorHos(_CommonLocatorHos):
     """
     鸿蒙 NEXT 平台侧滑体系元素定位器 (HarmonyOS ArkUI 专享架构)
     深度对齐 HarmonyOS NEXT 真机 Hierarchy 实际组件树结构：
@@ -10,6 +11,8 @@ class _SideSlipLocatorHos:
       Part 1: 首页左侧抽屉侧滑栏 (Navigation Drawer - 个人信息与设置中心等菜单项)
       Part 2: 会话列表项侧滑快捷菜单 (Conversation Swipe Actions - 静音/置顶/删除)
     """
+
+    PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
     # =========================================================================
     # Part 1: 首页左侧侧滑抽屉 (Navigation Drawer)

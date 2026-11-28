@@ -3,7 +3,6 @@ import time
 import allure
 from typing import Callable, Optional, Literal
 from selenium.common import NoSuchElementException
-from appium.webdriver.common.appiumby import AppiumBy
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
@@ -87,12 +86,6 @@ class ChatPage(BasePage):
 
     # 页面导航-点击顶部返回按钮
     def click_back_button(self) -> None:
-        """页面导航-点击顶部返回按钮"""
-        logger.info(f"{LogIcon.ACTION} 点击返回按钮")
-        self.click(ChatLocator.TOP_IV_BACK_BTN)
-
-    # 页面导航-点击顶部返回按钮 (兼容别名)
-    def click_top_back_bnt(self) -> None:
         """页面导航-点击顶部返回按钮"""
         logger.info(f"{LogIcon.ACTION} 点击返回按钮")
         self.click(ChatLocator.TOP_IV_BACK_BTN)
@@ -413,12 +406,12 @@ class ChatPage(BasePage):
     # 聊天输入-通过键盘按键输入@符号 (触发群聊选人浮层)
     def input_at_by_keyboard(self) -> None:
         """
-        通过软键盘真实按键输入 @ 符号（KEYCODE_AT = 77），
-        而非使用内存赋值/直接填充，确保触发系统的按键监听事件以唤起群聊@选人界面
+        点击输入框激活焦点并通过三端统一原语输入 @ 符号（Android 走 Keycode 77，iOS/鸿蒙走键盘事件），
+        确保触发按键监听事件以唤起群聊 @ 选人界面
         """
-        logger.info(f"{LogIcon.ACTION} 点击输入框激活输入焦点，并通过软键盘按键输入【@】(KEYCODE_AT=77)")
+        logger.info(f"{LogIcon.ACTION} 点击输入框激活输入焦点，并通过三端统一键盘原语输入【@】")
         self.click(ChatLocator.TEXT_INPUT)
-        self.press_keycode(77)
+        self.input_at_symbol()
 
     # 消息发送-群聊中通过键盘输入@并从弹出的选人列表中选择所有人或指定成员发送强提醒
     def mention_and_send(self, target: str = "all", member_name: str = "", append_text: str = "") -> None:
@@ -658,11 +651,11 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 获取最后一条消息的内容元素组件 (指定类型: {msg_type or '智能探测'})...")
         last_row = self.get_last_message_layout_item()
         
-        # 1. 若指定了类型，优先查找对应定位器
+        # 1. 若指定了类型，优先查找对应定位器（经 find_child_elements 按实例平台实时解析 LazyLocator）
         if msg_type:
             loc = self._MSG_BASE_LOCATORS.get(msg_type)
             if loc:
-                elems = last_row.find_elements(*loc)
+                elems = self.find_child_elements(last_row, loc)
                 if elems:
                     return elems[0]
             logger.warning(f"{LogIcon.WARN} 在最后一条消息行中未直接匹配到指定类型 [{msg_type}] 的组件，尝试智能探测...")
@@ -672,17 +665,17 @@ class ChatPage(BasePage):
         for t in _probe_order:
             loc = self._MSG_BASE_LOCATORS.get(t)
             if loc:
-                elems = last_row.find_elements(*loc)
+                elems = self.find_child_elements(last_row, loc)
                 if elems:
                     logger.debug(f"{LogIcon.FIND} 自动命中最后一条消息的组件类型: {t}")
                     return elems[0]
 
-        # 3. 子元素穿透过滤：排除头像、发送状态、已读未读等辅助控件
+        # 3. 子元素穿透过滤：排除头像、发送状态、已读未读等辅助控件（三端统一属性映射）
         try:
-            children = last_row.find_elements(AppiumBy.XPATH, "./*")
+            children = self.find_child_elements(last_row)
             content_children = [
                 c for c in children
-                if not any(k in (c.get_attribute("resource-id") or "") for k in ["avatar", "read_status", "delivery_status", "sender_name"])
+                if not any(k in self.read_element_attr(c, "id") for k in ["avatar", "read_status", "delivery_status", "sender_name"])
             ]
             if content_children:
                 return content_children[0]
@@ -705,7 +698,7 @@ class ChatPage(BasePage):
         if not loc:
             raise ValueError(f"❌ 不支持的消息类型: {msg_type}")
 
-        elems = target_row.find_elements(*loc)
+        elems = self.find_child_elements(target_row, loc)
         return len(elems) > 0
 
     # 消息接收-根据类型和方向获取聊天页面中的消息元素列表

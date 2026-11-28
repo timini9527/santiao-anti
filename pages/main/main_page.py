@@ -1,15 +1,12 @@
 import time
 from common.base_page import BasePage
+from core.driver_factory import activate_driver_app, is_driver_app_in_foreground
 from core.logger_utils import logger, LogIcon
 from locators.home.home_locator import HomeLocator
-from locators.main.main_locator import MainLocator
 
 
 class MainPage(BasePage):
-    """应用主页面及全局热启动状态自愈引擎"""
-
-    APP_PACKAGE = "com.santiaotalk.im"
-    MAIN_ACTIVITY = "com.vvchat.vcapp.activity.MainActivity"
+    """应用主页面及全局热启动状态自愈引擎（底层应用进程与前后台控制由 core/driver_factory.py 统一提供）"""
 
     def is_in_search_page(self, timeout: float = 0.1) -> bool:
         """检测当前是否正处于搜索覆盖层页面（基于右下角取消按钮精准探查，静默零异常）"""
@@ -25,18 +22,8 @@ class MainPage(BasePage):
         return bool(self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True))
 
     def is_app_in_foreground(self) -> bool:
-        """检查当前被测应用是否处于前台运行状态 (自适应 Android 与 HarmonyOS)"""
-        target_pkg = getattr(self.driver, "current_package", self.APP_PACKAGE)
-        try:
-            # 状态枚举：4 表示 RUNNING_IN_FOREGROUND
-            app_state = self.driver.query_app_state(target_pkg)
-            return app_state == 4
-        except Exception:
-            try:
-                pkg = getattr(self.driver, "current_package", "")
-                return pkg in (self.APP_PACKAGE, target_pkg, "com.santiaohms.im")
-            except Exception:
-                return False
+        """检查当前被测应用是否处于前台运行状态（委托 core 层三端统一实现）"""
+        return is_driver_app_in_foreground(self.driver)
 
     def wait_for_main_page_load(self, timeout: float = 3.0) -> bool:
         """等待主页面加载就绪"""
@@ -48,65 +35,30 @@ class MainPage(BasePage):
         return False
 
     def reset_activity_stack_to_main(self) -> bool:
-        """
-        通过 Android Intent 栈顶恢复机制 (FLAG_ACTIVITY_CLEAR_TOP)，
-        在不强杀进程、不中断 WebSocket 长连接的前提下，将 MainActivity 瞬间推回栈顶。
-        """
-        logger.warning(f"{LogIcon.ACTION} [StateHealer] 触发 Intent 栈顶恢复：无损归位 MainActivity...")
-        try:
-            # 1. 优先使用 Appium UiAutomator2 原生 mobile: startActivity (FLAG_ACTIVITY_CLEAR_TOP | SINGLE_TOP = 0x24000000)
-            self.driver.execute_script(
-                "mobile: startActivity",
-                {
-                    "component": f"{self.APP_PACKAGE}/{self.MAIN_ACTIVITY}",
-                    "flags": 0x24000000
-                }
-            )
-            time.sleep(0.2)
-            if self.is_in_main_page(timeout=0.3):
-                logger.info(f"{LogIcon.SUCCESS} [StateHealer] Intent 栈顶清空归位成功！")
-                return True
-        except Exception as e:
-            logger.debug(f"{LogIcon.WARN} [StateHealer] mobile: startActivity 执行失败，尝试 activate_app 备用通道: {e}")
-
-        # 2. 备用通道：activate_app 激活回到前台
-        try:
-            self.driver.activate_app(self.APP_PACKAGE)
+        """三端统一应用归位恢复机制：委托 core 层执行栈顶清空 / 热唤醒，并校验主页就绪。"""
+        if activate_driver_app(self.driver, clear_top=True):
             time.sleep(0.25)
             if self.is_in_main_page(timeout=0.3):
-                logger.info(f"{LogIcon.SUCCESS} [StateHealer] activate_app 备用通道归位成功！")
+                logger.info(f"{LogIcon.SUCCESS} [StateHealer] [{self._platform_name}] 应用栈顶归位成功！")
                 return True
-        except Exception as e:
-            logger.warning(f"{LogIcon.WARN} [StateHealer] activate_app 备用通道失败: {e}")
-
         return False
 
     def ensure_app_alive_and_ready(self) -> bool:
-        """兜底保障：检查应用进程存活状态，若未在前台运行则自动热拉起并就绪 (自适应 Android 与 HarmonyOS)"""
-        target_pkg = getattr(self.driver, "current_package", self.APP_PACKAGE)
-        try:
-            # App 状态：0=NOT_INSTALLED, 1=NOT_RUNNING, 2=BACKGROUND_SUSPENDED, 3=BACKGROUND, 4=FOREGROUND
-            app_state = self.driver.query_app_state(target_pkg)
-            if app_state != 4:
-                logger.warning(f"{LogIcon.WARN} 🚨 [StateHealer] App 未在前台运行 (State={app_state})，执行自动热唤醒拉起...")
-                self.driver.activate_app(target_pkg)
+        """兜底保障：检查应用是否在前台运行，若不在前台则自动热唤醒并等待主页就绪。"""
+        if not self.is_app_in_foreground():
+            logger.warning(f"{LogIcon.WARN} 🚨 [StateHealer] [{self._platform_name}] App 未在前台运行，执行自动热唤醒拉起...")
+            if activate_driver_app(self.driver, clear_top=False):
                 time.sleep(0.5)
                 return self.wait_for_main_page_load(timeout=3.0)
-        except Exception as e:
-            logger.warning(f"{LogIcon.WARN} [StateHealer] 查询应用状态异常: {e}")
-            try:
-                self.driver.activate_app(target_pkg)
-                time.sleep(0.5)
-            except Exception:
-                pass
+            return False
         return True
 
     def go_to_main_page(self, timeout: float = 0.8, raise_exception: bool = False, max_retries: int = 5) -> bool:
         """
-        [工业级完美] 全局主页无损直达引擎 (平滑微回退优先 + Intent 栈恢复兜底)：
-        1. 瞬时前置守卫：严守“先查后动”铁律，若当前已处于主页面且不在搜索层，0ms 直接放行，绝不执行任何返回动作！
-        2. 受控平滑微退栈：仅在确信不在主页时，逐次轻柔退栈并即时刹车；
-        3. 栈顶直达兜底：若平滑返回后仍未归位，启用 FLAG_ACTIVITY_CLEAR_TOP 瞬间斩断。
+        [工业级完美] 全局主页无损直达引擎 (平滑微回退优先 + 栈恢复兜底)：
+        1. 瞬时前置守卫：严守“先查后动”铁律，若当前已处于主页面，0ms 直接放行，绝不执行任何返回动作；
+        2. 受控平滑微退栈：仅在确信不在主页时，逐次轻柔退栈并即时校验归位；
+        3. 栈顶直达兜底：若平滑返回后仍未归位，启用三端应用唤醒/栈顶恢复兜底。
         """
         # 1. 瞬时前置守卫：已在主页 100% 绝对拦截放行，严禁触碰任何返回动作！
         if self.is_in_main_page(timeout=timeout, raise_exception=raise_exception):
@@ -117,13 +69,13 @@ class MainPage(BasePage):
 
         for step in range(max_retries):
             if not self.is_app_in_foreground():
-                logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入 Intent 恢复...")
+                logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入应用唤醒恢复...")
                 break
             try:
+                self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑第 {step + 1} 次退回已成功归位主页面 (零闪烁)")
                     return True
-                self.back(timeout=0.2)
             except Exception:
                 pass
 
@@ -137,13 +89,12 @@ class MainPage(BasePage):
             try:
                 self.click(HomeLocator.SEARCH_CANCEL, timeout=1.0)
             except Exception:
-                self.press_keycode(4)
+                self.back(timeout=0.15)
 
         if not self.is_in_main_page(timeout=0.1):
             try:
-                # 针对可能展开的侧滑抽屉或弹窗轻触一次系统返回收起
-                self.press_keycode(4)
-                time.sleep(0.15)
+                # 针对可能展开的侧滑抽屉或弹窗轻触一次安全返回收起
+                self.back(timeout=0.15)
             except Exception:
                 pass
 

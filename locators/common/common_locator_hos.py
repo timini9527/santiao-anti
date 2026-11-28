@@ -72,6 +72,7 @@ class _CommonLocatorHos:
         "| //NavDestinationContent//Stack/Row//Text[@text='确定']",
     )
     TOP_IV_CONFIRM_BTN = RIGHT_TOP_BUTTON_ID
+    TOP_IV_ACTION_BTN = RIGHT_TOP_BUTTON_ID
     TOP_FB_ACTION_BTN = RIGHT_TOP_BUTTON_ID
     TOP_BAR_EDIT_TO_BTN = RIGHT_TOP_BUTTON_ID
 
@@ -117,6 +118,11 @@ class _CommonLocatorHos:
     # --------------------------------------------------------------------------
     # 6. 动态参数化精准元素定位器工厂 (Parameterized Locators)
     # --------------------------------------------------------------------------
+
+    @classmethod
+    def get_element_by_text(cls, text: str, exact: bool = True) -> Tuple[str, str]:
+        """按可见文本动态构造鸿蒙原生直查定位器（exact=True 走 HosBy.text，False 走 HosBy.text_contains）。"""
+        return HosBy.text(text) if exact else HosBy.text_contains(text)
 
     @classmethod
     def get_title_by_text(cls, title_text: str) -> Tuple[str, str]:

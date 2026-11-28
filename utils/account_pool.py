@@ -18,6 +18,7 @@ from pathlib import Path
 
 from config import LOG_DIR
 from core.logger_utils import LogIcon, logger
+from utils.file_reader.data_loader import load_yaml_data
 
 DEFAULT_STATE_FILE: Path = LOG_DIR / ".verification_account_pool.json"
 RATE_LIMIT_KEYWORDS: tuple[str, ...] = (
@@ -159,3 +160,109 @@ class VerificationAccountPool:
                     f"{LogIcon.WARN} [AccountPool] 账号 {account} 触发流控 ({reason or '未知流控提示'})，"
                     f"已加入 [{pool_key}] 今日熔断列表（当前已熔断 {len(blocked_list)} 个）"
                 )
+
+
+def resolve_app_env(driver: object = None) -> str:
+    """
+    解析当前被测 App 后端业务环境（test / gray / prod）。
+    优先级：环境变量 APP_ENV > devices.yaml 的 app_env > 环境变量 ENV > driver._factory_env > devices.yaml 的 current_env > 'test'
+    """
+    env_from_os = (os.environ.get("APP_ENV") or "").strip().lower()
+    if env_from_os:
+        return env_from_os
+
+    try:
+        devices_cfg = load_yaml_data("devices.yaml") or {}
+    except Exception:
+        devices_cfg = {}
+
+    app_env = str(devices_cfg.get("app_env") or "").strip().lower()
+    if app_env:
+        return app_env
+
+    fallback_env = (
+        os.environ.get("ENV")
+        or getattr(driver, "_factory_env", None)
+        or devices_cfg.get("current_env")
+        or "test"
+    )
+    return str(fallback_env).strip().lower()
+
+
+def resolve_login_vars(
+    platform: str,
+    app_env: str | None = None,
+    driver: object = None,
+    yaml_data: dict | None = None,
+) -> dict[str, str]:
+    """
+    按「业务环境 (app_env) -> 运行平台 (platform)」两级路由解析登录变量表，并生成派生变量：
+    - 优先级：env_accounts[app_env][platform] > env_accounts[app_env]['default'] > 顶层 vars 默认值；
+    - 支持环境变量 LOGIN_ACCOUNT / LOGIN_PASSWORD / LOGIN_SECONDARY_ACCOUNT / LOGIN_SECONDARY_PASSWORD / LOGIN_FREQUENT_ACCOUNT 覆盖；
+    - 自动派生 password_swapcase 与 long_string_1000。
+    """
+    if yaml_data is None:
+        try:
+            yaml_data = load_yaml_data("login/test_login_data.yaml") or {}
+        except Exception as err:
+            logger.error(f"{LogIcon.FAIL} 加载登录 YAML 数据失败: {err}")
+            yaml_data = {}
+
+    raw_vars = yaml_data.get("vars") or {}
+    variables: dict[str, str] = {
+        key: str(value)
+        for key, value in raw_vars.items()
+        if not isinstance(value, (dict, list))
+    }
+
+    resolved_env = (app_env or resolve_app_env(driver)).strip().lower()
+    platform_key = (platform or "").strip().lower()
+
+    env_accounts = raw_vars.get("env_accounts")
+    if isinstance(env_accounts, dict):
+        env_block = env_accounts.get(resolved_env)
+        if isinstance(env_block, dict):
+            env_vars: dict[str, str] = {}
+            env_default = env_block.get("default")
+            if isinstance(env_default, dict):
+                for key, value in env_default.items():
+                    if value is not None and str(value).strip():
+                        env_vars[key] = str(value)
+            platform_override = env_block.get(platform_key)
+            if isinstance(platform_override, dict):
+                for key, value in platform_override.items():
+                    if value is not None and str(value).strip():
+                        env_vars[key] = str(value)
+            variables["account"] = env_vars.get("account", "")
+            variables["password"] = env_vars.get("password", "")
+            variables["secondary_account"] = env_vars.get("secondary_account", "")
+            variables["secondary_password"] = env_vars.get("secondary_password", "")
+            variables["frequent_account"] = env_vars.get("frequent_account", "")
+        else:
+            logger.warning(
+                f"{LogIcon.WARN} [LoginVars] test_login_data.yaml 未配置环境 '{resolved_env}' 的账号池，回退顶层默认账号"
+            )
+
+    if os.environ.get("LOGIN_ACCOUNT"):
+        variables["account"] = os.environ["LOGIN_ACCOUNT"].strip()
+    if os.environ.get("LOGIN_PASSWORD"):
+        variables["password"] = os.environ["LOGIN_PASSWORD"]
+    if os.environ.get("LOGIN_SECONDARY_ACCOUNT"):
+        variables["secondary_account"] = os.environ["LOGIN_SECONDARY_ACCOUNT"].strip()
+    if os.environ.get("LOGIN_SECONDARY_PASSWORD"):
+        variables["secondary_password"] = os.environ["LOGIN_SECONDARY_PASSWORD"]
+    if os.environ.get("LOGIN_FREQUENT_ACCOUNT"):
+        variables["frequent_account"] = os.environ["LOGIN_FREQUENT_ACCOUNT"].strip()
+
+    if not variables.get("account") or not variables.get("password"):
+        raise ValueError(
+            f"环境 '{resolved_env}'（平台: {platform_key}）未配置有效测试账号或密码，"
+            f"请在 data/login/test_login_data.yaml 的 vars.env_accounts.{resolved_env} 中填写，"
+            f"或通过环境变量 LOGIN_ACCOUNT / LOGIN_PASSWORD 注入。"
+        )
+
+    password = variables.get("password", "")
+    variables["app_env"] = resolved_env
+    variables.setdefault("password_swapcase", password.swapcase())
+    variables.setdefault("long_string_1000", "A" * 1000)
+    return variables

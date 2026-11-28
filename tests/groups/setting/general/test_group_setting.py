@@ -19,7 +19,6 @@ from utils.cv_recognition.screenshot_utils import ImageComparator
 @allure.feature('群聊模块-群管理')
 class TestGroupSetting:
     """群聊设置/群管理相关测试用例"""
-    _has_entered_setting_page = False
     _initial_my_group_nickname = "__UNSET__"
 
     @pytest.fixture(autouse=True)
@@ -98,15 +97,14 @@ class TestGroupSetting:
 
 
     def _enter_group_setting_page(self, group_name):
-        """进入群设置页面 (使用内存 Flag 限制全局仅进入一次)"""
-        if getattr(self.__class__, '_has_entered_setting_page', False):
-            logger.info(f'{LogIcon.ACTION} 当前已在群聊设置页，跳过重复进入流程')
+        """按当前真实 UI 状态幂等进入群设置页面（替代脆弱类变量布尔锁）"""
+        if self.groupSettingPage.wait_for_setting_page_load(timeout=1):
+            logger.info(f'{LogIcon.ACTION} 检测到当前已在群聊设置页，跳过重复进入流程')
             return
         with allure.step('1. 进入群设置页面'):
             self.chatListPage.enter_chat(group_name)
             self.chatPage.click_more_button()
             self.groupSettingPage.wait_for_setting_page_load()
-            self.__class__._has_entered_setting_page = True
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)

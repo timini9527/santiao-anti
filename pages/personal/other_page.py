@@ -1,7 +1,6 @@
 import re
 import time
 from selenium.common.exceptions import NoSuchElementException
-from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 from pages.personal.personal_page import PersonalPage
 from locators.personal.personal_locator import PersonalLocator
@@ -195,19 +194,17 @@ class OtherPage(PersonalPage, CommonPage):
 
     # 选择地区
     def select_area(self, area_name: str, max_retry: int = 10) -> None:
-        """点击列表中的某一项，选择地区"""
+        """点击列表中的某一项，选择地区（复用 BasePage 三端文本检索原语）"""
         logger.info(f"{LogIcon.ACTION} 准备选择地区: {area_name}")
-        uiautomator = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{area_name}")')
-        ele = self.find_element(uiautomator, timeout=1.5)
+        ele = self.find_by_text(area_name, exact=True, timeout=1.5)
         if ele is None:
-            while max_retry > 0:
+            for _ in range(max_retry):
                 self.swipe_page(slid_type='up', duration=500)
-                are = self.find_element(uiautomator, timeout=1.5)
+                are = self.find_by_text(area_name, exact=True, timeout=1.5)
                 if are is not None:
                     logger.info(f"{LogIcon.ACTION} 在列表已找到地区并点击: {area_name}")
                     are.click()
                     break
-                max_retry -= 1
             else:
                 logger.error(f"{LogIcon.FAIL} 在列表中未找到地区: {area_name}，已滑到最底部")
                 raise NoSuchElementException(f"在列表中未找到地区: {area_name}，已滑动 {max_retry} 次")

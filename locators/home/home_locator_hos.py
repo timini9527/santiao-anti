@@ -230,6 +230,11 @@ class _HomeLocatorHos:
         return HosBy.type_text("Text", name)
 
     @classmethod
+    def get_contact_by_name(cls, name: str) -> tuple[str, str]:
+        """好友页面按昵称精准定位好友条目（原生 HypiumBy 直查）"""
+        return HosBy.type_text("Text", name)
+
+    @classmethod
     def get_time_by_name(cls, name: str) -> tuple[str, str]:
         """通过会话名称获取右侧最新消息发送时间文本 (如 '18:59')"""
         return (AppiumBy.XPATH, f"//ListItem//Row[1]//Text[1][@text='{name}']//ancestor::Row/Text[last()]")

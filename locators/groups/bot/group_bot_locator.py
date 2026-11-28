@@ -33,8 +33,6 @@ class GroupBotLocator:
     CONFIRM_BTN = CommonLocator.TV_CONFIRM_BTN                  # 确认按钮
     CANCEL_BTN = CommonLocator.TV_CANCEL_BTN                    # 取消按钮
     SWITCH_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/switch_enable')   # 功能的开启和关闭状态的开关
-    BTN_CONFIRM = CommonLocator.BTN_CONFIRM                     # 确认按钮
-    BTN_CANCEL = CommonLocator.BTN_CANCEL                       # 取消按钮
 
     
     # 1. 进群欢迎语页面元素
@@ -69,13 +67,14 @@ class GroupBotLocator:
     LAYOUT_ADD_KEYWORD = (AppiumBy.ID, f'{PACKAGE_ID}/layout_add_keyword')                  # 添加关键词的整体布局
     ADD_KEYWORD_BTN = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("新增关键词")')  # 添加关键词按钮
     ET_KEYWORDS = (AppiumBy.ID, f'{PACKAGE_ID}/et_keywords')                                # 关键词输入框
+    KEYWORD_DIALOG_INPUT = (AppiumBy.CLASS_NAME, 'android.widget.EditText')                 # 关键词弹窗通用输入框
     TV_KEYWORD_NUMBER = (AppiumBy.ID, f'{PACKAGE_ID}/tv_keyword')                           # 关键词
     DELETE_KEYWORD_ICON = (AppiumBy.ID, f'{PACKAGE_ID}/iv_delete')                          # 删除关键词图标
     TV_SAVE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_save')                                        # 保存按钮
     
     # 删除关键词二次确认框
     MESSAGE_BOX = (AppiumBy.ID, f'{PACKAGE_ID}/message')                                # 二次确认框
-    TITLE = TV_TITLE                                                                    # 确认/取消对话框的标题
+    TITLE = TOP_TV_TITLE                                                                # 确认/取消对话框的标题
     NEGATIVE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/negativeButton')                     # 确认按钮
     POSITIVE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/positiveButton')                     # 取消按钮
 
@@ -167,6 +166,14 @@ class GroupBotLocator:
     
     # 待验证端元素
     GO_VERIFY_BTN = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("去验证")')
+
+    @classmethod
+    def get_timed_msg_modify_btn(cls, content_pattern: str) -> tuple[str, str]:
+        """按定时消息内容片段定位对应条目的【修改】按钮"""
+        return (
+            AppiumBy.ANDROID_UIAUTOMATOR,
+            f'new UiSelector().textContains("{content_pattern}").fromParent(new UiSelector().text("修改"))',
+        )
 
 
 

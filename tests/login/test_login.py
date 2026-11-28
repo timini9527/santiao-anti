@@ -1,12 +1,12 @@
-import os
 import pytest
 import allure
 import pytest_check as check
+from dataclasses import dataclass
 from pages.login.login_page import LoginPage
 from common.toast_enums import ToastMsg
 from core.logger_utils import logger, LogIcon
+from utils.account_pool import resolve_login_vars
 from utils.file_reader.data_loader import load_yaml_data, render_template_data
-from dataclasses import dataclass
 
 
 def _load_login_yaml() -> dict:
@@ -24,104 +24,6 @@ _LOGIN_YAML_DATA = _load_login_yaml()
 def load_login_test_cases() -> list[dict]:
     """返回登录回归参数化用例列表"""
     return _LOGIN_YAML_DATA.get("login_cases", [])
-
-
-def resolve_app_env(driver: object = None) -> str:
-    """
-    解析当前被测 App 后端业务环境（test / gray / prod）。
-    优先级：环境变量 APP_ENV > devices.yaml 的 app_env > 环境变量 ENV > driver._factory_env > devices.yaml 的 current_env > 'test'
-    """
-    env_from_os = (os.environ.get("APP_ENV") or "").strip().lower()
-    if env_from_os:
-        return env_from_os
-
-    try:
-        devices_cfg = load_yaml_data("devices.yaml") or {}
-    except Exception:
-        devices_cfg = {}
-
-    app_env = str(devices_cfg.get("app_env") or "").strip().lower()
-    if app_env:
-        return app_env
-
-    fallback_env = (
-        os.environ.get("ENV")
-        or getattr(driver, "_factory_env", None)
-        or devices_cfg.get("current_env")
-        or "test"
-    )
-    return str(fallback_env).strip().lower()
-
-
-def resolve_login_vars(platform: str, app_env: str | None = None, driver: object = None) -> dict[str, str]:
-    """
-    按「业务环境 (app_env) -> 运行平台 (platform)」两级路由解析 YAML 顶层 vars 变量表，并生成派生变量：
-    - 优先级：env_accounts[app_env][platform] > env_accounts[app_env]['default'] > 顶层 vars 默认值；
-    - password_swapcase：自动反转当前环境密码大小写，供大小写敏感用例使用；
-    - long_string_1000：动态生成 1000 位超长密码测试串。
-    """
-    raw_vars = _LOGIN_YAML_DATA.get("vars") or {}
-    variables: dict[str, str] = {
-        key: str(value)
-        for key, value in raw_vars.items()
-        if not isinstance(value, (dict, list))
-    }
-
-    resolved_env = (app_env or resolve_app_env(driver)).strip().lower()
-    platform_key = (platform or "").strip().lower()
-
-    env_accounts = raw_vars.get("env_accounts")
-    if isinstance(env_accounts, dict):
-        env_block = env_accounts.get(resolved_env)
-        if isinstance(env_block, dict):
-            # 命中指定环境后，严格与该环境隔离，不再误用顶层其他环境的兜底账号
-            env_vars: dict[str, str] = {}
-            # 1. 先应用当前环境的 default 账号配置
-            env_default = env_block.get("default")
-            if isinstance(env_default, dict):
-                for key, value in env_default.items():
-                    if value is not None and str(value).strip():
-                        env_vars[key] = str(value)
-            # 2. 再应用当前环境下的平台专属账号覆盖（三端防互踢）
-            platform_override = env_block.get(platform_key)
-            if isinstance(platform_override, dict):
-                for key, value in platform_override.items():
-                    if value is not None and str(value).strip():
-                        env_vars[key] = str(value)
-            variables["account"] = env_vars.get("account", "")
-            variables["password"] = env_vars.get("password", "")
-            variables["secondary_account"] = env_vars.get("secondary_account", "")
-            variables["secondary_password"] = env_vars.get("secondary_password", "")
-            variables["frequent_account"] = env_vars.get("frequent_account", "")
-        else:
-            logger.warning(
-                f"{LogIcon.WARN} [LoginVars] test_login_data.yaml 未配置环境 '{resolved_env}' 的账号池，回退顶层默认账号"
-            )
-
-    # 支持 CI / 正式环境通过环境变量注入账号密码，避免敏感凭证写入仓库
-    if os.environ.get("LOGIN_ACCOUNT"):
-        variables["account"] = os.environ["LOGIN_ACCOUNT"].strip()
-    if os.environ.get("LOGIN_PASSWORD"):
-        variables["password"] = os.environ["LOGIN_PASSWORD"]
-    if os.environ.get("LOGIN_SECONDARY_ACCOUNT"):
-        variables["secondary_account"] = os.environ["LOGIN_SECONDARY_ACCOUNT"].strip()
-    if os.environ.get("LOGIN_SECONDARY_PASSWORD"):
-        variables["secondary_password"] = os.environ["LOGIN_SECONDARY_PASSWORD"]
-    if os.environ.get("LOGIN_FREQUENT_ACCOUNT"):
-        variables["frequent_account"] = os.environ["LOGIN_FREQUENT_ACCOUNT"].strip()
-
-    if not variables.get("account") or not variables.get("password"):
-        raise ValueError(
-            f"环境 '{resolved_env}'（平台: {platform_key}）未配置有效测试账号或密码，"
-            f"请在 data/login/test_login_data.yaml 的 vars.env_accounts.{resolved_env} 中填写，"
-            f"或通过环境变量 LOGIN_ACCOUNT / LOGIN_PASSWORD 注入。"
-        )
-
-    password = variables.get("password", "")
-    variables["app_env"] = resolved_env
-    variables.setdefault("password_swapcase", password.swapcase())
-    variables.setdefault("long_string_1000", "A" * 1000)
-    return variables
 
 @dataclass
 class LoginCaseData:
@@ -153,31 +55,19 @@ _PRIORITY_SEVERITY_MAP = {
 class TestLogin:
     """登录模块全路径功能测试"""
 
-    # 标记是否已经进入过手机号登录页面
-    _has_entered_phone_login = False
-
     @pytest.fixture(autouse=True)
     def enter_phone_login_page(self, request, driver_sender):
-        """ 智能路由：根据用例标签决定进入哪个页面类级别前置：App 启动后只点一次'手机号登录'进入登录表单"""
+        """智能路由：根据用例标签与当前真实 UI 状态幂等进入手机号登录表单"""
         self.loginPage = LoginPage(driver_sender)
 
-        # 获取当前运行的这个具体的测试函数 (node)
-        current_test_node = request.node
-        
         # 嗅探当前测试函数身上有没有贴 @pytest.mark.no_login_entrance 标签
-        is_lo_test = current_test_node.get_closest_marker("no_login_entrance") is not None
+        is_lo_test = request.node.get_closest_marker("no_login_entrance") is not None
 
-        # 智能页面路由 (Smart Routing)
         if not is_lo_test:
-            if not TestLogin._has_entered_phone_login:
-                logger.info(f"{LogIcon.ACTION} 首次进入手机号表单，执行点击操作。")
-                self.loginPage.click_phone_login_button()
-                TestLogin._has_entered_phone_login = True # 上锁
-            else:
-                logger.debug(f"{LogIcon.ACTION} 检测到已经处于手机号表单页，跳过点击，直接开始测试。")
+            self.loginPage.ensure_on_phone_login_page()
         else:
             logger.info(f"{LogIcon.ACTION} 探测到 @pytest.mark.no_login_entrance 标签，停留在登录首页，不进入手机号表单。")
-            
+
         yield
 
     @pytest.mark.p0
@@ -304,8 +194,6 @@ class TestLogin:
                         check.equal(msg, ToastMsg.LOGOUT_SUCCESS, "⚠️ 环境清理失败：退出登录动作未成功！")
                     is_back = self.loginPage.wait_for_login_page()
                     check.is_true(is_back, f"❌ 账号 {case.account} 退出登录失败，未回到登录页")
-                    # 鸿蒙/iOS 登出后回到登录入口主页，重置标记确保下一条参数化用例正常重新进入手机号表单
-                    TestLogin._has_entered_phone_login = False
                 
 
     @pytest.mark.p1
@@ -360,16 +248,13 @@ class TestLogin:
                             check.equal(msg, ToastMsg.LOGOUT_SUCCESS, "⚠️ 环境清理失败：退出登录动作未成功！")
                         is_back = self.loginPage.wait_for_login_page()
                         check.is_true(is_back, f"❌ 账号 {account} 退出登录失败，未回到登录页")
-                        # 鸿蒙/iOS 登出后回到登录入口主页，重置标记确保重新进入手机号表单
-                        TestLogin._has_entered_phone_login = False
 
             if not is_success or not is_back:
                 # 登录失败或未返回登录页时直接终止，避免停留在原表单造成“记住账号”假通过
                 break
 
             with allure.step(f"账号 {idx} ({account}) - 5. 重新进入表单并验证该账号是否被记住"):
-                self.loginPage.click_phone_login_button()
-                TestLogin._has_entered_phone_login = True
+                self.loginPage.ensure_on_phone_login_page()
                 aft_acc = (self.loginPage.get_phone_number() or "").strip()
                 check.equal(aft_acc, account, f"❌ 预期退出后回显账号为 '{account}'，实际为 '{aft_acc}'")
             
@@ -381,7 +266,7 @@ class TestLogin:
     # @pytest.mark.skip(reason="需配置独立防刷专用账号 (frequent_account) 且仅在非正式环境按需执行，避免锁死主回归账号")
     def test_login_too_frequent(self):
         login_vars = resolve_login_vars(self.loginPage.platform, driver=self.loginPage.driver)
-        if login_vars["app_env"] != "prod":
+        if login_vars["app_env"] == "prod":
             pytest.skip("正式环境禁止执行高频错误登录防刷用例")
 
         account = login_vars.get("frequent_account", "")
