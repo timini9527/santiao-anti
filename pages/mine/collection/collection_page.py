@@ -11,7 +11,6 @@ from selenium.common import StaleElementReferenceException
 from selenium.webdriver.remote.webelement import WebElement
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from core.logger_utils import logger, LogIcon
-from appium.webdriver.common.appiumby import AppiumBy
 
 
 class CollectionPage(ChatCollectionPage):
@@ -59,11 +58,14 @@ class CollectionPage(ChatCollectionPage):
                 return None
 
             for sw, swipe_elem in enumerate(swipe_elems):
-                elem_count = swipe_elem.find_elements(*search_locator)
+                elem_count = self.find_child_elements(swipe_elem, search_locator)
                 if elem_count and len(elem_count) > 0:
                     try:
-                        detail_elem = swipe_elem.find_element(*CollectionLocator.COLL_META)
-                        text_content = detail_elem.text
+                        detail_elems = self.find_child_elements(swipe_elem, CollectionLocator.COLL_META)
+                        if not detail_elems:
+                            logger.warning(f"{LogIcon.WARN} 未找到收藏详情元数据元素")
+                            continue
+                        text_content = self.read_element_attr(detail_elems[0], "text")
                         if not text_content:
                             logger.warning(f"{LogIcon.WARN} 详情元素文本为空")
                             continue
@@ -210,7 +212,11 @@ class CollectionPage(ChatCollectionPage):
     def get_collection_user_time(self, index: int = 0) -> str:
         """  获取收藏的用户+时间  """
         items = self.get_collection_items()
-        content = items[index].find_element(*CollectionLocator.COLL_META).get_attribute('text')
+        if not items or index >= len(items) or index < -len(items):
+            logger.warning(f"{LogIcon.WARN} 未找到索引为 {index} 的收藏条目")
+            return ""
+        meta_elems = self.find_child_elements(items[index], CollectionLocator.COLL_META)
+        content = self.read_element_attr(meta_elems[0], "text") if meta_elems else ""
         logger.info(f"{LogIcon.WAIT} 获取收藏的用户+时间: {content}")
         return content
 

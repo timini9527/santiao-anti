@@ -48,7 +48,7 @@ class GroupCreatePage(GroupSettingPage):
             logger.warning(f"{LogIcon.WARN} GroupCreatePage 群详情页 - 未获取到消息文本")
             return []
         logger.info(f"{LogIcon.SUCCESS} GroupCreatePage 群详情页 - 获取消息文本成功，共 {len(elements)} 个")
-        return [element.get_attribute("text") for element in elements]
+        return [self.read_element_attr(element, "text") for element in elements]
 
     # =======================================
     # 逻辑功能
@@ -110,10 +110,10 @@ class GroupCreatePage(GroupSettingPage):
         self.click(GroupCreateLocator.get_index_bar_text(initial))
         for i in range(loop_max):
             elements = self.get_unselected_friends(timeout=1, raise_exception=False)
-            initial_letter = self.get_first_contact_initial([elem.get_attribute("text") for elem in elements])
+            initial_letter = self.get_first_contact_initial([self.read_element_attr(elem, "text") for elem in elements])
             for elem in elements:
                 try:
-                    name = elem.get_attribute("text")
+                    name = self.read_element_attr(elem, "text")
                     if name in exclude_names or name in clicked_names:
                         logger.info(f"{LogIcon.STEP} 好友选择页 - 已选择好友: {name}，跳过")
                         continue

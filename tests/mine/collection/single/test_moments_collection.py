@@ -21,10 +21,11 @@ class TestCollection:
     def common_enter_my_collection(self):
         """ 进入我的收藏页面 """
         with allure.step('进入我的收藏页面'):
-            self.collPage.back_to_main()
+            self.mainPage.go_to_main_page()
             self.collPage.enter_my_collection()
 
     @pytest.mark.p2
+    @pytest.mark.skip(reason='朋友圈收藏文本消息用例尚未实现')
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('朋友圈页面收藏文本消息')
     @allure.title('朋友圈页面收藏文本消息-状态：未完成')
@@ -32,6 +33,7 @@ class TestCollection:
         pass
 
     @pytest.mark.p2
+    @pytest.mark.skip(reason='朋友圈收藏图片消息用例尚未实现')
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('朋友圈页面收藏图片消息')
     @allure.title('朋友圈页面收藏图片消息-状态：未完成')

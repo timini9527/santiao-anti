@@ -69,8 +69,9 @@ class SessionSelectPage(CommonPage):
     # 会话选择页 - 获取所有可见的会话名称
     def get_all_visible_session_names(self) -> list[str]:
         """ 获取所有可见的会话名称 """
-        elements = self.find_elements(SessionSelectLocator.SESSION_NAME, timeout=3, expect_missing=True)
-        names = [elem.text for elem in elements if elem.text]
+        elements = self.find_elements(SessionSelectLocator.SESSION_FRIEND_NAME, timeout=3, expect_missing=True)
+        names = [self.read_element_attr(elem, "text") for elem in elements]
+        names = [n for n in names if n]
         logger.info(f"{LogIcon.FIND} 会话选择页 - 获取到 {len(names)} 个可见会话")
         return names
 

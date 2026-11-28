@@ -52,7 +52,9 @@ class RemarkSettingPage(BasePage):
         try:
             self.click(ContactDetailLocator.IV_REMARK_CLEAR)
         except Exception:
-            self.clear(ContactDetailLocator.ET_REMARK)
+            elem = self.find_element(ContactDetailLocator.ET_REMARK, timeout=2, raise_exception=False)
+            if elem is not None:
+                self.clear_input_element(elem)
 
     # 好友资料页- 获取备注名
     def get_remark_name(self) -> str:

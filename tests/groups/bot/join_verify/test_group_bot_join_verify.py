@@ -61,19 +61,28 @@ class TestGroupBotJoinVerify:
             self.group_setting_sender.click_group_manager()
             self.group_bot_sender.enter_group_bot()
             self.group_bot_sender.enter_join_verify()
-        with allure.step('2. 切换入群验证开关为启用，验证 Toast 提示'):
+        with allure.step('2. 切换入群验证开关为启用，验证 Toast 提示与开关状态'):
             self.group_bot_sender.toggle_join_verify_switch(enable=True)
             toast_text = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 开启进群验证提示: '{toast_text}'")
-            check.is_true('已开启' in toast_text or '开启' in toast_text or toast_text == '', f'❌ 开启进群验证未捕获到正确Toast: {toast_text}')
+            check.is_true(
+                ('已开启' in toast_text or '开启' in toast_text) or self.group_bot_sender.get_switch_state(),
+                f'❌ 开启进群验证失败，开关状态与 Toast 均未生效: {toast_text}',
+            )
         with allure.step('3. 配置点验规则: 验证时间=5min, 处理方式=仅移出群组'):
             self.group_bot_sender.configure_join_verify(action_type='仅移出群组', verify_time='5min')
             self.group_bot_sender.click_save()
             toast_save = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 保存规则提示: '{toast_save}'")
-            check.is_true('已保存' in toast_save or '成功' in toast_save or toast_save == '', f'❌ 保存进群验证规则未捕获到成功Toast: {toast_save}')
+            check.is_true(
+                bool(toast_save) and ('已保存' in toast_save or '成功' in toast_save),
+                f'❌ 保存进群验证规则未捕获到成功Toast: {toast_save}',
+            )
         with allure.step('4. 切换开关为禁用，验证功能关闭'):
             self.group_bot_sender.toggle_join_verify_switch(enable=False)
             toast_off = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 关闭提示: '{toast_off}'")
-            check.is_true('已关闭' in toast_off or '关闭' in toast_off or toast_off == '', f'❌ 关闭进群验证未捕获到正确Toast: {toast_off}')
+            check.is_true(
+                ('已关闭' in toast_off or '关闭' in toast_off) or (not self.group_bot_sender.get_switch_state()),
+                f'❌ 关闭进群验证失败，开关状态与 Toast 均未生效: {toast_off}',
+            )

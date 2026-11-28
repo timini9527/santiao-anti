@@ -82,7 +82,7 @@ class ChatLongPressPage(ChatPage):
     def click_speaker(self) -> None:
         """切换听筒/扬声器"""
         # 语音消息独有，动态识别当前是哪个就点哪个
-        if self.is_text_present("听筒"):
+        if self.find_by_text("听筒", exact=True, timeout=2) is not None:
             logger.info(f"{LogIcon.ACTION} 正在切换到扬声器...")
             self.click_menu_item("听筒")
         else:

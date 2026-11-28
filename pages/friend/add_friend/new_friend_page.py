@@ -75,7 +75,7 @@ class NewFriendPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 未找到申请列表的Item")
             return []
-        texts = [element.get_attribute("text").strip() for element in elements]
+        texts = [self.read_element_attr(element, "text").strip() for element in elements]
         logger.info(f"{LogIcon.FIND} 获取到 {len(texts)} 条申请人昵称")
         return texts
     
@@ -96,7 +96,7 @@ class NewFriendPage(BasePage):
         logger.info(f"{LogIcon.FIND} 通过昵称获取Item: {nickname}")
         items = self.get_apply_list_item()
         for item in items:
-            if nickname in item.get_attribute("text"):
+            if nickname in self.read_element_attr(item, "text"):
                 logger.info(f"{LogIcon.SUCCESS} 获取到 {nickname} 的申请列表的Item")
                 return item
         logger.warning(f"{LogIcon.WARN} 未找到 {nickname} 的申请列表的Item")

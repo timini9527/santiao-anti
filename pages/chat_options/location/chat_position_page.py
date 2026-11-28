@@ -91,7 +91,7 @@ class ChatPositionPage(ChatPage):
         """聊天页面位置 - 获取页面所有位置标题"""
         logger.info(f"{LogIcon.FIND} 获取页面所有位置标题...")
         elements = self.find_elements(ChatPositionLocator.LOCATION_TITLE, timeout=1)
-        return elements, [elem.get_attribute('text') for elem in elements]
+        return elements, [self.read_element_attr(elem, 'text') for elem in elements]
 
     # 聊天页面位置 - 获取位置详细标题
     def get_location_detail_title(self) -> str:
@@ -104,7 +104,7 @@ class ChatPositionPage(ChatPage):
         """聊天页面位置 - 获取位置详细标题列表"""
         logger.info(f"{LogIcon.FIND} 获取页面所有位置详细标题列表...")
         elements = self.find_elements(ChatPositionLocator.LOCATION_DETAIL_TITLE, timeout=1)
-        return elements, [elem.get_attribute('text') for elem in elements]
+        return elements, [self.read_element_attr(elem, 'text') for elem in elements]
     
     # 聊天页面位置 - 获取被选中后的图标
     def get_selected_location_icon(self) -> int:

@@ -101,7 +101,7 @@ class ContactSelectPage(CommonPage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 好友选择页 - 未找到好友名称")
             return []
-        texts = [element.get_attribute("text").strip() for element in elements if element.text]
+        texts = [t for element in elements if (t := self.read_element_attr(element, "text").strip())]
         logger.info(f"{LogIcon.FIND} 好友选择页 - 获取到 {len(texts)} 个好友名称")
         return texts
 

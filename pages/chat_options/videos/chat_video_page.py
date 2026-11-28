@@ -183,7 +183,7 @@ class ChatVideoPage(ChatImagePage):
             unselected_buttons = []
             for btn in video_checks:
                 try:
-                    btn_text = btn.text or btn.get_attribute('text') or ""
+                    btn_text = self.read_element_attr(btn, 'text') or btn.text or ""
                     if not btn_text.isdigit():
                         unselected_buttons.append(btn)
                 except Exception:

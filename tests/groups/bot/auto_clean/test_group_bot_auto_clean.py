@@ -64,16 +64,22 @@ class TestGroupBotAutoClean:
             self.group_setting_sender.click_group_manager()
             self.group_bot_sender.enter_group_bot()
             self.group_bot_sender.enter_auto_clean()
-        with allure.step('2. 切换定时开关为启用，验证 Toast 提示'):
+        with allure.step('2. 切换定时开关为启用，验证 Toast 提示与开关状态'):
             self.group_bot_sender.toggle_auto_clean_switch(enable=True)
             toast_text = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 开启任务提示: '{toast_text}'")
-            check.is_true('已开启' in toast_text or '启用' in toast_text or toast_text == '', f'❌ 开启定时任务未捕获到正确Toast: {toast_text}')
-        with allure.step('3. 切换定时开关为禁用，验证 Toast 提示'):
+            check.is_true(
+                ('已开启' in toast_text or '启用' in toast_text) or self.group_bot_sender.get_switch_state(),
+                f'❌ 开启定时任务失败，开关状态与 Toast 均未生效: {toast_text}',
+            )
+        with allure.step('3. 切换定时开关为禁用，验证 Toast 提示与开关状态'):
             self.group_bot_sender.toggle_auto_clean_switch(enable=False)
             toast_text = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 关闭任务提示: '{toast_text}'")
-            check.is_true('已关闭' in toast_text or '关闭' in toast_text or toast_text == '', f'❌ 关闭定时任务未捕获到正确Toast: {toast_text}')
+            check.is_true(
+                ('已关闭' in toast_text or '关闭' in toast_text) or (not self.group_bot_sender.get_switch_state()),
+                f'❌ 关闭定时任务失败，开关状态与 Toast 均未生效: {toast_text}',
+            )
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
@@ -101,4 +107,7 @@ class TestGroupBotAutoClean:
             self.group_bot_sender.click_confirm()
             toast_text = self.chat_sender.get_toast_text()
             logger.info(f"{LogIcon.FIND} 保存规则提示: '{toast_text}'")
-            check.is_true('已保存' in toast_text or '成功' in toast_text or toast_text == '', f'❌ 保存清理规则未捕获到成功Toast: {toast_text}')
+            check.is_true(
+                bool(toast_text) and ('已保存' in toast_text or '成功' in toast_text),
+                f'❌ 保存清理规则未捕获到成功Toast: {toast_text}',
+            )

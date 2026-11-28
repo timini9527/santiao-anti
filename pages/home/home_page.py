@@ -239,7 +239,7 @@ class HomePage(BasePage):
         """ 主页 - 获取页面所有会话名称 """
         logger.info(f"{LogIcon.FIND} 正在获取页面所有会话名称列表...")
         elements = self.find_elements(HomeLocator.CONVERSATION_NAME)
-        names = [element.get_attribute('text') for element in elements]
+        names = [self.read_element_attr(element, 'text') for element in elements]
         logger.info(f"{LogIcon.ACTION} 主页 - 获取页面所有会话名称: {names}")
         return names
     
@@ -264,7 +264,7 @@ class HomePage(BasePage):
         """ 主页 - 获取页面所有会话时间 """
         logger.info(f"{LogIcon.FIND} 正在获取页面所有会话时间列表...")
         elements = self.find_elements(HomeLocator.CONVERSATION_TIME)
-        times = [element.get_attribute('text') for element in elements]
+        times = [self.read_element_attr(element, 'text') for element in elements]
         logger.info(f"{LogIcon.ACTION} 主页 - 获取页面所有会话时间数量: {len(times)}")
         return times
 
@@ -281,7 +281,7 @@ class HomePage(BasePage):
         """ 主页 - 获取页面所有会话内容 """
         logger.info(f"{LogIcon.FIND} 正在获取页面所有会话内容列表...")
         elements = self.find_elements(HomeLocator.CONVERSATION_CONTENT)
-        contents = [element.get_attribute('text') for element in elements]
+        contents = [self.read_element_attr(element, 'text') for element in elements]
         logger.info(f"{LogIcon.ACTION} 主页 - 获取页面所有会话内容数量: {len(contents)}")
         return contents
 
@@ -558,7 +558,7 @@ class HomePage(BasePage):
         """ 主页 - 获取折叠入口显示的置顶数量 """
         logger.info(f"{LogIcon.FIND} 正在获取折叠入口显示的置顶数量...")
         fold_elem = self.is_fold_count_visible()
-        text = fold_elem.get_attribute('text') if fold_elem else ""
+        text = self.read_element_attr(fold_elem, 'text') if fold_elem else ""
         self.swipe_page_quickly(slid_type='down', duration=200)
         if not text:
             return 0
@@ -618,7 +618,7 @@ class HomePage(BasePage):
                     logger.info(f"{LogIcon.ACTION} 🍏 [Fold State] 原生属性命中 (selected={selected}) -> 状态: 【{state}】")
                     return state
 
-                desc = arrow_elem.get_attribute('content-desc') or ""
+                desc = self.read_element_attr(arrow_elem, 'content-desc')
                 if any(k in desc for k in ['收起', '展开']):
                     state = 'collapsed' if '展开' in desc else 'expanded'
                     logger.info(f"{LogIcon.ACTION} 🍏 [Fold State] 描述属性命中 (content-desc={desc}) -> 状态: 【{state}】")
@@ -638,7 +638,7 @@ class HomePage(BasePage):
 
         # 方式 B：自适应通用判定（零数据依赖）
         # 解析折叠条文本中的数字 (例如 "5个置顶聊天" -> 5)
-        fold_text = fold_elem.get_attribute('text') or ""
+        fold_text = self.read_element_attr(fold_elem, 'text')
         nums = re.findall(r'\d+', fold_text)
         fold_count = int(nums[0]) if nums else 0
 
@@ -775,7 +775,7 @@ class HomePage(BasePage):
         elem = self.find_element(HomeLocator.NEW_FRIEND_FB_BADGE_COUNT_XPATH, timeout=timeout, raise_exception=raise_exception)
         if not elem:
             return 0
-        text = elem.get_attribute('text')
+        text = self.read_element_attr(elem, 'text')
         logger.info(f"{LogIcon.ACTION} 🆕 [Action - Home] 好友页面 - 新的朋友未读消息数: {text}")
         return int(text)
 

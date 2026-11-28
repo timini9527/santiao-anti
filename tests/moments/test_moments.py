@@ -415,10 +415,10 @@ class TestMoments:
         test_content = f"删除测试临时动态"
 
         with allure.step("1. 前置造数据：发布一条文字朋友圈"):
-            self._publish_test_moment(test_content)
+            actual_content = self._publish_test_moment(test_content)
 
         with allure.step("2. 删除朋友圈"):
-            self._delete_test_moment(test_content)
+            self._delete_test_moment(actual_content)
 
 
 

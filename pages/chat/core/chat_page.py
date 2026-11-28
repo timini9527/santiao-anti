@@ -482,11 +482,11 @@ class ChatPage(BasePage):
         while time.time() - start_time < timeout:
             try:
                 last_item = self.get_last_message_layout_item()
-                read_status = last_item.find_elements(*ChatLocator.READ_STATUS_ITEM)
+                read_status = self.find_child_elements(last_item, ChatLocator.READ_STATUS_ITEM)
                 if read_status and any(r.is_displayed() for r in read_status):
                     logger.info(f"{LogIcon.SUCCESS} [Status] 判定条件 1：监测到已读/未读状态，发送成功！(耗时: {int(time.time() - start_time)}s)")
                     return True
-                status_icons = last_item.find_elements(*ChatLocator.FAIL_MSG)
+                status_icons = self.find_child_elements(last_item, ChatLocator.FAIL_MSG)
                 visible_icons = [icon for icon in status_icons if icon.is_displayed()]
 
                 if not visible_icons:
@@ -533,7 +533,7 @@ class ChatPage(BasePage):
         while time.time() - mount_start < min(12, timeout):
             last_item = self.get_last_message_layout_item()
             if last_item:
-                media_elems = last_item.find_elements(*target_locator)
+                media_elems = self.find_child_elements(last_item, target_locator)
                 if media_elems:
                     mounted = True
                     logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} (耗时: {round(time.time() - mount_start, 2)}s)")
@@ -585,7 +585,7 @@ class ChatPage(BasePage):
         last_item = self.get_last_message_layout_item()
         if not last_item:
             return False
-        fail_msgs = [icon for icon in last_item.find_elements(*ChatLocator.FAIL_MSG) if icon.is_displayed()]
+        fail_msgs = [icon for icon in self.find_child_elements(last_item, ChatLocator.FAIL_MSG) if icon.is_displayed()]
         status = len(fail_msgs) > 0
         logger.info(f"{LogIcon.FAIL} 最后一条消息发送{'失败 (存在感叹号)' if status else '未见失败感叹号'}")
         return status
@@ -739,8 +739,8 @@ class ChatPage(BasePage):
         filtered_elements = []
         for row in message_rows:
             try:
-                avatars = row.find_elements(*ChatLocator.AVATAR_ITEM)
-                row_elements = row.find_elements(*locator)
+                avatars = self.find_child_elements(row, ChatLocator.AVATAR_ITEM)
+                row_elements = self.find_child_elements(row, locator)
 
                 if not avatars or not row_elements:
                     logger.debug(f"{LogIcon.ACTION} 跳过无法判断方向的消息行: {row}")
@@ -857,9 +857,9 @@ class ChatPage(BasePage):
 
                     # 🌟 优先检测基准锚点文本（前置检测：无论是否被顶部导航栏或群公告遮挡，只要DOM中存在即可标记命中）
                     if expect_text and not text_matched:
-                        text_nodes = container.find_elements(*ChatLocator.MESSAGE_CONTENT_ITEM)
+                        text_nodes = self.find_child_elements(container, ChatLocator.MESSAGE_CONTENT_ITEM)
                         if text_nodes:
-                            content = text_nodes[0].text or text_nodes[0].get_attribute('text') or ""
+                            content = self.read_element_attr(text_nodes[0], "text") or text_nodes[0].text or ""
                             if expect_text in content:
                                 text_matched = True
                                 logger.info(f"{LogIcon.FIND} [索引:{global_index}] 成功在DOM中匹配到基准锚点文本 '{expect_text}' (Y={elem_y})")
@@ -882,7 +882,7 @@ class ChatPage(BasePage):
                     new_elements_in_slide += 1
 
                     # 检查是否为发送失败的红点消息
-                    fail_elems = container.find_elements(*ChatLocator.FAIL_MSG)
+                    fail_elems = self.find_child_elements(container, ChatLocator.FAIL_MSG)
                     if fail_elems:
                         logger.warning(f"{LogIcon.FAIL} [索引:{global_index}] 找到发送失败的消息(带感叹号红点)")
                         fail_count += 1
@@ -891,13 +891,13 @@ class ChatPage(BasePage):
                     # 检查是否包含目标类型的媒体
                     is_media = False
                     if msg_type == 'image':
-                        images = container.find_elements(*ChatLocator.IMAGE_ITEM)
+                        images = self.find_child_elements(container, ChatLocator.IMAGE_ITEM)
                         if images:
                             is_media = True
                             logger.info(f"{LogIcon.CAMERA} [索引:{global_index}] 匹配到第 {found_count + 1}/{expected_count} 张图片")
                     elif msg_type == 'video':
-                        play_btns = container.find_elements(*ChatLocator.VIDEO_PLAY_BUTTON_ITEM)
-                        durations = container.find_elements(*ChatLocator.VIDEO_DURATION_ITEM)
+                        play_btns = self.find_child_elements(container, ChatLocator.VIDEO_PLAY_BUTTON_ITEM)
+                        durations = self.find_child_elements(container, ChatLocator.VIDEO_DURATION_ITEM)
                         if play_btns and durations:
                             is_media = True
                             logger.info(f"{LogIcon.FIND} 🎥 [索引:{global_index}] 匹配到第 {found_count + 1}/{expected_count} 条视频")
@@ -1004,7 +1004,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 索引 {index} 超出范围，当前文本消息数为: {len(st_elems)}")
             return ""
         
-        raw_text = st_elems[index].get_attribute('text') or st_elems[index].text or ""
+        raw_text = self.read_element_attr(st_elems[index], "text") or st_elems[index].text or ""
         message_content = raw_text.replace("\uFFFC ", "").replace("\uFFFC", "").strip()
         logger.info(f"{LogIcon.FIND} 第 {index} 条文本消息内容: {message_content}")
         return message_content
@@ -1079,9 +1079,9 @@ class ChatPage(BasePage):
         """视频消息-验证最后一条视频消息的状态是否完整成功"""
         last_item = self.get_last_message_layout_item()
         
-        has_play = len(last_item.find_elements(*ChatLocator.VIDEO_PLAY_BUTTON_ITEM)) > 0
-        has_duration = len(last_item.find_elements(*ChatLocator.VIDEO_DURATION_ITEM)) > 0
-        has_fail = len(last_item.find_elements(*ChatLocator.FAIL_MSG)) > 0
+        has_play = len(self.find_child_elements(last_item, ChatLocator.VIDEO_PLAY_BUTTON_ITEM)) > 0
+        has_duration = len(self.find_child_elements(last_item, ChatLocator.VIDEO_DURATION_ITEM)) > 0
+        has_fail = len(self.find_child_elements(last_item, ChatLocator.FAIL_MSG)) > 0
         
         status = has_play and has_duration and not has_fail
         logger.info(f"{LogIcon.SUCCESS} 最后一条视频消息状态校验: {'通过' if status else '不通过(缺失组件或存在红点)'}")
@@ -1102,7 +1102,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的视频时长元素 (当前数量: {len(vd_elems)})")
             return ""
         vd_elem = vd_elems[index]
-        avd = vd_elem.get_attribute('text')
+        avd = self.read_element_attr(vd_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条视频时长: {avd}")
         return avd
 
@@ -1117,7 +1117,7 @@ class ChatPage(BasePage):
         
         video_durations = []
         for vd_elem in vd_elems:
-            video_durations.append(vd_elem.get_attribute('text'))
+            video_durations.append(self.read_element_attr(vd_elem, 'text'))
         logger.info(f"{LogIcon.FIND} 所有视频时长: {video_durations}")    
         return video_durations
 
@@ -1139,7 +1139,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的文件消息标题 (当前数量: {len(title_elems)})")
             return ""
         title_elem = title_elems[index]
-        title_name = title_elem.get_attribute('text')
+        title_name = self.read_element_attr(title_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条文件消息标题: {title_name}")
         return title_name
 
@@ -1158,7 +1158,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的文件消息大小 (当前数量: {len(subtitle_elems)})")
             return ""
         subtitle_elem = subtitle_elems[index]
-        subtitle_text = subtitle_elem.get_attribute('text')
+        subtitle_text = self.read_element_attr(subtitle_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条文件消息大小: {subtitle_text}")
         return subtitle_text
 
@@ -1177,7 +1177,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的文件消息传输状态 (当前数量: {len(status_elems)})")
             return ""
         status_elem = status_elems[index]
-        status_text = status_elem.get_attribute('text')
+        status_text = self.read_element_attr(status_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条文件消息状态: {status_text}")
         return status_text
 
@@ -1192,7 +1192,7 @@ class ChatPage(BasePage):
         
         file_names = []
         for file_elem in file_elems:
-            file_names.append(file_elem.get_attribute('text'))
+            file_names.append(self.read_element_attr(file_elem, 'text'))
         logger.info(f"{LogIcon.FIND} 所有文件名称: {file_names}")    
         return file_names
 
@@ -1214,7 +1214,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的位置消息标题 (当前数量: {len(title_elems)})")
             return ""
         title_elem = title_elems[index]
-        title_name = title_elem.get_attribute('text')
+        title_name = self.read_element_attr(title_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条位置消息标题: {title_name}")
         return title_name
 
@@ -1233,7 +1233,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的位置消息副标题 (当前数量: {len(subtitle_elems)})")
             return ""
         subtitle_elem = subtitle_elems[index]
-        subtitle_text = subtitle_elem.get_attribute('text')
+        subtitle_text = self.read_element_attr(subtitle_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条位置消息副标题: {subtitle_text}")
         return subtitle_text
 
@@ -1245,7 +1245,7 @@ class ChatPage(BasePage):
         if not titles:
             logger.warning(f"{LogIcon.WARN} 未找到任何位置消息标题")
             return []
-        msg_titles = [title.get_attribute("text") for title in titles]
+        msg_titles = [self.read_element_attr(title, "text") for title in titles]
         logger.info(f"{LogIcon.ACTION} 所有位置消息标题: {msg_titles}")
         return msg_titles
 
@@ -1296,7 +1296,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的名片消息标题 (当前数量: {len(title_elems)})")
             return ""
         title_elem = title_elems[index]
-        title_name = title_elem.get_attribute('text')
+        title_name = self.read_element_attr(title_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条名片消息标题: {title_name}")
         return title_name
 
@@ -1315,7 +1315,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的名片消息副标题 (当前数量: {len(subtitle_elems)})")
             return ""
         subtitle_elem = subtitle_elems[index]
-        subtitle_text = subtitle_elem.get_attribute('text')
+        subtitle_text = self.read_element_attr(subtitle_elem, 'text')
         logger.info(f"{LogIcon.FIND} 第 {index} 条名片消息副标题: {subtitle_text}")
         return subtitle_text
 
@@ -1429,7 +1429,7 @@ class ChatPage(BasePage):
             
         self.wait_for_chat_page_load()
         text_elements = self.find_elements(ChatLocator.TEXT_MESSAGE_VIEW_XPATH, timeout=5)
-        actual_text_msgs = [m.get_attribute("text") for m in text_elements[-2:]] if text_elements else []
+        actual_text_msgs = [self.read_element_attr(m, "text") for m in text_elements[-2:]] if text_elements else []
 
         # 1. 核心负载校验 (Content)
         check_content = True
@@ -1672,11 +1672,11 @@ class ChatPage(BasePage):
     def get_merge_forward_message(self) -> bool:
         """合并转发-校验最新一条消息是否为合并转发记录卡片"""
         elem = self.get_last_message_layout_item()
-        state = elem.find_elements(*ChatLocator.MERGE_CARD_KIND)
+        state = self.find_child_elements(elem, ChatLocator.MERGE_CARD_KIND)
         if not state:
             logger.error(f"{LogIcon.FAIL} 最后一条消息未找到合并转发标识组件 (MERGE_CARD_KIND)")
             return False
-        kind_text = state[0].text or "聊天记录"
+        kind_text = self.read_element_attr(state[0], "text") or state[0].text or "聊天记录"
         logger.info(f"{LogIcon.SUCCESS} 成功命中合并转发消息卡片，标识文案为: 【{kind_text}】")
         return True
 
@@ -1709,7 +1709,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到聊天记录内容元素")
             return False
     
-        preview_text = his_elems[-1].get_attribute("text") or ""
+        preview_text = self.read_element_attr(his_elems[-1], "text")
         actual_lines = [line for line in preview_text.split('\n') if line.strip()]
         logger.info(f"{LogIcon.SUCCESS} 获取到合并转发卡片预览文本: {len(actual_lines)} 条 - \n{preview_text}")
 
@@ -1905,11 +1905,11 @@ class ChatPage(BasePage):
                 logger.info(f"{LogIcon.WAIT} 剩余时间: {ti} 秒 (触发防息屏机制...)")
                 try:
     
-                    # 获取屏幕尺寸，并在屏幕中央滑动 1 像素，模拟触屏重置系统的息屏倒计时
+                    # 获取屏幕尺寸，并执行 1 像素微滑动（经 BasePage.swipe 兼容三端），模拟触屏重置息屏倒计时
                     size = self.driver.get_window_size()
                     center_x = int(size['width'] * 0.1)
                     center_y = int(size['height'] * 0.5)
-                    self.driver.swipe(center_x, center_y, center_x, center_y + 1, duration=100)
+                    self.swipe(center_x, center_y, center_x, center_y + 1, duration=100)
                 except Exception:
                     pass
             elif ti == 60:

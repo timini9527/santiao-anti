@@ -120,8 +120,8 @@ class MomentsPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 未找到第 {index} 条朋友圈，无法校验媒体类型 {motype}")
             return False
 
-        single_pic_elems = moment_item.find_elements(*MomentsLocator.IV_SINGLE_PIC)
-        multi_pic_elems = moment_item.find_elements(*MomentsLocator.IV_MEDIA)
+        single_pic_elems = self.find_child_elements(moment_item, MomentsLocator.IV_SINGLE_PIC)
+        multi_pic_elems = self.find_child_elements(moment_item, MomentsLocator.IV_MEDIA)
         has_single_media = len(single_pic_elems) > 0
         has_multi_media = len(multi_pic_elems) > 0
 
@@ -149,10 +149,10 @@ class MomentsPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 未找到第 {index} 个朋友圈Item，无法执行展开或收起")
             return
 
-        expand_btns = moment_item.find_elements(*MomentsLocator.TV_EXPAND)
+        expand_btns = self.find_child_elements(moment_item, MomentsLocator.TV_EXPAND)
         if expand_btns:
             expand_btn = expand_btns[0]
-            btn_text = expand_btn.text
+            btn_text = self.read_element_attr(expand_btn, "text")
             logger.info(f"{LogIcon.FIND} 找到展开或收起按钮，当前状态文本为: '{btn_text}'，期望 is_expand={is_expand}")
             
             if (is_expand and btn_text == "全文") or (not is_expand and btn_text == "收起"):
@@ -242,7 +242,7 @@ class MomentsPage(BasePage):
         if not content_elems:
             logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈正文内容")
             return []
-        content_texts = [item.get_attribute('text') for item in content_elems if item]
+        content_texts = [self.read_element_attr(item, 'text') for item in content_elems if item]
         logger.info(f"{LogIcon.FIND} 当前可见朋友圈正文内容: {content_texts}")
         return content_texts
 
@@ -397,9 +397,12 @@ class MomentsPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 未找到第 {n + 1} 个朋友圈Item，无法获取点赞人列表")
             return []
 
-        like_users_elems = moment_item.find_elements(*MomentsLocator.TV_LIKE_USERNAME)
+        like_users_elems = self.find_child_elements(moment_item, MomentsLocator.TV_LIKE_USERNAME)
         if like_users_elems:
-            raw_text = "".join([elem.text for elem in like_users_elems if elem.text])
+            raw_text = "".join(
+                text for elem in like_users_elems
+                if (text := self.read_element_attr(elem, "text"))
+            )
             if not raw_text.strip():
                 logger.info(f"{LogIcon.FIND} 第 {n + 1} 条动态点赞人节点文本为空")
                 return []
@@ -466,7 +469,7 @@ class MomentsPage(BasePage):
         comment_elems = self.get_comment_item_elems(timeout, raise_exception)
         if not comment_elems:
             return []
-        comments = [elem.get_attribute('text') for elem in comment_elems if elem]
+        comments = [self.read_element_attr(elem, 'text') for elem in comment_elems if elem]
         logger.info(f"{LogIcon.FIND} 当前可见评论内容: {comments}")
         return comments
 
@@ -479,7 +482,7 @@ class MomentsPage(BasePage):
         """
         comment_elems = self.get_comment_item_elems()
         for elem in comment_elems:
-            text = elem.get_attribute('text') or ""
+            text = self.read_element_attr(elem, 'text')
             if nickname:
                 if nickname in text and comment_text in text:
                     logger.info(f"{LogIcon.FIND} 通过昵称组合定位到特定评论: {text}")
@@ -503,10 +506,10 @@ class MomentsPage(BasePage):
         else:
             comment_elems = self.get_comment_item_elems()
             for item in comment_elems:
-                text = item.get_attribute('text') or ""
+                text = self.read_element_attr(item, 'text')
                 if comment_text in text:
                     logger.info(f"{LogIcon.SETUP} 点击候选评论项以探测删除权限")
-                    self.click(item)
+                    self.click_element(item)
                     time.sleep(0.5)
                     if self.find_by_text("删除", exact=True, timeout=2) is not None:
                         logger.info(f"{LogIcon.FIND} 探测到此项为自己发布的评论，保持点击状态")

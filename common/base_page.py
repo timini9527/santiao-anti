@@ -33,8 +33,6 @@ _UNICODE_CONTROL_RE = re.compile(r'[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufff
 
 
 class BasePage:
-    PACKAGE_ID = 'com.santiaotalk.im:id'
-
     def __init__(self, driver):
         self.driver = driver
         self._platform_name = self._resolve_driver_platform(driver)
@@ -320,13 +318,27 @@ class BasePage:
 
 
     def read_element_attr(self, element: WebElement, attr: str = "text") -> str:
-        """从已定位的 WebElement 读取属性，统一兼容三端 text 与 id/resource-id 属性差异"""
+        """从已定位的 WebElement 读取属性，统一兼容三端 text / content-desc / id(resource-id) 属性差异"""
         if self._platform_name == "ios" and attr == "text":
             for ios_attr in ("label", "name", "value"):
                 candidate = element.get_attribute(ios_attr)
                 if candidate:
                     return str(candidate)
             return str(element.text or "")
+        if attr == "content-desc":
+            if self._platform_name == "ios":
+                for ios_desc_attr in ("label", "name"):
+                    candidate = element.get_attribute(ios_desc_attr)
+                    if candidate:
+                        return str(candidate)
+                return ""
+            if self._platform_name == "harmonyos":
+                for hos_desc_attr in ("description", "text"):
+                    candidate = element.get_attribute(hos_desc_attr)
+                    if candidate:
+                        return str(candidate)
+                return ""
+            return str(element.get_attribute("content-desc") or "")
         if attr in ("resource-id", "id"):
             if self._platform_name == "ios":
                 for ios_id_attr in ("name", "label"):

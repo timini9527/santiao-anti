@@ -92,7 +92,7 @@ class TestChatEmojiStore:
             if network == 'normal':
                 verify_status = self.emojiPackagePage.verify_emoji_message_rendered(count)
             elif network == 'offline':
-                verify_status = self.chatPage.get_message_send_fail_status()
+                verify_status = self.chatPage.get_last_message_send_fail_status()
             check.is_true(verify_status, f'发送表情包后，聊天消息列表中未成功渲染大表情气泡')
 
     @pytest.mark.p2

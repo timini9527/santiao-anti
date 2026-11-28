@@ -1,5 +1,6 @@
 import time
 from common.base_page import BasePage
+from core.locator_manager import LocatorNotAdaptedError
 from locators.report.report_locator import ReportLocator
 from core.logger_utils import logger, LogIcon
 
@@ -58,7 +59,7 @@ class ReportPage(BasePage):
     def input_amount(self, amount: str = "13800138000") -> None:
         """ 输入金额（如果存在金额输入框） """
         logger.info(f"{LogIcon.SETUP} 准备输入金额: {amount}")
-        edit_texts = self.find_elements(ReportLocator.INPUT_EDIT_TEXT, timeout=2, raise_exception=False)
+        edit_texts = self.find_elements(ReportLocator.REPORT_DESC_INPUT, timeout=2, raise_exception=False)
         if len(edit_texts) > 1:
             for edit in edit_texts[:-1]:
                 logger.info(f"{LogIcon.ACTION} 发现输入框，输入金额: {amount}")
@@ -70,6 +71,10 @@ class ReportPage(BasePage):
     # 投诉页 - 上传图片
     def click_upload_image(self) -> None:
         """ 点击上传图片 """
+        if ReportLocator.REPORT_UPLOAD_IMAGE is None:
+            raise LocatorNotAdaptedError(
+                "ReportLocator.REPORT_UPLOAD_IMAGE 尚未采录真机 DOM 定位器，请补齐后再执行上传图片操作"
+            )
         logger.info(f"{LogIcon.ACTION} 📎 [Action-Report] 点击上传图片")
         self.click(ReportLocator.REPORT_UPLOAD_IMAGE)
         time.sleep(0.5)
@@ -106,7 +111,7 @@ class ReportPage(BasePage):
     def input_question_description(self, desc: str = "012345678909876543210") -> None:
         """ 输入问题描述 """
         logger.info(f"{LogIcon.SETUP} 准备输入问题描述: {desc}")
-        edit_texts = self.find_elements(ReportLocator.INPUT_EDIT_TEXT, timeout=2)
+        edit_texts = self.find_elements(ReportLocator.REPORT_DESC_INPUT, timeout=2)
         if len(edit_texts) >= 2:
             logger.info(f"{LogIcon.ACTION} 检测到两个输入框，向第二个输入问题描述: {desc}")
             edit_texts[-1].clear()

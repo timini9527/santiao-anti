@@ -234,7 +234,7 @@ class GroupManagerPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 未找到列表中的成员姓名")
             return []
-        names = [el.get_attribute("text") for el in elements]
+        names = [self.read_element_attr(el, "text") for el in elements]
         logger.info(f"{LogIcon.SUCCESS} 获取成员姓名成功: {names}")
         return names
 
@@ -477,7 +477,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.FIND} 获取当前新成员自动禁言时长文本")
         element = self._scroll_find_element(GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_DURATION_VALUE)
         if element:
-            text = element.get_attribute("text") or ""
+            text = self.read_element_attr(element, "text")
             logger.info(f"{LogIcon.SUCCESS} 当前新成员自动禁言时长文本: {text}")
             return text
         return ""
@@ -589,7 +589,7 @@ class GroupManagerPage(BasePage):
     def get_join_apply_banner_text(self) -> str:
         """进群申请-进群申请横幅"""
         logger.info(f"{LogIcon.FIND} 获取进群申请横幅")
-        res = self.get_text(GroupManagerLocator.TOP_TV_TITLE)
+        res = self.get_attribute(GroupManagerLocator.TOP_TV_TITLE, "text")
         logger.info(f"{LogIcon.SUCCESS} 获取进群申请横幅结果: {res}")
         return res or ""
 
@@ -877,7 +877,7 @@ class GroupManagerPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 未找到列表中的成员姓名")
             return []
-        names = [el.get_attribute("text") for el in elements]
+        names = [self.read_element_attr(el, "text") for el in elements]
         logger.info(f"{LogIcon.SUCCESS} 获取成员姓名成功: {names}")
         return names
 
@@ -916,7 +916,7 @@ class GroupManagerPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 未找到已拥有的权限名称")
             return []
-        names = [el.get_attribute("text") for el in elements]
+        names = [self.read_element_attr(el, "text") for el in elements]
         logger.info(f"{LogIcon.SUCCESS} 获取已拥有的权限名称成功: {names}")
         return names
 

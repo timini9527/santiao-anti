@@ -318,7 +318,7 @@ class ChatVoicePage(ChatPage):
             current_last_elem = elems[-1]
             logger.info(f"{LogIcon.FIND} 快照对比 - 前: {pre_snapshot}, 当前: count={current_count}, last_id={current_last_elem.id}")
 
-            voice_message = current_last_elem.get_attribute('text') or "0"
+            voice_message = self.read_element_attr(current_last_elem, 'text') or "0"
             actual_time = int(voice_message.replace('"', '').replace("'", ""))
             logger.info(f"{LogIcon.WAIT} 语音时长对比: 实际={actual_time}s, 预期={expected_time}s")
 

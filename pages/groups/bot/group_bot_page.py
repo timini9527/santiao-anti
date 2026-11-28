@@ -15,7 +15,14 @@ class GroupBotPage(BasePage):
     # =============================================================================
     # 页面进入与基本导航
     # =============================================================================
-    # 从群详情/群管理页进入群助手页面
+    # 从群详情/群管理页点击进入群助手页面
+    def enter_group_bot(self, timeout: int = 10) -> bool:
+        """从群详情/群管理页点击【群助手】入口并等待群助手页面加载完成"""
+        logger.info(f"{LogIcon.WAIT} 点击进入【群助手】页面")
+        self.click(GroupBotLocator.GROUP_BOT_ENTRY)
+        return self.wait_for_group_bot_page_load(timeout=timeout)
+
+    # 等待群助手页面加载完成
     def wait_for_group_bot_page_load(self, timeout=10) -> bool:
         """从群详情/群管理页进入群助手页面"""
         bot_list = self.find_elements(GroupBotLocator.GROUP_BOT_RECYCLER_VIEW, timeout=timeout)
@@ -190,7 +197,7 @@ class GroupBotPage(BasePage):
         """关键词-获取关键词输入框中的文本"""
         logger.info(f"{LogIcon.SETUP} 正在获取关键词输入框中文本...")
         element = self.get_keywords_element()
-        text = element.get_attribute("text")
+        text = self.read_element_attr(element, "text")
         logger.info(f"{LogIcon.SETUP} 获取关键词输入框中文本: {text}")
         return text
 
@@ -352,7 +359,7 @@ class GroupBotPage(BasePage):
         if not dialog_input:
             self.click_keyword_add_btn()
 
-        self.input_keyword(text)
+        self.input_keywords(text)
         self.click_confirm()
         time.sleep(0.5)
         logger.info(f"{LogIcon.SUCCESS} 关键词列表添加完成，共计 {len(kw_list)} 个")
@@ -905,7 +912,7 @@ class GroupBotPage(BasePage):
         time_option = self.find_by_text(verify_time, exact=True, timeout=5)
         if not time_option:
             raise RuntimeError(f"❌ 未找到入群验证时间选项: '{verify_time}'")
-        self.click(time_option)
+        self.click_element(time_option)
         
         # 3. 设置处理方式
         if action_type == "仅移出群组":

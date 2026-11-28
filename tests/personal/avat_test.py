@@ -158,6 +158,7 @@ class TestAvatar:
                 new_pre_avatar = update_avatar(backup_strategy)
                 logger.info(f"{LogIcon.FIND} --> [重新验证] 再次执行目标策略 '{strategy}'...")
                 enter_page()
+                final_avatar = update_avatar(strategy)
                 logger.info(f"{LogIcon.ACTION} 备用更换前: {new_pre_avatar}, 备用更换后: {final_avatar}")
                 check.not_equal(final_avatar, new_pre_avatar, f'【{desc}】终极防呆重试后头像仍未更新！核心功能可能存在 Bug。')
         else:

@@ -50,6 +50,7 @@ class ChatSearchLocator(CommonLocator):
     # 按相册和视频容器
     PICTURE_RV = (AppiumBy.ID, f'{PACKAGE_ID}/picture_rv')
     IV_PIC = (AppiumBy.ID, f'{PACKAGE_ID}/iv_pic')      # 相册列表项
+    PREVIEW_LOCATE_BTN = CommonLocator.get_element_by_text("定位到聊天位置", exact=False)  # 图片预览页定位到聊天位置按钮
     
     
     # 按文件容器

@@ -4,7 +4,9 @@ import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.chat.core.chat_page import ChatPage
+from pages.chat.core.chat_long_press_page import ChatLongPressPage
 from pages.chat.list.chat_list_page import ChatListPage
+from pages.home.side_slip_page import SideSlipPage
 from pages.mine.collection.collection_page import CollectionPage
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2
@@ -21,6 +23,8 @@ class TestCollectionDouble:
         self.mainS = MainPage(driver_sender)
         self.chatListS = ChatListPage(driver_sender)
         self.chatS = ChatPage(driver_sender)
+        self.longPressS = ChatLongPressPage(driver_sender)
+        self.sideSlipS = SideSlipPage(driver_sender)
         self.collS = CollectionPage(driver_sender)
         self.chatCollS = ChatCollectionPage(driver_sender)
         self.mainR = MainPage(driver_receiver)
@@ -52,14 +56,18 @@ class TestCollectionDouble:
             self.chatR.send_message(test_msg)
             self.chatR.wait_banner_message_disappear()
         with allure.step('2. 发送端(Sender)长按接收到的此条消息并执行收藏'):
-            elem, text_val = self.collS.get_received_text(index=-1)
+            text_val = self.chatS.get_text_message_content_by_index(index=-1, side='received')
             check.equal(text_val, test_msg, f'❌ [Verify] 发送端接收到的最新消息内容不匹配')
-            click_time = self.collS.get_first_collection_item(elem)
+            self.longPressS.long_press_last_message()
+            self.longPressS.click_menu_item('收藏')
+            click_time = self.collS.get_collection_page_time()
             toast = self.collS.get_toast(expected_toast='成功')
             check.is_true(toast, f'❌ [Verify] 发送端长按收藏失败')
         with allure.step('3. 发送端(Sender)退回到【我的收藏】页面中进行校验'):
-            self.collS.back_to_main()
-            self.collS.enter_my_collection()
+            self.mainS.go_to_main_page()
+            self.sideSlipS.open_left_menu()
+            self.sideSlipS.click_my_collection()
+            self.collS.wait_for_collection_page_load()
             details = self.collS.get_collection_details_data(item_type='text', index=0)
             check.is_not_none(details, '❌ [Verify] 我的收藏列表中没有找到文本收藏项')
             actual_text_list = self.collS.get_collection_text_data(index=1)
@@ -97,7 +105,7 @@ class TestCollectionDouble:
             self.chatListS.click_add_button()
             sender_flag = self.chatCollS.verify_from_collection_message_content(col_type='text', exp_content=coll_content, msg=append_msg)
             check.is_true(sender_flag, '❌ [Verify] 发送端聊天窗口未显示该收藏发送上屏记录')
-            receiver_flag = self.chatR.verify_message_displayed(text=coll_content)
+            receiver_flag = self.chatR.find_by_text(coll_content, exact=False, timeout=5) is not None
             check.is_true(receiver_flag, '❌ [Verify] 接收端聊天窗口没有渲染出发送端发出的收藏条目内容')
-            receiver_append_flag = self.chatR.verify_message_displayed(text=append_msg)
+            receiver_append_flag = self.chatR.find_by_text(append_msg, exact=False, timeout=5) is not None
             check.is_true(receiver_append_flag, '❌ [Verify] 接收端聊天窗口没有渲染出发送端附带的附言消息')

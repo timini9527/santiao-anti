@@ -88,7 +88,7 @@ class ChatCollectionPage(ChatPage):
         if not text_elem:
             logger.warning(f"{LogIcon.WARN} {index} 条文本内容，Element 为 None")
             return ""
-        return text_elem.get_attribute('text')
+        return self.read_element_attr(text_elem, 'text')
     
     # 我的收藏-点击收藏的第 {index} 条文本
     def get_collection_text_and_click(self, index: int = 0) -> None:
@@ -139,7 +139,7 @@ class ChatCollectionPage(ChatPage):
     # 聊天收藏-获取收藏的用户昵称
     def get_collection_user_nicknames(self) -> list[WebElement]:
         """ 聊天收藏-获取收藏的用户昵称 """
-        nicknames = self.find_elements(CollectionLocator.COLL_USER_NICKNAME)
+        nicknames = self.find_elements(CollectionLocator.COLL_META)
         if not nicknames and len(nicknames) == 0:
             logger.warning(f"{LogIcon.WARN} 未找到收藏的用户昵称列表")
             return []
@@ -316,19 +316,20 @@ class ChatCollectionPage(ChatPage):
                 nickname = ""
                 ctime = ""
                 try:
-                    nick_el = item.find_elements(*CollectionLocator.COLL_META)
-                    time_el = item.find_elements(*CollectionLocator.COLL_TIME)
-                    nickname = nick_el[0].get_attribute("text") if nick_el else ""
-                    ctime = time_el[0].get_attribute("text") if time_el else ""
-                except: pass
-                
+                    nick_el = self.find_child_elements(item, CollectionLocator.COLL_META)
+                    time_el = self.find_child_elements(item, CollectionLocator.COLL_TIME)
+                    nickname = self.read_element_attr(nick_el[0], "text") if nick_el else ""
+                    ctime = self.read_element_attr(time_el[0], "text") if time_el else ""
+                except Exception:
+                    pass
+
                 target_content = None
                 if col_type == "text":
-                    res = item.find_elements(*CollectionLocator.COLL_CONTENT_TEXT)
+                    res = self.find_child_elements(item, CollectionLocator.COLL_CONTENT_TEXT)
                     if res:
-                        target_content = res[0].get_attribute("text")
+                        target_content = self.read_element_attr(res[0], "text")
                 elif col_type == "image":
-                    res = item.find_elements(*CollectionLocator.COLL_CONTENT_IMAGE)
+                    res = self.find_child_elements(item, CollectionLocator.COLL_CONTENT_IMAGE)
                     if res:
                         target_content = ScreenshotUtils.dhash_auto(element=res[0])
                 
@@ -394,7 +395,7 @@ class ChatCollectionPage(ChatPage):
             return None
  
         if col_type == "text":
-            content_text = content.get_attribute("text")
+            content_text = self.read_element_attr(content, "text")
             logger.info(f"{LogIcon.SUCCESS} 成功获取选中文本面板内容: {content_text}")
             return content_text
         elif col_type == "image":

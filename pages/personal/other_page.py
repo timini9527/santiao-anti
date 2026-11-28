@@ -76,7 +76,7 @@ class OtherPage(PersonalPage, CommonPage):
         """获取所有文本"""
         logger.info(f"{LogIcon.ACTION} 获取所有文本")
         elements = self.find_elements(OtherLocator.ME_TEXTS)
-        texts = [e.get_attribute('text') for e in elements]
+        texts = [self.read_element_attr(e, 'text') for e in elements]
         logger.info(f"{LogIcon.SUCCESS} 所有文本: {texts}")
         return texts
 

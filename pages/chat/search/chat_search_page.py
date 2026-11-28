@@ -225,7 +225,7 @@ class ChatSearchPage(BasePage):
         if not items:
             logger.error(f"{LogIcon.FAIL} 未找到任何文件项")
             return None
-        file_name = items[index].get_attribute('text')
+        file_name = self.read_element_attr(items[index], 'text')
         logger.info(f"{LogIcon.FIND} 📁 [Action-Search] 第 {index + 1} 个文件项的文件名: {file_name}")
         items[index].click()
         return file_name

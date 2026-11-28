@@ -55,7 +55,7 @@ class PublicGroupPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 未找到公开群名称列表")
             return []
-        names = [elem.get_attribute("text") for elem in elements if elem.get_attribute("text")]
+        names = [t for elem in elements if (t := self.read_element_attr(elem, "text"))]
         logger.info(f"{LogIcon.SUCCESS} 成功获取公开群名称列表共 {len(names)} 个: {names}")
         return names
 

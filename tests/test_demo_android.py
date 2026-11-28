@@ -1,7 +1,7 @@
 import time
-from selenium.webdriver.support.ui import WebDriverWait
 import pytest
 import allure
+from core.driver_factory import resolve_driver_app_package
 from pages.home.home_page import HomePage
 from core.logger_utils import logger, LogIcon
 
@@ -13,9 +13,9 @@ from core.logger_utils import logger, LogIcon
 @allure.story('App启动与基础包名校验')
 @allure.title('验证App启动状态与基础会话流转-状态：已完成')
 def test_full_flow(driver_sender):
-    wait = WebDriverWait(driver_sender, 15)
     HomePage(driver_sender).open_left_menu()
     logger.info(f"{LogIcon.ACTION} 正在验证 App 启动状态...")
-    assert driver_sender.current_package == 'com.santiaotalk.im'
+    expected_pkg = resolve_driver_app_package(driver_sender)
+    assert driver_sender.current_package == expected_pkg
     logger.info(f"{LogIcon.SUCCESS} 业务测试流程执行完毕！")
     time.sleep(10)

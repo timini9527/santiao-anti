@@ -113,7 +113,7 @@ class AddFriendPage(BasePage):
         logger.info(f"{LogIcon.FIND} 获取搜索结果item中的昵称")
         item = self.get_search_result_item()
         if item:
-            name = item.get_attribute("text")
+            name = self.read_element_attr(item, "text")
             if name:
                 logger.info(f"{LogIcon.FIND} 搜索结果item中的昵称: {name}")
                 return name

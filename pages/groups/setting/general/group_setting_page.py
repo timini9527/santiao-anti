@@ -137,7 +137,7 @@ class GroupSettingPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.WARN} 获取群成员名称列表失败")
             return []
-        names = [element.get_attribute("text") for element in elements if element.get_attribute("text")]
+        names = [t for element in elements if (t := self.read_element_attr(element, "text"))]
         logger.info(f"{LogIcon.SUCCESS} 获取群成员名称成功: {names}")
         return names
 
@@ -561,7 +561,7 @@ class GroupSettingPage(BasePage):
         time.sleep(0.25)
         element = self._scroll_find_element(GroupSettingLocator.GROUP_NAME_FORME_NVA_TV)
         if element:
-            res = element.get_attribute("text")
+            res = self.read_element_attr(element, "text")
             logger.info(f"{LogIcon.SUCCESS} 获取当前【我在本群昵称】文本: '{res}'")
             return res or ""
         logger.warning(f"{LogIcon.FAIL} 未找到【我在本群昵称】元素")
