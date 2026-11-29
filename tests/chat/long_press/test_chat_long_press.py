@@ -110,7 +110,7 @@ class TestChatLongPress:
             self._prepare_message(msg_type)
         with allure.step(f'3. 执行操作：长按【{msg_type}】消息并点击【复制】'):
             self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage._execute_and_verify_menu_item('复制')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('复制')
             check.is_true(is_ok, '❌ 长按点击【复制】失败')
         with allure.step('4. 结果验证：验证剪贴板中的文本内容'):
             if msg_type == 'text':
@@ -153,7 +153,7 @@ class TestChatLongPress:
                 expected_text = self.chatPage.get_text_message_content_by_index(index=-1)
         with allure.step(f'4. 【{msg_type}】执行长按并点击【收藏】'):
             self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage._execute_and_verify_menu_item('收藏')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('收藏')
             check.is_true(is_ok, '❌ 长按点击【收藏】失败')
         with allure.step(f'5. 【{msg_type}】跨页面比对：前往收藏夹验证数据'):
             self.mainPage.go_to_main_page()
@@ -201,7 +201,7 @@ class TestChatLongPress:
                 check.is_in('发送成功', pre_data.get('文件状态', ''), f'❌ 文件消息发送失败')
         with allure.step('4. 执行长按并点击【转发】'):
             self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage._execute_and_verify_menu_item('转发')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('转发')
             check.is_true(is_ok, '❌ 长按点击【转发】失败')
         with allure.step(f'6. 选择好友【{strategy.name}】进行转发'):
             is_select = self.contactSelectPage.forward_select_contact_by_name(name=strategy.name)
@@ -269,7 +269,7 @@ class TestChatLongPress:
 
         with allure.step('3. 长按最后一条消息唤起并执行【多选】'):
             self.longPressPage.long_press_last_message()
-            is_ok = self.longPressPage._execute_and_verify_menu_item('多选')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('多选')
             check.is_true(is_ok, '❌ 长按点击【多选】执行失败')
 
         with allure.step(f'4. 批量勾选消息 (目标: {target_count} 条)'):
@@ -356,7 +356,7 @@ class TestChatLongPress:
 
         with allure.step(f'4. 执行长按【{msg_type}】消息并点击【添加表情】'):
             self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage._execute_and_verify_menu_item('添加表情')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('添加表情')
             check.is_true(is_ok, f'❌ 长按点击【{msg_type}】的【添加表情】菜单失败')
 
         with allure.step('5. 结果验证：验证添加表情效果'):
@@ -391,7 +391,7 @@ class TestChatLongPress:
             self._prepare_message(msg_type)
         with allure.step(f'4. 执行长按并点击【撤回】'):
             self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage._execute_and_verify_menu_item('撤回')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('撤回')
             check.is_true(is_ok, '❌ 长按点击【撤回】失败')
             self.chatPage.click_two_confirm()
         with allure.step(f'5. 结果验证：验证撤回效果'):
@@ -462,7 +462,7 @@ class TestChatLongPress:
                 logger.info(f"{LogIcon.ACTION} 正在执行删除验证，类型: {m_type}")
                 try:
                     self.longPressPage.long_press_last_message(msg_type=m_type)
-                    is_ok = self.longPressPage._execute_and_verify_menu_item('删除')
+                    is_ok = self.longPressPage.execute_and_verify_menu_item('删除')
                     check.is_true(is_ok, f'❌ {m_type} 长按点击【删除】失败')
                     current = self.messageBuilder.get_message_feature(m_type, expect_missing=True)
                     check.not_equal(current, pre_data[m_type], f'❌ 【{m_type}】删除后消息仍存在')

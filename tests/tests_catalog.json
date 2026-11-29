@@ -2816,12 +2816,6 @@
         "priority": "P2",
         "tests": [
           {
-            "name": "test_like_and_cancel_moment",
-            "display_name": "点赞并取消点赞-状态：已完成",
-            "params": [],
-            "priority": "P1"
-          },
-          {
             "name": "test_comment_moment",
             "display_name": "评论朋友圈-{case_id}-状态：已完成",
             "params": [],
@@ -3197,26 +3191,6 @@
     "tests": []
   },
   {
-    "file": "tests/report/test_extract_report_tree.py",
-    "display_name": "投诉模块提取",
-    "classes": [
-      {
-        "name": "TestExtractReportTree",
-        "display_name": "投诉模块提取",
-        "priority": "P2",
-        "tests": [
-          {
-            "name": "test_extract_report_tree",
-            "display_name": "自动遍历提取全量投诉树结构-状态：已完成",
-            "params": [],
-            "priority": "P2"
-          }
-        ]
-      }
-    ],
-    "tests": []
-  },
-  {
     "file": "tests/smoke_test/test_smoke_chat.py",
     "display_name": "冒烟测试-单聊-基础与设置",
     "classes": [
@@ -3227,7 +3201,7 @@
         "tests": [
           {
             "name": "test_send_text_message",
-            "display_name": "发送 Text 消息，状态：已完成",
+            "display_name": "发送文本消息-状态：已完成",
             "params": [],
             "priority": "P0"
           },
@@ -3244,15 +3218,12 @@
             "priority": "P1"
           },
           {
-            "name": "test_screenshot_notification_switch",
-            "display_name": "单聊设置 - 截屏通知开关-状态：已完成",
-            "params": [],
-            "priority": "P2"
-          },
-          {
-            "name": "test_recall_notification_switch",
-            "display_name": "单聊设置 - 撤回通知开关-状态：已完成",
-            "params": [],
+            "name": "test_setting_notification_switch",
+            "display_name": "参数化验证单聊设置页各类通知开关的切换与还原能力。",
+            "params": [
+              "?",
+              "?"
+            ],
             "priority": "P2"
           },
           {

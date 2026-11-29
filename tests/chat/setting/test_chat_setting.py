@@ -131,7 +131,7 @@ class TestChatSetting:
             self.chatSettingPage.click_iv_back_button()
         with allure.step('3、对最后一条消息长按，点击【撤回】按钮'):
             self.longPressPage.long_press_last_message()
-            is_ok = self.longPressPage._execute_and_verify_menu_item('撤回')
+            is_ok = self.longPressPage.execute_and_verify_menu_item('撤回')
             check.is_true(is_ok, '❌ 长按点击【撤回】失败')
         with allure.step('4、获取撤回消息'):
             notice_msg, _ = self.chatListPage.get_withdraw_message()

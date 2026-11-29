@@ -1,0 +1,115 @@
+# ==============================================================================
+# 单聊 / 群聊测试目标配置 (data/chat/chat_targets.yaml)
+# ==============================================================================
+# 职责边界：
+#   - 仅管理「发送消息的目标联系人 / 群聊 / 停用号 / 批量会话列表」，不混入登录账号池。
+#   - 按被测业务环境 (test / gray / prod) 严格隔离，严禁跨环境静默回退。
+#
+# 解析优先级（仅非空字符串触发覆盖）：
+#   1. 桌面端业务调试变量：PRIVATE_CHAT_NAME / GROUP_CHAT_NAME
+#   2. 桌面端 Web 回执表单：WEB_RECEIPT_DATA（JSON 键值对）
+#   3. 本文件 <app_env>.overrides.<platform>（可选：仅当某端发送人的联系人/群与 default 不同时配置）
+#   4. 本文件 <app_env>.default（当前环境默认目标）
+#
+# 双端协同用例核心槽位约定（填写 gray / prod 时请严格对齐角色，避免填反）：
+#   - PRIVATE_USER1 : 默认单聊目标 / 双端用例中的【接收端】昵称
+#   - PRIVATE_USER2 : 单聊清空记录专用号 / 双端用例中的【第三人（邀请入群）】
+#   - PRIVATE_USER3 : 双端用例中的【发送端】自身昵称（接收端通过此昵称定位发送端会话）
+# ==============================================================================
+
+test:
+  default:
+    private_users:
+      PRIVATE_USER1: { name: "测试0222", phone: "38100000222", st_id: "MN0123" }
+      PRIVATE_USER2: { name: "测试0224", phone: "38100000224", st_id: "" }
+      PRIVATE_USER3: { name: "测试0225", phone: "38100000225", st_id: "" }
+      PRIVATE_USER4: { name: "测试0229", phone: "38100000229", st_id: "" }
+      PRIVATE_USER5: { name: "测试0226", phone: "38100000226", st_id: "" }
+      PRIVATE_USER6: { name: "测试0227", phone: "38100000227", st_id: "" }
+      PRIVATE_USER7: { name: "测试0228", phone: "38100000228", st_id: "" }
+      PRIVATE_USER8: { name: "测试0229", phone: "38100000229", st_id: "" }
+    disabled_users:
+      PRIVATE_DISABLE1: { name: "测试0221", phone: "38100000221", st_id: "" }
+      PRIVATE_DISABLE2: { name: "ST_FdhwIr7", phone: "", st_id: "" }
+    groups:
+      GROUP_STRATEGY:  { name: "测试群aaaaa", is_admin: true }
+      GROUP_STRATEGY2: { name: "测试群bbbbb", is_admin: true }
+      GROUP_STRATEGY3: { name: "测试群ccccc", is_admin: true }
+      GROUP_STRATEGY4: { name: "测试群ddddd", is_admin: true }
+      GROUP_STRATEGY5: { name: "测试群eeeee", is_admin: true }
+    slide_targets:
+      SLIDE_STRATEGY:  { name: "侧滑" }
+    batch_private_users:
+      - { name: "测试130", phone: "19200000130" }
+      - { name: "测试131", phone: "19200000131" }
+      - { name: "测试132", phone: "19200000132" }
+      - { name: "测试133", phone: "19200000133" }
+      - { name: "测试134", phone: "19200000134" }
+      - { name: "测试135", phone: "19200000135" }
+    batch_groups:
+      - { name: "测试群001", is_admin: true }
+      - { name: "测试群002", is_admin: true }
+      - { name: "测试群003", is_admin: true }
+      - { name: "测试群004", is_admin: true }
+      - { name: "测试群005", is_admin: true }
+  # 可选：仅当某端发送人的联系人/群聊与 default 不同时按平台增量覆写
+  overrides: {}
+
+gray:
+  default:
+    # TODO: 填入灰度环境真实联系人与群聊名称（留空时仅在桌面端传入调试变量/Web回执时可用，未传入将明确报错防串环境）
+    private_users:
+      PRIVATE_USER1: { name: "A0110", phone: "19200000110", st_id: "" }
+      PRIVATE_USER2: { name: "010", phone: "19200000010", st_id: "" }
+      PRIVATE_USER3: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER4: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER5: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER6: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER7: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER8: { name: "", phone: "", st_id: "" }
+    disabled_users:
+      PRIVATE_DISABLE1: { name: "", phone: "", st_id: "" }
+      PRIVATE_DISABLE2: { name: "", phone: "", st_id: "" }
+    groups:
+      GROUP_STRATEGY:  { name: "", is_admin: true }
+      GROUP_STRATEGY2: { name: "", is_admin: true }
+      GROUP_STRATEGY3: { name: "", is_admin: true }
+      GROUP_STRATEGY4: { name: "", is_admin: true }
+      GROUP_STRATEGY5: { name: "", is_admin: true }
+    slide_targets:
+      SLIDE_STRATEGY:  { name: "" }
+    batch_private_users: []
+    batch_groups: []
+  # 可选：若灰度下 harmonyos / ios / android 登录发送人不同导致目标好友/群不同，仅覆写差异项即可
+  overrides:
+    harmonyos: {}
+    ios: {}
+    android: {}
+
+prod:
+  default:
+    # TODO: 仅填入正式环境专用巡检联系人与测试群，严禁复用测试/灰度数据
+    private_users:
+      PRIVATE_USER1: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER2: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER3: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER4: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER5: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER6: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER7: { name: "", phone: "", st_id: "" }
+      PRIVATE_USER8: { name: "", phone: "", st_id: "" }
+    disabled_users:
+      PRIVATE_DISABLE1: { name: "", phone: "", st_id: "" }
+      PRIVATE_DISABLE2: { name: "", phone: "", st_id: "" }
+    groups:
+      GROUP_STRATEGY:  { name: "", is_admin: true }
+      GROUP_STRATEGY2: { name: "", is_admin: true }
+      GROUP_STRATEGY3: { name: "", is_admin: true }
+      GROUP_STRATEGY4: { name: "", is_admin: true }
+      GROUP_STRATEGY5: { name: "", is_admin: true }
+    slide_targets:
+      SLIDE_STRATEGY:  { name: "" }
+    batch_private_users: []
+    batch_groups: []
+  overrides: {}
+

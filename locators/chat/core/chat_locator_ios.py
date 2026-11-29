@@ -50,9 +50,9 @@ class _ChatLocatorIos:
 
     # 头像相关
     AVATAR_ID = "avatar"
-    AVATAR_ITEM = (                                                                     # 统一头像
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell/XCUIElementTypeImage[2]",
+    AVATAR_ITEM = (                                                                     # 统一头像 (仅匹配当前 Cell 直接子级，规避嵌套图片封面)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "XCUIElementTypeImage[-1]",
     )
 
     # 已读未读标识
@@ -81,17 +81,17 @@ class _ChatLocatorIos:
     # ==================================================================================================================
     # 1. 文本 / Emoji 消息
     MESSAGE_CONTENT_ID = "message_text"
-    MESSAGE_CONTENT_ITEM = (                                                            # 文本内容
+    MESSAGE_CONTENT_ITEM = (                                                            # 文本内容 (兼容全局与单行 Cell 内查找，取完整外层 TextView)
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell/XCUIElementTypeTextView/XCUIElementTypeTextView",
+        ".//XCUIElementTypeCell/XCUIElementTypeTextView | ./XCUIElementTypeTextView",
     )
     TEXT_MESSAGE_VIEW_XPATH = MESSAGE_CONTENT_ITEM
 
     # 2. 图片 / 动态表情包
     IMAGE_ID = "message_image"
-    IMAGE_ITEM = (                                                                      # 图片/表情包
+    IMAGE_ITEM = (                                                                      # 图片/表情包 (排除视频图标与 Cell 头像直接子级)
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther/XCUIElementTypeImage",
+        ".//XCUIElementTypeCell/XCUIElementTypeOther//XCUIElementTypeImage[not(starts-with(@name, 'ic_'))] | ./XCUIElementTypeOther//XCUIElementTypeImage[not(starts-with(@name, 'ic_'))]",
     )
     PREVIEW_IMAGE_ID = "preview_image"
     PREVIEW_IMAGE_ITEM = (                                                              # 预览图片
@@ -104,108 +104,121 @@ class _ChatLocatorIos:
         "st photo browser down",
     )
 
-    # 3. 视频消息 TODO：IOS没有播放按钮元素
+    # 3. 视频消息
     VIDEO_PLAY_BUTTON_ID = "video_cover"
     VIDEO_PLAY_BUTTON_ITEM = (                                                          # 视频播放按钮 / 封面
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeButton[contains(@name, 'play') or contains(@name, '播放')] | //XCUIElementTypeCell//XCUIElementTypeImage[contains(@name, 'video')]",
+        AppiumBy.ACCESSIBILITY_ID,
+        "ic_chat_video_thumbnail_play",
     )
     VIDEO_DURATION_ID = "duration"
-    VIDEO_DURATION_ITEM = (                                                             # 视频时长
+    VIDEO_DURATION_ITEM = (                                                             # 视频时长 (如 03:32 / 00:09)
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell/XCUIElementTypeStaticText[contains(@name, ':')]",
+        ".//XCUIElementTypeImage[@name='ic_chat_video_thumbnail_play']/following-sibling::XCUIElementTypeStaticText",
     )
 
-    # 4. 语音消息
+    # 4. 语音消息 (排除合并转发与时间条，self:: 与 .// 互斥兼容单行 row 内与全局查找)
+    _AUDIO_CELL_COND = "XCUIElementTypeImage and not(XCUIElementTypeOther) and not(XCUIElementTypeStaticText[@name='聊天记录'])"
+    _AUDIO_TEXT_PRED = "XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '\"')]"
     AUDIO_BUBBLE_ID = "audio_bubble"
-    AUDIO_BUBBLE = (                                                                    # 语音气泡 (匹配含秒数双引号 " 或秒的语音时长文本)
+    AUDIO_BUBBLE = (                                                                    # 语音气泡 (匹配含 00:02 冒号或双引号的语音时长文本)
         AppiumBy.XPATH,
-        '//XCUIElementTypeCell/XCUIElementTypeStaticText[contains(@name, \'"\')]',
+        f"self::XCUIElementTypeCell[{_AUDIO_CELL_COND}]/{_AUDIO_TEXT_PRED} | .//XCUIElementTypeCell[{_AUDIO_CELL_COND}]/{_AUDIO_TEXT_PRED}",
     )
 
-    # 5. 定位消息
-    LOCATION_CARD_XPATH = "//XCUIElementTypeCell[.//XCUIElementTypeImage[starts-with(@name, 'ic_avatar_decoration')] and count(.//XCUIElementTypeStaticText) >= 2 and not(.//XCUIElementTypeStaticText[contains(@name, '个人名片') or contains(@name, '群名片')])]"
+    # 5. 定位消息 (self:: 与 .// 互斥兼容单行 row 内与全局查找，防止 // 越权串行)
+    _NON_STATUS_TEXT = "XCUIElementTypeStaticText[@name != '' and @name != '已读' and @name != '未读']"
+    _LOCATION_CELL_COND = (
+        "XCUIElementTypeImage and not(XCUIElementTypeTextView) and not(XCUIElementTypeOther)"
+        f" and count({_NON_STATUS_TEXT}) = 2"
+        " and not(XCUIElementTypeStaticText[contains(@name, '名片') or contains(@name, '聊天记录') or contains(@name, '轻触') or contains(@name, '发送成功') or contains(@name, '已下载') or contains(@name, '未下载')])"
+    )
+    LOCATION_CARD_XPATH = f"self::XCUIElementTypeCell[{_LOCATION_CELL_COND}] | .//XCUIElementTypeCell[{_LOCATION_CELL_COND}]"
     LOCATION_CARD_ITEM = (                                                              # 定位卡片容器
         AppiumBy.XPATH,
-        f"{LOCATION_CARD_XPATH}",
+        LOCATION_CARD_XPATH,
     )
     LOCATION_MESSAGE_TITLE_ID = "location_title"
-    LOCATION_MESSAGE_TITLE = (                                                          # 定位主标题
+    LOCATION_MESSAGE_TITLE = (                                                          # 定位主标题 (如 "两江新区")
         AppiumBy.XPATH,
-        f"{LOCATION_CARD_XPATH}/",
+        f"self::XCUIElementTypeCell[{_LOCATION_CELL_COND}]/{_NON_STATUS_TEXT}[2] | .//XCUIElementTypeCell[{_LOCATION_CELL_COND}]/{_NON_STATUS_TEXT}[2]",
     )
     LOCATION_MESSAGE_SUBTITLE_ID = "location_subtitle"
     LOCATION_MESSAGE_SUBTITLE = (                                                       # 定位副标题/详细地址
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'location') or contains(@name, 'map') or contains(@name, '位置')]]//XCUIElementTypeStaticText[2]",
+        f"self::XCUIElementTypeCell[{_LOCATION_CELL_COND}]/{_NON_STATUS_TEXT}[1] | .//XCUIElementTypeCell[{_LOCATION_CELL_COND}]/{_NON_STATUS_TEXT}[1]",
     )
 
-    # 6. 名片消息
+    # 6. 名片消息 (真实 DOM 顺序：[1] 昵称/群名、[2] 类型标签、[3] ST号/群副标题)
+    _PROFILE_CARD_COND = "XCUIElementTypeStaticText[@name='个人名片' or @name='群名片']"
     PROFILE_CARD_ID = "profile_card"
     PROFILE_CARD_ITEM = (                                                               # 名片卡片容器
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '个人名片') or contains(@name, '名片') or contains(@name, 'ST号')]]",
+        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}] | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]",
     )
     CARD_NICKNAME_ID = "card_title"
     CARD_NICKNAME_ITEM = (                                                              # 名片昵称/标题
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '名片')]]//XCUIElementTypeStaticText[1]",
+        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[1] | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[1]",
     )
     CARD_ST_ID = "card_subtitle"
-    CARD_ST_ITEM = (                                                                    # 名片账号/ST号
+    CARD_ST_ITEM = (                                                                    # 名片账号/ST号或群副标题
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '名片')]]//XCUIElementTypeStaticText[contains(@name, 'ST') or contains(@name, '号') or contains(@name, '账号')]",
+        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[3] | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[3]",
     )
     CARD_TAG_ID = "card_kind"
     CARD_TAG = (                                                                        # 名片类型标签
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '名片')]]//XCUIElementTypeStaticText[contains(@name, '个人名片') or contains(@name, '公众号') or contains(@name, '名片')]",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name IN {'个人名片', '群名片'}",
     )
 
-    # 7. 文件消息
+    # 7. 文件消息 (真实 DOM 锚定含发送/下载状态的文件 Cell)
+    _FILE_CARD_COND = "XCUIElementTypeStaticText[@name='发送成功' or @name='已下载' or @name='未下载' or @name='已发送']"
+    _FILE_NAME_PRED = "XCUIElementTypeStaticText[@name != '' and @name != '已读' and @name != '未读' and @name != '发送成功' and @name != '已下载' and @name != '未下载' and @name != '已发送' and not(contains(@name, ' B') or contains(@name, ' KB') or contains(@name, ' MB') or contains(@name, ' GB'))]"
+    _FILE_SIZE_PRED = "XCUIElementTypeStaticText[contains(@name, ' B') or contains(@name, ' KB') or contains(@name, ' MB') or contains(@name, ' GB')]"
     FILE_CARD_ID = "file_card"
     FILE_CARD_ITEM = (                                                                  # 文件卡片容器
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'file') or contains(@name, 'doc') or contains(@name, 'pdf') or contains(@name, '文件')]]",
+        f"self::XCUIElementTypeCell[{_FILE_CARD_COND}] | .//XCUIElementTypeCell[{_FILE_CARD_COND}]",
     )
     FILE_NAME_ID = "file_name"
     FILE_NAME_ITEM = (                                                                  # 文件名
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'file') or contains(@name, '文件')]]//XCUIElementTypeStaticText[1]",
+        f"self::XCUIElementTypeCell[{_FILE_CARD_COND}]/{_FILE_NAME_PRED} | .//XCUIElementTypeCell[{_FILE_CARD_COND}]/{_FILE_NAME_PRED}",
     )
     FILE_STATUS_ID = "file_status"
     FILE_STATUS_ITEM = (                                                                # 文件状态
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'file') or contains(@name, '文件')]]//XCUIElementTypeStaticText[contains(@name, '已下载') or contains(@name, '未下载') or contains(@name, '已发送')]",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name IN {'发送成功', '已下载', '未下载', '已发送'}",
     )
     FILE_SIZE_ID = "file_meta"
     FILE_SIZE_ITEM = (                                                                  # 文件大小/元数据
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'file') or contains(@name, '文件')]]//XCUIElementTypeStaticText[contains(@name, 'B') or contains(@name, 'KB') or contains(@name, 'MB') or contains(@name, 'GB')]",
+        f"self::XCUIElementTypeCell[{_FILE_CARD_COND}]/{_FILE_SIZE_PRED} | .//XCUIElementTypeCell[{_FILE_CARD_COND}]/{_FILE_SIZE_PRED}",
     )
     FILE_LINE_ID = "file_line"
     FILE_LINE_ITEM = (                                                                  # 分隔线
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeImage[contains(@name, 'file') or contains(@name, '文件')]]//XCUIElementTypeOther[1]",
+        f"self::XCUIElementTypeCell[{_FILE_CARD_COND}]//XCUIElementTypeOther[1] | .//XCUIElementTypeCell[{_FILE_CARD_COND}]//XCUIElementTypeOther[1]",
     )
 
-    # 8. 聊天记录（合并转发）卡片
+    # 8. 聊天记录（合并转发）卡片 (真实 DOM 顺序：[1] 预览正文、[2] "聊天记录"标签、[3] 标题)
+    _MERGE_CARD_COND = "XCUIElementTypeStaticText[@name='聊天记录']"
     MERGE_CARD_ID = "merge_card"
     MERGE_CARD_MSG = (                                                                  # 合并转发卡片容器
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '聊天记录')]]",
+        f"self::XCUIElementTypeCell[{_MERGE_CARD_COND}] | .//XCUIElementTypeCell[{_MERGE_CARD_COND}]",
     )
     MERGE_CARD_TITLE = (                                                                # 合并转发标题
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '聊天记录')]]//XCUIElementTypeStaticText[1]",
+        f"self::XCUIElementTypeCell[{_MERGE_CARD_COND}]/XCUIElementTypeStaticText[3] | .//XCUIElementTypeCell[{_MERGE_CARD_COND}]/XCUIElementTypeStaticText[3]",
     )
     MERGE_CARD_PREVIEW = (                                                              # 合并转发预览文本
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '聊天记录')]]//XCUIElementTypeStaticText[2]",
+        f"self::XCUIElementTypeCell[{_MERGE_CARD_COND}]/XCUIElementTypeStaticText[1] | .//XCUIElementTypeCell[{_MERGE_CARD_COND}]/XCUIElementTypeStaticText[1]",
     )
     MERGE_CARD_KIND = (                                                                 # 合并转发类型底部标签文本
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, '聊天记录')]",
+        AppiumBy.ACCESSIBILITY_ID,
+        "聊天记录",
     )
 
     # 9. 停用账号/封禁提示
@@ -215,91 +228,90 @@ class _ChatLocatorIos:
     )
 
     # 10. 音视频通话记录卡片消息 (Call Card)
+    _CALL_CARD_COND = "XCUIElementTypeStaticText[contains(@name, '轻触拨打') or contains(@name, '通话') or contains(@name, '来电') or contains(@name, '已取消') or contains(@name, '已拒绝')]"
     CALL_CARD_ID = "call_card"
     CALL_CARD_ITEM = (                                                                  # 通话卡片容器
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '通话') or contains(@name, '来电') or contains(@name, '已取消') or contains(@name, '已拒绝')]]",
+        f"self::XCUIElementTypeCell[{_CALL_CARD_COND}] | .//XCUIElementTypeCell[{_CALL_CARD_COND}]",
     )
     CALL_TITLE_ID = "call_title"
     CALL_TITLE_ITEM = (                                                                 # 通话卡片主标题 (如 "未接来电" / "已取消" / "已拒绝" / "通话时长 00:03")
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, '未接来电') or contains(@name, '已取消') or contains(@name, '已拒绝') or contains(@name, '通话时长')]",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS '未接来电' OR name CONTAINS '已取消' OR name CONTAINS '已拒绝' OR name CONTAINS '通话时长')",
     )
     CALL_SUBTITLE_ID = "call_subtitle"
-    CALL_SUBTITLE_ITEM = (                                                              # 通话卡片副标题 (如 "轻触回拨")
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, '轻触回拨') or contains(@name, '再次呼叫')]",
+    CALL_SUBTITLE_ITEM = (                                                              # 通话卡片副标题 (如 "轻触拨打" / "轻触回拨")
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name IN {'轻触拨打', '轻触回拨', '再次呼叫'}",
     )
 
     # ==================================================================================================================
-    # 聊天页面顶部元素定位
+    # 聊天页面顶部元素定位 (自定义顶栏，以中间标题容器内唯一图标 ic_header_loading 为锚点)
     # ==================================================================================================================
-    TOP_BACK_UNREAD_BG = (                                                              # 返回未读背景
+    _HEADER_TITLE_BOX = "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_header_loading']]"
+
+    TOP_BACK_UNREAD_BG = (                                                              # 返回按钮
         AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]",
+        f"({_HEADER_TITLE_BOX}/preceding-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[1]",
     )
-    TOP_IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN
-    TOP_BACK_BUTTON = _CommonLocatorIos.TOP_IV_BACK_BTN                                  # 返回按钮
-    TOP_BACK_BNT = _CommonLocatorIos.TOP_IV_BACK_BTN                                     # 返回按钮
+    TOP_IV_BACK_BTN = TOP_BACK_UNREAD_BG
+    TOP_BACK_BUTTON = TOP_BACK_UNREAD_BG                                                # 返回按钮
+    TOP_BACK_BNT = TOP_BACK_UNREAD_BG                                                   # 返回按钮
     TOP_BACK_UNREAD_BADGE = (                                                           # 返回按钮未读数角标
         AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]//XCUIElementTypeStaticText",
+        f"({_HEADER_TITLE_BOX}/preceding-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText)[1]",
     )
     TOP_USER_NAME_ID = "title"
     TOP_USER_NAME = (                                                                   # 聊天对象昵称/群名称
         AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar//XCUIElementTypeStaticText[1]",
+        f"({_HEADER_TITLE_BOX}//XCUIElementTypeStaticText)[1]",
     )
     TOP_TITLE = TOP_USER_NAME                                                           # 顶部会话标题
-    TOP_USER_NAME_XPATH = (                                                             # 聊天对象昵称 XPath
-        AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar//XCUIElementTypeStaticText[1]",
-    )
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE
+    TOP_USER_NAME_XPATH = TOP_USER_NAME                                                 # 聊天对象昵称 XPath
+    TOP_TV_TITLE = TOP_USER_NAME
     TOP_SHORT_NUMBER = (                                                                # 群聊ID
         AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar//XCUIElementTypeStaticText[contains(@name, 'ID') or contains(@name, '群号')]",
+        f"{_HEADER_TITLE_BOX}//XCUIElementTypeStaticText[contains(@name, 'ID') or contains(@name, '群号')]",
     )
     GROUP_NUMBER_COUNT = (                                                              # 群聊人数
         AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar//XCUIElementTypeStaticText[contains(@name, '(') and contains(@name, ')')]",
+        f"{_HEADER_TITLE_BOX}//XCUIElementTypeStaticText[contains(@name, '(') and contains(@name, ')')]",
     )
-    TOP_MORE_BUTTON = (                                                                 # 更多按钮
-        AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeNavigationBar/XCUIElementTypeButton[-1]",
+    TOP_MORE_BUTTON = (                                                                 # 更多按钮 (右上角 ...)
+        AppiumBy.XPATH,
+        f"({_HEADER_TITLE_BOX}/following-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[last()]",
     )
 
     # ==================================================================================================================
-    # 聊天页面底部元素定位
+    # 聊天页面底部元素定位 (以输入框包裹容器为唯一锚点，规避消息气泡 TextView 与悬浮按钮干扰)
     # ==================================================================================================================
+    _INPUT_BOX_WRAPPER = "//XCUIElementTypeOther[XCUIElementTypeOther/XCUIElementTypeTextView]"
+
     CHAT_INPUT = (                                                                      # 聊天输入区域
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther[XCUIElementTypeTextView]/parent::XCUIElementTypeOther/parent::XCUIElementTypeOther",
+        f"{_INPUT_BOX_WRAPPER}/parent::XCUIElementTypeOther",
     )
     CHAT_INPUT_CONTENT = (                                                              # 聊天输入框
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther/XCUIElementTypeTextView",
+        f"{_INPUT_BOX_WRAPPER}/XCUIElementTypeOther/XCUIElementTypeTextView",
     )
     CHAT_INPUT_BOX = CHAT_INPUT_CONTENT                                                 # 聊天输入框
-    VOICE_BUTTON = (                                                                    # 语音键盘切换按钮 (输入框左侧紧邻切换按钮)
+    VOICE_BUTTON = (                                                                    # 语音键盘切换按钮 (输入框左侧按钮)
         AppiumBy.XPATH,
-        "(//XCUIElementTypeTextView/preceding::XCUIElementTypeButton)[last()]",
+        f"({_INPUT_BOX_WRAPPER}/preceding-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[1]",
     )
-    TEXT_INPUT = (                                                                      # 输入框
-        AppiumBy.XPATH,
-        "//XCUIElementTypeOther/XCUIElementTypeTextView",
-    )
+    TEXT_INPUT = CHAT_INPUT_CONTENT                                                     # 输入框
     EMOJI_BUTTON = (                                                                    # 表情按钮 (输入框内嵌表情切换按钮)
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther[.//XCUIElementTypeTextView]/XCUIElementTypeButton[1]",
+        f"{_INPUT_BOX_WRAPPER}/XCUIElementTypeButton[1]",
     )
     VOICE_BUTTON1 = (                                                                   # 语音输入按钮
-        AppiumBy.XPATH,
-        "//XCUIElementTypeOther[.//XCUIElementTypeTextView]/XCUIElementTypeButton[1]",
+        AppiumBy.ACCESSIBILITY_ID,
+        "语音输入",
     )
-    SEND_BUTTON = (                                                                     # 发送按钮 (输入框右下角主操作按钮)
+    SEND_BUTTON = (                                                                     # 发送/加号按钮 (输入框右侧按钮，[last()] 兼顾有文本时语音钮排在前的场景与空框时的加号钮)
         AppiumBy.XPATH,
-        "(//XCUIElementTypeButton)[last()]",
+        f"({_INPUT_BOX_WRAPPER}/following-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[last()]",
     )
     NEW_MESSAGE_INDICATOR = (                                                           # 导航到底部新消息提示
         AppiumBy.IOS_PREDICATE,
@@ -330,8 +342,8 @@ class _ChatLocatorIos:
         "//XCUIElementTypeCollectionView | //XCUIElementTypeScrollView[.//XCUIElementTypeButton]",
     )
     INPUT_MORE_SCROLLABLE_INDICATOR = (                                                 # 可滑动标识
-        AppiumBy.XPATH,
-        "//XCUIElementTypePageIndicator",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypePageIndicator'",
     )
 
     # ==================================================================================================================
@@ -418,8 +430,8 @@ class _ChatLocatorIos:
     )
     CHAT_HISTORY_CARD_TAG_ID = "tvTag"
     CHAT_HISTORY_CARD_TAG = (                                                           # 名片标签
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, '名片')]",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name IN {'个人名片', '群名片'}",
     )
 
     # 聊天记录详情页 - 文件消息
@@ -442,10 +454,10 @@ class _ChatLocatorIos:
     # ==================================================================================================================
     # 聊天页面【撤回和删除 / 通知】相关元素定位
     # ==================================================================================================================
-    # CMD 系统通知消息（如截屏、撤回通知、移除群聊等居中系统提示，特征：消息行内无头像）
+    # CMD 系统通知消息（如截屏、撤回通知、移除群聊等居中系统提示，特征：无头像且排除 HH:MM 时间条）
     CMD_MESSAGE_ITEM = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[not(.//XCUIElementTypeImage)]//XCUIElementTypeStaticText",
+        "//XCUIElementTypeCell[not(.//XCUIElementTypeImage)]//XCUIElementTypeStaticText[@name != '' and not(string-length(@name) = 5 and contains(@name, ':'))]",
     )
 
     # 删除操作二次确认和取消
@@ -484,9 +496,9 @@ class _ChatLocatorIos:
     # ==================================================================================================================
     @classmethod
     def get_message_item_by_text(cls, text: str) -> Tuple[str, str]:
-        """通过传入的文本内容精确定位消息气泡"""
+        """通过传入的文本内容精确定位消息气泡 (兼容外层 TextView 仅填充 value 的场景)"""
         safe_text = text.replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type IN {{'XCUIElementTypeStaticText', 'XCUIElementTypeTextView'}} AND name CONTAINS '{safe_text}'",
+            f"type IN {{'XCUIElementTypeStaticText', 'XCUIElementTypeTextView'}} AND (name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}')",
         )

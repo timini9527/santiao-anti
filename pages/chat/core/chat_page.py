@@ -611,12 +611,29 @@ class ChatPage(BasePage):
     # ==============================================================================
     # 四、通用消息行容器与内容解析相关 (General Message Layout & Parsing)
     # ==============================================================================
+    def _normalize_message_order(self, items: list[WebElement]) -> list[WebElement]:
+        """
+        统一三端聊天消息列表顺序为“从旧到新（屏幕自上而下，[-1] 恒为最新消息）”：
+        三条 iOS 聊天列表 UITableView 采用倒置渲染（DOM 中 [0] 位于屏幕最底部为最新消息），
+        优先利用 WDA 附带的 _ios_cached_rect 零开销校验 Y 坐标并反转为标准顺序；Android / 鸿蒙原样返回。
+        """
+        if self._platform_name != "ios" or len(items) <= 1:
+            return items
+        first_rect = getattr(items[0], "_ios_cached_rect", None)
+        last_rect = getattr(items[-1], "_ios_cached_rect", None)
+        if isinstance(first_rect, dict) and isinstance(last_rect, dict):
+            if float(first_rect.get("y", 0)) > float(last_rect.get("y", 0)):
+                return list(reversed(items))
+            return items
+        return list(reversed(items))
+
     # 消息接收-获取聊天页面消息所有行容器列表
     def get_message_layout_items(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
-        """消息接收-获取聊天页面消息所有行容器列表"""
+        """消息接收-获取聊天页面消息所有行容器列表（三端统一按从旧到新排序，[-1] 恒为最新消息）"""
         logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有行容器列表 (timeout={timeout}s)")
         message_layout_items = self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=timeout, raise_exception=raise_exception)
         if message_layout_items:
+            message_layout_items = self._normalize_message_order(message_layout_items)
             logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有容器数量: {len(message_layout_items)}")
         else:
             logger.error(f"{LogIcon.FAIL} 未能获取到聊天页面任何消息行容器 (timeout={timeout}s)")
@@ -727,9 +744,13 @@ class ChatPage(BasePage):
             raise ValueError(f"❌ ChatPage.get_message_elements - 不支持的消息方向: {side}")
 
         if side == 'all':
-            return self.find_elements(locator, timeout=2, expect_missing=expect_missing) or []
+            return self._normalize_message_order(
+                self.find_elements(locator, timeout=2, expect_missing=expect_missing) or []
+            )
         
-        message_rows = self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, expect_missing=expect_missing) or []
+        message_rows = self._normalize_message_order(
+            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, expect_missing=expect_missing) or []
+        )
         try:
             screen_width = self.driver.get_window_size()['width']
         except Exception:

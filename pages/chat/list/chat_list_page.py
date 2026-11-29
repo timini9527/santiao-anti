@@ -49,6 +49,17 @@ class ChatListPage(ChatPage):
         :return: 找到的 WebElement 对象 或 None
         """
         logger.info(f"{LogIcon.FIND} 正在当前列表中检索会话元素: 【{target_name}】(模式: {match_type})...")
+        if self._platform_name == "ios":
+            # iOS 走单次原生 ClassChain + Predicate 直达，规避 XPath 全表返回 + N 次 is_displayed/text HTTP 往返
+            ios_locator = HL.get_session_title_by_name(target_name, match_type=match_type)
+            return self.find_element(
+                ios_locator,
+                condition="presence",
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+
         end_time = time.time() + timeout
         while time.time() <= end_time:
             session_elems = self.find_elements(HL.CONVERSATION_NAME, timeout=1, raise_exception=False)

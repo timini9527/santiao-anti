@@ -25,13 +25,13 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用返回键 (Top Navigation Bar & Back Actions)
     # --------------------------------------------------------------------------
-    # 顶部左上角全局返回按钮 (兼顾 NavigationBar 首个按钮及 label/name 匹配)
+    # 顶部左上角全局返回按钮 (兼顾原生 NavigationBar 与聊天页等自定义顶栏，严禁混入首页抽屉按钮)
     LEFT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
             "//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"
-            " | //XCUIElementTypeButton[@name='ic home left drawer close']"
-            
+            " | //XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_header_loading']]"
+            "/preceding-sibling::XCUIElementTypeOther[1]//XCUIElementTypeButton[1]"
         ),
     )
 

@@ -1,185 +1,470 @@
-import os
-import json
-from dataclasses import dataclass
-from typing import Any, List, Optional, Union, Tuple
+from __future__ import annotations
 
+import json
+import os
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, List, Optional, Union, overload
+
+import yaml
+
+from config import CONFIG_DIR, DATA_DIR
+from core.logger_utils import LogIcon, logger
 from locators.chat.core.chat_locator import ChatLocator
 from locators.home.home_locator import HomeLocator
+from utils.account_pool import resolve_app_env
 
-@dataclass
+_CHAT_TARGETS_YAML: Path = Path(DATA_DIR) / "chat" / "chat_targets.yaml"
+_DEVICES_YAML: Path = Path(CONFIG_DIR) / "devices.yaml"
+
+# 文件级 mtime 缓存，避免高频读取磁盘同时支持修改 YAML 热生效
+_YAML_CACHE: dict[Path, tuple[int, dict[str, Any]]] = {}
+# 首次解析来源日志去重集合，防止循环访问属性时日志刷屏
+_LOGGED_RESOLUTIONS: set[tuple[str, str, str, str, str]] = set()
+
+
+def _load_yaml_cached(path: Path) -> dict[str, Any]:
+    """按文件修改时间缓存读取 YAML，文件缺失或格式异常时返回空字典。"""
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return {}
+
+    cached = _YAML_CACHE.get(path)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = raw if isinstance(raw, dict) else {}
+    except Exception as err:
+        logger.warning(f"{LogIcon.WARN} [ChatTarget] 读取配置失败 ({path.name}): {err}")
+        data = {}
+
+    _YAML_CACHE[path] = (mtime_ns, data)
+    return data
+
+
+def _parse_web_receipt() -> dict[str, str]:
+    """实时解析桌面端传入的 WEB_RECEIPT_DATA JSON，过滤空白值。"""
+    receipt_str = (os.environ.get("WEB_RECEIPT_DATA") or "").strip()
+    if not receipt_str:
+        return {}
+    try:
+        raw = json.loads(receipt_str)
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(k).strip(): str(v).strip()
+            for k, v in raw.items()
+            if v is not None and str(v).strip()
+        }
+    except Exception as err:
+        logger.warning(f"{LogIcon.WARN} [ChatTarget] 解析 WEB_RECEIPT_DATA 失败，已忽略: {err}")
+        return {}
+
+
+def _resolve_platform_by_udid(udid: str) -> str:
+    """根据桌面端传入的 REMOTE_UDID 反查 devices.yaml 中对应的平台名。"""
+    clean_udid = udid.strip()
+    if not clean_udid:
+        return ""
+
+    devices_cfg = _load_yaml_cached(_DEVICES_YAML)
+    devices_root = devices_cfg.get("devices")
+    if not isinstance(devices_root, dict):
+        return ""
+
+    for env_group in devices_root.values():
+        if not isinstance(env_group, dict):
+            continue
+        for dev_cfg in env_group.values():
+            if not isinstance(dev_cfg, dict):
+                continue
+            if str(dev_cfg.get("udid") or "").strip() == clean_udid:
+                platform_name = str(dev_cfg.get("platformName") or "").strip().lower()
+                if platform_name:
+                    return platform_name
+    return ""
+
+
+def _resolve_target_platform() -> str:
+    """
+    解析当前运行目标平台（android / harmonyos / ios）。
+    优先级：桌面端 REMOTE_UDID 反查 devices.yaml > 环境变量 PLATFORM > devices.yaml current_platform > 'android'
+    """
+    remote_udid = (os.environ.get("REMOTE_UDID") or "").strip()
+    if remote_udid:
+        inferred = _resolve_platform_by_udid(remote_udid)
+        if inferred:
+            return inferred
+
+    platform_env = (os.environ.get("PLATFORM") or "").strip().lower()
+    if platform_env:
+        return platform_env
+
+    devices_cfg = _load_yaml_cached(_DEVICES_YAML)
+    default_platform = str(devices_cfg.get("current_platform") or "").strip().lower()
+    return default_platform or "android"
+
+
+def _resolve_yaml_slot(
+    app_env: str,
+    platform: str,
+    section: str,
+    slot_key: str,
+) -> tuple[dict[str, Any], str]:
+    """
+    从 chat_targets.yaml 读取指定环境与平台合并后的单个槽位配置。
+    严禁跨环境静默回退（如 prod 缺失绝不回退到 test）。
+    """
+    all_cfg = _load_yaml_cached(_CHAT_TARGETS_YAML)
+    env_block = all_cfg.get(app_env)
+    if not isinstance(env_block, dict):
+        return {}, ""
+
+    merged: dict[str, Any] = {}
+    source = ""
+
+    default_block = env_block.get("default")
+    if isinstance(default_block, dict):
+        sec = default_block.get(section)
+        if isinstance(sec, dict) and isinstance(sec.get(slot_key), dict):
+            merged.update(sec[slot_key])
+            source = f"chat_targets.yaml[{app_env}/default]"
+
+    overrides = env_block.get("overrides")
+    if isinstance(overrides, dict):
+        plat_block = overrides.get(platform)
+        if isinstance(plat_block, dict):
+            sec = plat_block.get(section)
+            if isinstance(sec, dict) and isinstance(sec.get(slot_key), dict):
+                override_fields = {
+                    k: v
+                    for k, v in sec[slot_key].items()
+                    if v is not None and (not isinstance(v, str) or v.strip())
+                }
+                if override_fields:
+                    merged.update(override_fields)
+                    source = f"chat_targets.yaml[{app_env}/overrides.{platform}]"
+
+    return merged, source
+
+
+def _resolve_yaml_batch(app_env: str, platform: str, section: str) -> list[dict[str, Any]]:
+    """从 chat_targets.yaml 读取批量目标列表（优先平台非空覆写，未覆写时使用环境 default）。"""
+    all_cfg = _load_yaml_cached(_CHAT_TARGETS_YAML)
+    env_block = all_cfg.get(app_env)
+    if not isinstance(env_block, dict):
+        return []
+
+    overrides = env_block.get("overrides")
+    if isinstance(overrides, dict):
+        plat_block = overrides.get(platform)
+        if isinstance(plat_block, dict) and isinstance(plat_block.get(section), list):
+            override_items = [item for item in plat_block[section] if isinstance(item, dict)]
+            if override_items:
+                return override_items
+
+    default_block = env_block.get("default")
+    if isinstance(default_block, dict) and isinstance(default_block.get(section), list):
+        return [item for item in default_block[section] if isinstance(item, dict)]
+
+    return []
+
+
 class ChatSessionStrategy:
     """
-    会话策略类：封装不同会话类型的差异数据
-    """
-    desc: str                                                       # 描述 (用于 Allure 报告显示)
-    name: str                                                       # 会话名称 (私聊名 或 群聊名)
-    phone: str = ""                                                 # 搜索的手机号或STID或群ID
-    st_id: str = ""                                                 # 搜索的STID
-    is_admin: bool = False                                          # 身份标识：是否为管理员/群主 (影响长按菜单项)
-    notice_locator: tuple = HomeLocator.CONVERSATION_MUTE_TEXT      # 默认通知校验元素
-    top_locator: tuple = HomeLocator.CONVERSATION_TOP_TEXT          # 默认置顶校验元素
-    delete_locator: tuple = HomeLocator.CONVERSATION_DELETE_TEXT    # 默认删除校验元素
+    会话策略类：封装私聊联系人与群聊目标数据。
 
-    def __str__(self):
+    支持两种使用模式：
+    1. 动态槽位模式（传入 slot_section + slot_key）：按「桌面端环境变量 > WEB_RECEIPT_DATA >
+       chat_targets.yaml[app_env].overrides[platform] > chat_targets.yaml[app_env].default」实时解析；
+    2. 静态直传模式（直接传入 name / phone 等字段）：保留与历史手工构造方式完全兼容。
+    """
+
+    def __init__(
+        self,
+        desc: str,
+        name: str = "",
+        phone: str = "",
+        st_id: str = "",
+        is_admin: bool = False,
+        notice_locator: Any = HomeLocator.CONVERSATION_MUTE_TEXT,
+        top_locator: Any = HomeLocator.CONVERSATION_TOP_TEXT,
+        delete_locator: Any = HomeLocator.CONVERSATION_DELETE_TEXT,
+        *,
+        slot_section: str = "",
+        slot_key: str = "",
+        env_key: str = "",
+        receipt_key: str = "",
+    ) -> None:
+        self.desc = desc
+        self._static_name = name
+        self._static_phone = phone
+        self._static_st_id = st_id
+        self._static_is_admin = is_admin
+        self.notice_locator = notice_locator
+        self.top_locator = top_locator
+        self.delete_locator = delete_locator
+        self._slot_section = slot_section
+        self._slot_key = slot_key
+        self._env_key = env_key
+        self._receipt_key = receipt_key
+
+    def _is_dynamic(self) -> bool:
+        return bool(self._slot_section and self._slot_key)
+
+    def _resolve_fields(self, require_name: bool = False) -> dict[str, Any]:
+        """实时解析当前环境、平台与桌面端覆盖后的最终字段字典。"""
+        if not self._is_dynamic():
+            return {
+                "name": self._static_name,
+                "phone": self._static_phone,
+                "st_id": self._static_st_id,
+                "is_admin": self._static_is_admin,
+            }
+
+        app_env = resolve_app_env()
+        platform = _resolve_target_platform()
+        yaml_entry, source = _resolve_yaml_slot(app_env, platform, self._slot_section, self._slot_key)
+
+        resolved_name = str(yaml_entry.get("name") or "").strip()
+        resolved_phone = str(yaml_entry.get("phone") or "").strip()
+        resolved_st_id = str(yaml_entry.get("st_id") or "").strip()
+        resolved_is_admin = bool(yaml_entry.get("is_admin", self._static_is_admin))
+
+        # 优先级 2：桌面端 Web 回执表单（非空即覆写）
+        if self._receipt_key:
+            receipt = _parse_web_receipt()
+            receipt_val = receipt.get(self._receipt_key, "")
+            if receipt_val:
+                resolved_name = receipt_val
+                source = f"WEB_RECEIPT_DATA['{self._receipt_key}']"
+
+        # 优先级 1：桌面端业务调试变量（最高，非空即覆写）
+        if self._env_key:
+            env_val = (os.environ.get(self._env_key) or "").strip()
+            if env_val:
+                resolved_name = env_val
+                source = f"ENV:{self._env_key}"
+
+        if require_name and not resolved_name:
+            inject_tips = [x for x in (self._env_key, f"WEB_RECEIPT_DATA['{self._receipt_key}']" if self._receipt_key else "") if x]
+            inject_hint = f"，或通过桌面端 {' / '.join(inject_tips)} 传入" if inject_tips else ""
+            raise ValueError(
+                f"环境 '{app_env}'（平台: {platform}）未配置会话目标 '{self._slot_key}'，"
+                f"请在 data/chat/chat_targets.yaml 的 {app_env}.default.{self._slot_section}.{self._slot_key} 中填写"
+                f"{inject_hint}。"
+            )
+
+        if resolved_name and source:
+            log_sig = (self._slot_key, app_env, platform, resolved_name, source)
+            if log_sig not in _LOGGED_RESOLUTIONS:
+                _LOGGED_RESOLUTIONS.add(log_sig)
+                logger.info(f"{LogIcon.SETUP} [ChatTarget] {self._slot_key} -> '{resolved_name}' (来源: {source})")
+
+        return {
+            "name": resolved_name,
+            "phone": resolved_phone,
+            "st_id": resolved_st_id,
+            "is_admin": resolved_is_admin,
+        }
+
+    @property
+    def name(self) -> str:
+        """获取当前环境下解析后的会话名称（私聊昵称或群聊名）。"""
+        return str(self._resolve_fields(require_name=True)["name"])
+
+    @property
+    def phone(self) -> str:
+        """获取当前环境下解析后的联系人手机号。"""
+        return str(self._resolve_fields(require_name=False)["phone"])
+
+    @property
+    def st_id(self) -> str:
+        """获取当前环境下解析后的联系人 STID。"""
+        return str(self._resolve_fields(require_name=False)["st_id"])
+
+    @property
+    def is_admin(self) -> bool:
+        """获取当前会话是否为管理员/群主身份。"""
+        return bool(self._resolve_fields(require_name=False)["is_admin"])
+
+    def __str__(self) -> str:
         return self.desc
 
-# --- 解析 Web 传入的动态回执表单 ---
-web_receipt = {}
-receipt_str = os.environ.get("WEB_RECEIPT_DATA")
-if receipt_str:
-    try:
-        web_receipt = json.loads(receipt_str)
-    except Exception:
-        pass
+    def __repr__(self) -> str:
+        if self._is_dynamic():
+            return f"ChatSessionStrategy(desc={self.desc!r}, slot='{self._slot_section}.{self._slot_key}')"
+        return f"ChatSessionStrategy(desc={self.desc!r}, name={self._static_name!r})"
 
-# --- 定义具体策略实例 ---
-# 1. 私聊策略
-# PRIVATE_USER = ChatSessionStrategy(
-#     desc="私聊模式",
-#     name=os.environ.get("PRIVATE_CHAT_NAME") or "1234567890",
-#     phone="38100000225",
-#     st_id=""
-# )
+
+class _DynamicTargetList(Sequence[ChatSessionStrategy]):
+    """按当前业务环境与平台动态解析批量会话目标的只读序列代理。"""
+
+    def __init__(self, section: str, desc: str, default_is_admin: bool = False) -> None:
+        self._section = section
+        self._desc = desc
+        self._default_is_admin = default_is_admin
+
+    def _materialize(self) -> list[ChatSessionStrategy]:
+        app_env = resolve_app_env()
+        platform = _resolve_target_platform()
+        entries = _resolve_yaml_batch(app_env, platform, self._section)
+        return [
+            ChatSessionStrategy(
+                desc=self._desc,
+                name=str(item.get("name") or "").strip(),
+                phone=str(item.get("phone") or "").strip(),
+                st_id=str(item.get("st_id") or "").strip(),
+                is_admin=bool(item.get("is_admin", self._default_is_admin)),
+            )
+            for item in entries
+            if str(item.get("name") or "").strip()
+        ]
+
+    @overload
+    def __getitem__(self, index: int) -> ChatSessionStrategy: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[ChatSessionStrategy]: ...
+
+    def __getitem__(self, index: int | slice) -> ChatSessionStrategy | list[ChatSessionStrategy]:
+        return self._materialize()[index]
+
+    def __len__(self) -> int:
+        return len(self._materialize())
+
+    def __iter__(self) -> Iterator[ChatSessionStrategy]:
+        return iter(self._materialize())
+
+    def __add__(self, other: Sequence[ChatSessionStrategy]) -> list[ChatSessionStrategy]:
+        return self._materialize() + list(other)
+
+    def __repr__(self) -> str:
+        return repr(self._materialize())
+
+
+# --- 1. 私聊目标槽位（数据来源：data/chat/chat_targets.yaml + 桌面端调试/回执覆盖） ---
 PRIVATE_USER1 = ChatSessionStrategy(
     desc="私聊模式",
-    name=os.environ.get("PRIVATE_CHAT_NAME") or "测试0222",
-    phone="38100000222",
-    st_id="MN0123"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER1",
+    env_key="PRIVATE_CHAT_NAME",
 )
 PRIVATE_USER2 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户1") or "测试0224",
-    phone="38100000224",
-    st_id=""
+    slot_section="private_users",
+    slot_key="PRIVATE_USER2",
+    receipt_key="私聊用户1",
 )
 PRIVATE_USER3 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户2") or "测试0225",
-    # name=web_receipt.get("私聊用户2") or "测试114",
-    phone="38100000225",
-    st_id="",
+    slot_section="private_users",
+    slot_key="PRIVATE_USER3",
+    receipt_key="私聊用户2",
 )
-
 PRIVATE_USER4 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户3") or "测试0229",
-    phone="38100000229"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER4",
+    receipt_key="私聊用户3",
 )
-
-
 PRIVATE_USER5 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户5") or "测试0226",
-    phone="38100000226"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER5",
+    receipt_key="私聊用户4",
 )
 PRIVATE_USER6 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户6") or "测试0227",
-    phone="38100000227"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER6",
+    receipt_key="私聊用户5",
 )
 PRIVATE_USER7 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户7") or "测试0228",
-    phone="38100000228"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER7",
+    receipt_key="私聊用户6",
 )
 PRIVATE_USER8 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户8") or "测试0229",
-    phone="38100000229"
+    slot_section="private_users",
+    slot_key="PRIVATE_USER8",
+    receipt_key="私聊用户7",
 )
 
-
-# 停用或注销用户
+# 停用或注销用户（使用独立回执键，避免与正常私聊用户键名冲突）
 PRIVATE_DISABLE1 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户4") or "测试0221",
-    phone="38100000221"
+    slot_section="disabled_users",
+    slot_key="PRIVATE_DISABLE1",
+    receipt_key="停用用户1",
 )
 PRIVATE_DISABLE2 = ChatSessionStrategy(
     desc="私聊模式",
-    name=web_receipt.get("私聊用户5") or "ST_FdhwIr7",
-    phone=""
+    slot_section="disabled_users",
+    slot_key="PRIVATE_DISABLE2",
+    receipt_key="停用用户2",
 )
-# 2. 群聊策略
+
+# --- 2. 群聊目标槽位（补齐群聊名称 1~4 顺次映射，修复原群聊名称2断档） ---
 GROUP_STRATEGY = ChatSessionStrategy(
     desc="群聊模式",
-    name=os.environ.get("GROUP_CHAT_NAME") or "测试群aaaaa",
-    is_admin=True
+    is_admin=True,
+    slot_section="groups",
+    slot_key="GROUP_STRATEGY",
+    env_key="GROUP_CHAT_NAME",
 )
 GROUP_STRATEGY2 = ChatSessionStrategy(
     desc="群聊模式",
-    name=web_receipt.get("群聊名称1") or "测试群bbbbb",
-    is_admin=True
+    is_admin=True,
+    slot_section="groups",
+    slot_key="GROUP_STRATEGY2",
+    receipt_key="群聊名称1",
 )
 GROUP_STRATEGY3 = ChatSessionStrategy(
     desc="群聊模式",
-    name=web_receipt.get("群聊名称3") or "测试群ccccc",
-    is_admin=True
+    is_admin=True,
+    slot_section="groups",
+    slot_key="GROUP_STRATEGY3",
+    receipt_key="群聊名称2",
 )
 GROUP_STRATEGY4 = ChatSessionStrategy(
     desc="群聊模式",
-    name=web_receipt.get("群聊名称4") or "测试群ddddd",
-    is_admin=True
+    is_admin=True,
+    slot_section="groups",
+    slot_key="GROUP_STRATEGY4",
+    receipt_key="群聊名称3",
 )
 GROUP_STRATEGY5 = ChatSessionStrategy(
     desc="群聊模式",
-    name=web_receipt.get("群聊名称5") or "测试群eeeee",
-    is_admin=True
+    is_admin=True,
+    slot_section="groups",
+    slot_key="GROUP_STRATEGY5",
+    receipt_key="群聊名称4",
 )
 
+# 批量会话目标（按当前环境动态解析）
+TEST_PRIVATE_USERS: Sequence[ChatSessionStrategy] = _DynamicTargetList(
+    section="batch_private_users",
+    desc="私聊模式",
+)
+TEST_GROUPS: Sequence[ChatSessionStrategy] = _DynamicTargetList(
+    section="batch_groups",
+    desc="群聊模式",
+    default_is_admin=True,
+)
 
-TEST_PRIVATE_USERS = [
-    # ChatSessionStrategy(
-    #     desc="私聊模式",
-    #     name="003",
-    #     phone="19200000003"
-    # ),
-    # ChatSessionStrategy(
-    #     desc="私聊模式",
-    #     name="19200000064",
-    #     phone="19200000064"
-    # ),
-    # ChatSessionStrategy(
-    #     desc="私聊模式",
-    #     name="19200000611",
-    #     phone="19200000611"
-    # ),
-    # ChatSessionStrategy(
-    #     desc="私聊模式",
-    #     name="19200000612",
-    #     phone="19200000612"
-    # ),
-    *(
-        ChatSessionStrategy(
-            desc="私聊模式",
-            name=f"测试13{i}",
-            phone=f"1920000013{i}"
-        )
-        for i in range(0, 6)
-    ),
-    # ChatSessionStrategy(
-    #     desc="私聊模式",
-    #     # name="测试0225",
-    #     name="3T_im7i3EO",
-    #     phone=""
-    # )
-]
-
-
-TEST_GROUPS = [
-    ChatSessionStrategy(
-        desc="群聊模式",
-        name=f"测试群{i:03d}",
-        is_admin=True
-    )
-    for i in range(1, 6)
-]
-
-
-# 3.侧滑置顶策略
+# 3. 侧滑置顶策略
 SLIDE_STRATEGY = ChatSessionStrategy(
     desc="侧滑模式",
-    name="侧滑"
+    slot_section="slide_targets",
+    slot_key="SLIDE_STRATEGY",
+    receipt_key="侧滑会话",
 )
 
 # 3. 侧滑操作策略

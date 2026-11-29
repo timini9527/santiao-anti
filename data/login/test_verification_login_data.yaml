@@ -150,6 +150,11 @@ verification_cases:
     expected_status: "fail"
     expected_toast: "请输入手机号"
     priority: P0
+    platform_overrides:
+        harmonyos:
+          trigger_verify: false
+          expected_send_toast: ""
+          expected_toast: "请输入有效的手机号"
 
   # 短信验证登录及注册，暂时不测 TODO：
   # - id: V3_TC02
@@ -247,7 +252,7 @@ verification_cases:
     priority: P0
     platform_overrides:
       harmonyos:
-        expected_toast: "验证码错误，请重新输入"
+        expected_toast: "短信验证码错误，请重新输入"
 
   - id: V4_TC03
     desc: "输入过期的验证码 → 后端强拒绝"
@@ -261,7 +266,7 @@ verification_cases:
     priority: P1
     platform_overrides:
       harmonyos:
-        expected_toast: "验证码错误，请重新输入"
+        expected_toast: "短信验证码错误，请重新输入"
 
 
   # ==========================================

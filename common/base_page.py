@@ -480,6 +480,23 @@ class BasePage:
             logger.debug(f"{LogIcon.WARN} 鸿蒙输入框升级原生 UiComponent 失败，回退原对象: {err}")
         return ele
 
+    @staticmethod
+    def _is_ios_input_empty(ele: WebElement) -> bool:
+        """判断 iOS 输入控件当前是否为空（兼容 placeholder 占用 value 的 UITextField）。"""
+        try:
+            val = (ele.get_attribute("value") or "").strip()
+        except Exception:
+            return False
+        if not val:
+            return True
+        try:
+            placeholder = (ele.get_attribute("placeholderValue") or "").strip()
+            if placeholder and val == placeholder:
+                return True
+        except Exception:
+            pass
+        return False
+
     def clear_input_element(self, ele: WebElement, force_select_all: bool = False) -> None:
         """
         跨平台高效清空输入框内容：
@@ -576,10 +593,28 @@ class BasePage:
             raise NoSuchElementException(f"未找到元素: {locator}")
         if self._platform_name == "harmonyos":
             ele = self._resolve_native_harmony_input(ele)
+        did_clear_ios = False
         if clear and not append:
-            self.clear_input_element(ele, force_select_all=force_select_all)
+            if self._platform_name == "ios":
+                if force_select_all or not self._is_ios_input_empty(ele):
+                    self.clear_input_element(ele, force_select_all=force_select_all)
+                    did_clear_ios = True
+            else:
+                self.clear_input_element(ele, force_select_all=force_select_all)
         if text:
+            if did_clear_ios:
+                # iOS WDA 在 waitForIdleTimeout=0 下 clear() 返回时，退格队列与键盘/输入栏重排动画可能尚未稳定，
+                # 直接复用清空前旧句柄发 value 易被静默吞字；短暂稳定后重新定位再输入。
+                time.sleep(0.25)
+                refreshed = self.find_element(locator, timeout=timeout, raise_exception=False)
+                if refreshed is not None:
+                    ele = refreshed
             ele.send_keys(text)
+            if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
+                logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
+                self._fast_click_element(ele)
+                time.sleep(0.15)
+                ele.send_keys(text)
         logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
 
     @catch_exception
@@ -661,7 +696,20 @@ class BasePage:
             except Exception as ui_err:
                 logger.debug(f"{LogIcon.WARN} 顶部 UI 返回按钮探测异常，回落系统返回: {ui_err}")
 
-        # 3. 系统返回兜底
+        # 3. 系统返回兜底（iOS 无物理返回键，且 XCUITest driver.back() 找不到原生 NavigationBar 时会静默返回不抛异常，直接走 W3C 左缘右滑手势）
+        if self._platform_name == "ios":
+            try:
+                size = self.driver.get_window_size()
+                w, h = int(size.get("width", 390)), int(size.get("height", 844))
+                # 使用 W3C 零长按滑动（mobile: dragFromToForDuration 的 duration 为起点长按秒数且要求 >=0.5s，不适合边缘侧滑返回）
+                self.swipe(4, int(h * 0.5), int(w * 0.75), int(h * 0.5), duration=220, toptime=10)
+                logger.info(f"{LogIcon.ACTION} [ios] 未命中顶部 UI 返回按钮，已通过左缘右滑手势返回")
+                if timeout > 0:
+                    time.sleep(timeout)
+            except Exception as swipe_err:
+                logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
+            return
+
         try:
             self.driver.back()
             logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 执行系统返回 driver.back()")
@@ -670,26 +718,6 @@ class BasePage:
             return
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 系统返回未响应或执行失败: {e}")
-            # iOS 兜底：左缘右滑手势返回
-            if self._platform_name == "ios":
-                try:
-                    size = self.driver.get_window_size()
-                    w, h = int(size.get("width", 390)), int(size.get("height", 844))
-                    self.driver.execute_script(
-                        "mobile: dragFromToForDuration",
-                        {
-                            "duration": 0.25,
-                            "fromX": 8,
-                            "fromY": int(h * 0.5),
-                            "toX": int(w * 0.72),
-                            "toY": int(h * 0.5),
-                        },
-                    )
-                    logger.info(f"{LogIcon.ACTION} [ios] 系统返回失败，已通过左缘右滑手势兜底返回")
-                    if timeout > 0:
-                        time.sleep(timeout)
-                except Exception as swipe_err:
-                    logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
 
     @allure.step("匹配所有 Toast 弹窗")
     def toast_message(self, expected_toast: str = "", timeout: float = 3.0) -> str:

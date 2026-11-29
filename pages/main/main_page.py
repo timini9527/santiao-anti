@@ -35,8 +35,13 @@ class MainPage(BasePage):
         return False
 
     def reset_activity_stack_to_main(self) -> bool:
-        """三端统一应用归位恢复机制：委托 core 层执行栈顶清空 / 热唤醒，并校验主页就绪。"""
+        """三端统一应用归位恢复机制：委托 core 层执行栈顶清空 / 重启唤醒，并校验主页就绪。"""
         if activate_driver_app(self.driver, clear_top=True):
+            if self._platform_name == "ios":
+                if self.wait_for_main_page_load(timeout=8.0):
+                    logger.info(f"{LogIcon.SUCCESS} [StateHealer] [{self._platform_name}] 应用已重启并归位至主页面！")
+                    return True
+                return False
             time.sleep(0.25)
             if self.is_in_main_page(timeout=0.3):
                 logger.info(f"{LogIcon.SUCCESS} [StateHealer] [{self._platform_name}] 应用栈顶归位成功！")
@@ -67,6 +72,15 @@ class MainPage(BasePage):
 
         logger.info(f"{LogIcon.ACTION} [StateHealer] 检测到不在主页面，开始归位主页面...")
 
+        # 2. iOS 专属直达通道：不在主页时直接重启回根主页（不走逐层返回，noReset 保留登录态）
+        if self._platform_name == "ios":
+            if self.reset_activity_stack_to_main():
+                return True
+            if raise_exception:
+                raise RuntimeError("❌ [StateHealer] [ios] 重启应用后仍未能恢复至主页面！")
+            logger.error(f"{LogIcon.FAIL} [StateHealer] [ios] 重启应用后仍未能恢复至主页面")
+            return False
+
         for step in range(max_retries):
             if not self.is_app_in_foreground():
                 logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入应用唤醒恢复...")
@@ -79,17 +93,20 @@ class MainPage(BasePage):
             except Exception:
                 pass
 
-        # 3. 核心栈顶直达 (仅在前几轮平滑返回仍未归位的深层未知异常下，才启用的终极重武器兜底)
-        if self.reset_activity_stack_to_main():
-            return True
-
-        # 4. 异常容错自愈 (如存在搜索覆盖层、展开抽屉遮挡)
+        # 3. 轻量覆盖层自愈（优先退出残留搜索覆盖层，避免无谓触发栈顶重拉）
         if self.is_in_search_page(timeout=0.1):
             logger.info(f"{LogIcon.SETUP} [StateHealer] 检测到残留搜索覆盖层，正在退出搜索...")
             try:
                 self.click(HomeLocator.SEARCH_CANCEL, timeout=1.0)
             except Exception:
                 self.back(timeout=0.15)
+            if self.is_in_main_page(timeout=0.3):
+                logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 退出搜索覆盖层后已归位主页面")
+                return True
+
+        # 4. 核心栈顶直达 (仅在前几轮平滑返回与覆盖层清理均未归位的深层/模态卡死下，才启用的终极兜底)
+        if self.reset_activity_stack_to_main():
+            return True
 
         if not self.is_in_main_page(timeout=0.1):
             try:

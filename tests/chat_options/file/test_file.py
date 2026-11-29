@@ -181,7 +181,7 @@ class TestChatFile:
             check.is_true(self.chatPage.wait_for_last_message_send_status(), '❌ 文件发送未能在规定时间内完成')
         with allure.step('2. 长按消息并点击撤回'):
             self.chatLongPressPage.long_press_last_message()
-            is_ok = self.chatLongPressPage._execute_and_verify_menu_item('撤回')
+            is_ok = self.chatLongPressPage.execute_and_verify_menu_item('撤回')
             check.is_true(is_ok, '❌ 长按点击【撤回】操作失败')
         with allure.step('3. 验证撤回状态'):
             withdraw_result = self.chatPage.get_withdraw_message()

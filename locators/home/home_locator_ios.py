@@ -77,11 +77,11 @@ class _HomeLocatorIos:
     # --------------------------------------------------------------------------
     # 2. 全局搜索交互体系 (Search Bar & Overlay)
     # --------------------------------------------------------------------------
-    # 底部容器标识 (兼容性定义)
+    # 底部主导航栏容器标识（严禁匹配 XCUIElementTypeToolbar，聊天页等子页面存在可见 Toolbar 会导致主页误判）
     BOTTOM_ID = "compose_bottom_bar"
     BOTTOM = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeTabBar', 'XCUIElementTypeToolbar'}",
+        "type == 'XCUIElementTypeTabBar' OR (type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search')",
     )
 
     # 主页全局搜索栏入口 (底部或列表顶部的搜索栏)
@@ -109,7 +109,7 @@ class _HomeLocatorIos:
     # 搜索取消/退出按钮 (关闭搜索覆盖层回到主会话列表)
     SEARCH_CANCEL = (
         AppiumBy.ACCESSIBILITY_ID,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search_close']]",
+        "st_tabbar_search_close",
     )
 
     # --------------------------------------------------------------------------
@@ -389,6 +389,16 @@ class _HomeLocatorIos:
         return (
             AppiumBy.IOS_PREDICATE,
             f"type == 'XCUIElementTypeCell' AND name CONTAINS '{safe_name}'",
+        )
+
+    @classmethod
+    def get_session_title_by_name(cls, name: str, match_type: str = "exact") -> Tuple[str, str]:
+        """按会话名称直达首页会话 Cell 内的可见标题文本（单次 WDA ClassChain 查询，避免全表 XPath 遍历）"""
+        safe_name = name.strip().replace("\\", "\\\\").replace("'", "\\'")
+        op = "==" if match_type == "exact" else "CONTAINS"
+        return (
+            AppiumBy.IOS_CLASS_CHAIN,
+            f"**/XCUIElementTypeCell/**/XCUIElementTypeStaticText[`(name {op} '{safe_name}' OR label {op} '{safe_name}') AND visible == 1`]",
         )
 
     @classmethod

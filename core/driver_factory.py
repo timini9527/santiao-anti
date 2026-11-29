@@ -854,7 +854,8 @@ def activate_driver_app(driver: Any, package: str | None = None, clear_top: bool
     """
     将目标被测应用唤醒至前台（三端统一底层原语）：
     - Android 且 clear_top=True：优先使用 mobile: startActivity (FLAG_ACTIVITY_CLEAR_TOP | SINGLE_TOP) 无损清空栈顶，失败回退 activate_app；
-    - iOS / HarmonyOS 及 Android 普通唤醒：统一调用 driver.activate_app(target_pkg)。
+    - iOS 且 clear_top=True：无 Activity 清栈机制，先 terminate_app 再 activate_app（noReset 保留登录态）以归位根主页；
+    - HarmonyOS 及普通唤醒：统一调用 driver.activate_app(target_pkg)。
     """
     platform = _get_driver_platform(driver)
     target_pkg = package or resolve_driver_app_package(driver)
@@ -879,6 +880,16 @@ def activate_driver_app(driver: Any, package: str | None = None, clear_top: bool
                 raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} [AppLifecycle] mobile: startActivity 失败，回退 activate_app: {e}")
+
+    if clear_top and platform == "ios":
+        logger.info(f"{LogIcon.ACTION} [AppLifecycle] 触发 iOS 归位恢复：重启 {target_pkg} 直达根主页...")
+        try:
+            driver.terminate_app(target_pkg)
+            time.sleep(0.3)
+        except UiAutomator2RecoveryError:
+            raise
+        except Exception as e:
+            logger.debug(f"{LogIcon.WARN} [AppLifecycle] iOS terminate_app 异常，继续尝试 activate_app: {e}")
 
     try:
         driver.activate_app(target_pkg)

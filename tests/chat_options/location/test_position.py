@@ -164,7 +164,7 @@ class TestChatPosition:
             count_pre = self.chatPage.get_total_message_count()
         with allure.step('2. 长按消息并删除'):
             self.chatLongPressPage.long_press_last_message()
-            self.chatLongPressPage._execute_and_verify_menu_item('删除')
+            self.chatLongPressPage.execute_and_verify_menu_item('删除')
         with allure.step('3. 验证消息已消失'):
             count_aft = self.chatPage.get_total_message_count()
             check.equal(count_pre - 1, count_aft, '消息数量未减少，删除可能失败')
@@ -183,7 +183,7 @@ class TestChatPosition:
             title_pre, _ = self.chatPage.verify_location_sent_status().values()
         with allure.step('2. 长按消息并转发'):
             self.chatLongPressPage.long_press_last_message()
-            self.chatLongPressPage._execute_and_verify_menu_item('转发')
+            self.chatLongPressPage.execute_and_verify_menu_item('转发')
             self.chatListPage.enter_session(strategy.name)
         with allure.step('3. 验证转发成功'):
             actual_bubble = self.chatPage.verify_location_sent_status()
@@ -202,7 +202,7 @@ class TestChatPosition:
             self.chatPositionPage.click_send_button()
         with allure.step('2. 长按消息并点击撤回'):
             self.chatLongPressPage.long_press_last_message()
-            self.chatLongPressPage._execute_and_verify_menu_item('撤回')
+            self.chatLongPressPage.execute_and_verify_menu_item('撤回')
         with allure.step('3. 验证撤回提示'):
             notice_result = self.chatPage.get_withdraw_message()
             check.is_not_none(notice_result, '未能捕获到预期的撤回提示')

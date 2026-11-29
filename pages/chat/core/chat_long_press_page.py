@@ -285,7 +285,7 @@ class ChatLongPressPage(ChatPage):
     # 动作与预期结果映射表 (核心重构点)
     # ==================================
     # 长按消息-根据菜单名称自动执行点击并校验结果
-    def _execute_and_verify_menu_item(self, menu_name: str, msg_type: int = 0) -> bool:
+    def execute_and_verify_menu_item(self, menu_name: str, msg_type: int = 0) -> bool:
         """
         根据菜单名称，自动执行点击并进行结果验证。
         配置驱动：由 MenuActionConfig 策略控制具体的执行方法和断言逻辑。

@@ -1,0 +1,21 @@
+{
+    "python.testing.pytestArgs": [
+        "tests"
+    ],
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true,
+    "files.exclude": {
+        "**/__pycache__": true,
+        "**/*.pyc": true
+    },
+    "commentTranslate.hover.enabled": true,
+    "workbench.auxiliaryActivityBar.location": "top",
+    "emeraldwalk.runonsave": {
+        "commands": [
+            {
+                "match": "config[/\\\\]devices\\.yaml$",
+                "cmd": "python \"${workspaceFolder}/scripts/sync_ide_platform.py\""
+            }
+        ]
+    }
+}
