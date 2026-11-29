@@ -72,15 +72,6 @@ class MainPage(BasePage):
 
         logger.info(f"{LogIcon.ACTION} [StateHealer] 检测到不在主页面，开始归位主页面...")
 
-        # 2. iOS 专属直达通道：不在主页时直接重启回根主页（不走逐层返回，noReset 保留登录态）
-        if self._platform_name == "ios":
-            if self.reset_activity_stack_to_main():
-                return True
-            if raise_exception:
-                raise RuntimeError("❌ [StateHealer] [ios] 重启应用后仍未能恢复至主页面！")
-            logger.error(f"{LogIcon.FAIL} [StateHealer] [ios] 重启应用后仍未能恢复至主页面")
-            return False
-
         for step in range(max_retries):
             if not self.is_app_in_foreground():
                 logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入应用唤醒恢复...")

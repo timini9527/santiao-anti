@@ -882,7 +882,7 @@ def activate_driver_app(driver: Any, package: str | None = None, clear_top: bool
                 logger.debug(f"{LogIcon.WARN} [AppLifecycle] mobile: startActivity 失败，回退 activate_app: {e}")
 
     if clear_top and platform == "ios":
-        logger.info(f"{LogIcon.ACTION} [AppLifecycle] 触发 iOS 归位恢复：重启 {target_pkg} 直达根主页...")
+        logger.warning(f"{LogIcon.ACTION} [AppLifecycle] 触发 iOS 终极归位恢复：重启 {target_pkg} 回到根主页...")
         try:
             driver.terminate_app(target_pkg)
             time.sleep(0.3)
