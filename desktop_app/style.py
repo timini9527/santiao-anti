@@ -542,6 +542,9 @@ QTreeWidget {
     border-radius: 8px;
     padding: 4px;
     color: #334155;
+    show-decoration-selected: 0;
+    selection-background-color: transparent;
+    outline: none;
 }
 
 QTreeWidget::item {

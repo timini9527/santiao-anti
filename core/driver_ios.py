@@ -1,0 +1,118 @@
+"""iOS (XCUITest) 驱动构建模块：负责 WDA 端口联动探活、运行时提速配置与元素 rect 缓存拦截。"""
+import copy
+import time
+import urllib.request
+from typing import Any
+from appium import webdriver
+from appium.options.ios import XCUITestOptions
+from appium.webdriver.client_config import AppiumClientConfig
+from core.logger_utils import logger, LogIcon
+
+
+def create_ios_driver(
+    device_key: str,
+    actual_key: str,
+    device_config: dict[str, Any],
+    common_caps: dict[str, Any],
+    current_env: str,
+) -> webdriver.Remote:
+    """构建 iOS XCUITest 驱动实例（含 WDA 端口联动探活、运行时提速 Settings 下发与 rect 缓存拦截）。"""
+    desired_caps = copy.deepcopy(common_caps)
+    desired_caps.update(device_config)
+
+    # 1. 端口与 WDA 地址自适应联动 (多机并发隔离核心：支持 ios_sender=8100, ios_receiver=8101)
+    wda_port = int(
+        desired_caps.get("wdaLocalPort")
+        or desired_caps.get("appium:wdaLocalPort")
+        or 8100
+    )
+    desired_caps["wdaLocalPort"] = wda_port
+    desired_caps["appium:wdaLocalPort"] = wda_port
+
+    # 若配置了 webDriverAgentUrl，自动保持与当前设备 wdaLocalPort 严格同源
+    wda_url_key = "appium:webDriverAgentUrl" if "appium:webDriverAgentUrl" in desired_caps else "webDriverAgentUrl"
+    if wda_url_key in desired_caps:
+        desired_caps["appium:webDriverAgentUrl"] = f"http://127.0.0.1:{wda_port}"
+
+    # 2. W3C Appium 2.x 标准 Capability 前缀规范化
+    standard_w3c_keys = {"platformName", "browserName", "acceptInsecureCerts"}
+    normalized_caps: dict[str, Any] = {}
+    for k, v in desired_caps.items():
+        if k in standard_w3c_keys or k.startswith("appium:"):
+            normalized_caps[k] = v
+        else:
+            normalized_caps[f"appium:{k}"] = v
+    normalized_caps["platformName"] = "iOS"
+    normalized_caps["appium:automationName"] = "XCUITest"
+
+    # 3. 本地 WDA 守护服务轻量前置探活 (Fail-Fast 友好自诊断)
+    try:
+        probe_req = urllib.request.Request(f"http://127.0.0.1:{wda_port}/status", method="GET")
+        with urllib.request.urlopen(probe_req, timeout=1.5) as probe_resp:
+            if probe_resp.status == 200:
+                logger.info(f"{LogIcon.SUCCESS} [DriverFactory] iOS WDA 服务在线探活成功 (端口: {wda_port})")
+    except Exception as probe_err:
+        logger.warning(
+            f"{LogIcon.WARN} [DriverFactory] 检测到本地 iOS WDA 服务未在 127.0.0.1:{wda_port} 响应: {probe_err}。"
+            f" 若启动失败，请检查是否已在宿主机运行 scripts/start_ios_wda.bat 开启 WDA 守护与端口转发。"
+        )
+
+    options = XCUITestOptions().load_capabilities(normalized_caps)
+    appium_url = device_config.get("appiumServerUrl", "http://127.0.0.1:4725")
+
+    logger.info(f"{LogIcon.SETUP} [DriverFactory] 识别到 iOS 平台设备 ({actual_key})，构建 XCUITest 驱动实例")
+    appium_http_timeout = 95
+    client_config = AppiumClientConfig(
+        remote_server_addr=appium_url,
+        timeout=appium_http_timeout,
+    )
+    driver = webdriver.Remote(
+        command_executor=appium_url,
+        options=options,
+        client_config=client_config,
+    )
+    driver.implicitly_wait(0)
+
+    # 核心提速：显式下发 WDA 16.x 真实生效的运行时 Settings（与 devices.yaml 双重保障）
+    try:
+        driver.update_settings({
+            "waitForIdleTimeout": 0,
+            "animationCoolOffTimeout": 0,
+            "useFirstMatch": True,
+            "snapshotMaxDepth": 30,
+            "snapshotMaxChildren": 60,
+            "boundElementsByIndex": True,
+            "shouldUseCompactResponses": False,
+            "elementResponseAttributes": "rect,text",
+        })
+    except Exception as settings_err:
+        logger.warning(f"{LogIcon.WARN} [DriverFactory] 下发 iOS WDA 运行时提速设置失败: {settings_err}")
+
+    # 拦截 iOS findElement 响应中的附带 rect/text 并缓存到 WebElement，供点击免二次快照与文本 0ms 读取
+    _orig_unwrap = driver._unwrap_value
+
+    def _unwrap_with_ios_rect(value: Any) -> Any:
+        """Selenium execute() 自动回调钩子：截留 WDA 随元素返回的 rect/text 并挂到 WebElement 缓存属性。"""
+        if isinstance(value, dict) and "element-6066-11e4-a52e-4f735466cecf" in value:
+            rect = value.get("rect")
+            text_val = value.get("text")
+            el = driver.create_web_element(value["element-6066-11e4-a52e-4f735466cecf"])
+            now_ts = time.monotonic()
+            if isinstance(rect, dict):
+                el._ios_cached_rect = rect
+                el._ios_cached_rect_ts = now_ts
+            if "text" in value:
+                # 区分 None(未缓存/写后已失效) 与 ""(WDA 实时确认 value/label 均为空)，避免非字符串值(如 1/0)被误存为空串
+                el._ios_cached_text = "" if text_val is None else str(text_val)
+                el._ios_cached_text_ts = now_ts
+            return el
+        return _orig_unwrap(value)
+
+    driver._unwrap_value = _unwrap_with_ios_rect
+    driver._factory_device_key = device_key
+    driver._factory_appium_url = appium_url
+    driver._factory_udid = desired_caps.get("udid")
+    driver._factory_env = current_env
+    driver._factory_app_package = str(normalized_caps.get("appium:bundleId") or "")
+    driver._platform_name = "ios"
+    return driver

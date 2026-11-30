@@ -71,11 +71,11 @@ gray:
       PRIVATE_DISABLE1: { name: "", phone: "", st_id: "" }
       PRIVATE_DISABLE2: { name: "", phone: "", st_id: "" }
     groups:
-      GROUP_STRATEGY:  { name: "", is_admin: true }
-      GROUP_STRATEGY2: { name: "", is_admin: true }
-      GROUP_STRATEGY3: { name: "", is_admin: true }
-      GROUP_STRATEGY4: { name: "", is_admin: true }
-      GROUP_STRATEGY5: { name: "", is_admin: true }
+      GROUP_STRATEGY:  { name: "测试群aaaaa", is_admin: true }
+      GROUP_STRATEGY2: { name: "测试群bbbbb", is_admin: true }
+      GROUP_STRATEGY3: { name: "测试群ccccc", is_admin: true }
+      GROUP_STRATEGY4: { name: "测试群ddddd", is_admin: true }
+      GROUP_STRATEGY5: { name: "测试群eeeee", is_admin: true }
     slide_targets:
       SLIDE_STRATEGY:  { name: "" }
     batch_private_users: []

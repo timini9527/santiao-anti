@@ -124,6 +124,26 @@ class BasePage:
         """获取当前页面绑定的设备平台"""
         return self._platform_name
 
+    def get_window_size_cached(self) -> dict[str, int | float]:
+        """
+        获取当前设备屏幕宽高并缓存至底层真实 Driver（同一会话内首次请求后 0ms 复用，
+        会话重建时自动失效；鸿蒙建连预热写入的 _cached_window_size 也会直接命中）。
+        """
+        raw_driver = getattr(self.driver, "raw_driver", self.driver)
+        cached = getattr(raw_driver, "_cached_window_size", None)
+        if isinstance(cached, dict) and cached.get("width") and cached.get("height"):
+            return cached
+        try:
+            size = self.driver.get_window_size()
+            if isinstance(size, dict) and size.get("width") and size.get("height"):
+                setattr(raw_driver, "_cached_window_size", size)
+                return size
+        except Exception:
+            pass
+        if self._platform_name == "ios":
+            return {"width": 390, "height": 844}
+        return {"width": 1080, "height": 2400}
+
     def _resolve_locator(self, locator: Any) -> Tuple[str, str]:
         """
         基于当前 Page 实例固化的 self._platform_name 实时解析目标平台定位器：
@@ -320,11 +340,17 @@ class BasePage:
     def read_element_attr(self, element: WebElement, attr: str = "text") -> str:
         """从已定位的 WebElement 读取属性，统一兼容三端 text / content-desc / id(resource-id) 属性差异"""
         if self._platform_name == "ios" and attr == "text":
-            for ios_attr in ("label", "name", "value"):
+            # 优先命中 findElement 随元素免费附带的热缓存文本（3s 内有效），彻底省去多次 get_attribute 快照
+            cached_text = getattr(element, "_ios_cached_text", None)
+            cached_ts = getattr(element, "_ios_cached_text_ts", 0.0)
+            if isinstance(cached_text, str) and cached_text and (time.monotonic() - cached_ts) <= 3.0:
+                return cached_text
+            # 兜底按 value -> label -> name 顺序读取，优先一次命中 TextView / TextField / StaticText
+            for ios_attr in ("value", "label", "name"):
                 candidate = element.get_attribute(ios_attr)
                 if candidate:
                     return str(candidate)
-            return str(element.text or "")
+            return ""
         if attr == "content-desc":
             if self._platform_name == "ios":
                 for ios_desc_attr in ("label", "name"):
@@ -353,6 +379,15 @@ class BasePage:
                         return str(candidate)
                 return ""
             return str(element.get_attribute("resource-id") or "")
+        if self._platform_name == "ios" and attr == "checked":
+            # iOS 原生 Switch 及自定义按钮开关（如 ic switch c）通过 value("1"/"0"/"") 或 selected 表达选中态
+            val = str(element.get_attribute("value") or "").strip().lower()
+            if val in ("1", "true"):
+                return "true"
+            if val in ("0", "false"):
+                return "false"
+            selected = str(element.get_attribute("selected") or "").strip().lower()
+            return "true" if selected in ("1", "true") else "false"
         return element.get_attribute(attr) or ""
 
     def find_child_elements(self, parent_el: WebElement, child_locator: Any = None) -> list[WebElement]:
@@ -482,11 +517,16 @@ class BasePage:
 
     @staticmethod
     def _is_ios_input_empty(ele: WebElement) -> bool:
-        """判断 iOS 输入控件当前是否为空（兼容 placeholder 占用 value 的 UITextField）。"""
-        try:
-            val = (ele.get_attribute("value") or "").strip()
-        except Exception:
-            return False
+        """判断 iOS 输入控件当前是否为空（优先复用 1.5s 内 WDA 附带文本缓存，兼容 placeholder 占用 value 的 UITextField）。"""
+        cached_text = getattr(ele, "_ios_cached_text", None)
+        cached_ts = getattr(ele, "_ios_cached_text_ts", 0.0)
+        if isinstance(cached_text, str) and (time.monotonic() - cached_ts) <= 1.5:
+            val = cached_text.strip()
+        else:
+            try:
+                val = (ele.get_attribute("value") or "").strip()
+            except Exception:
+                return False
         if not val:
             return True
         try:
@@ -510,6 +550,7 @@ class BasePage:
         """
         if self._platform_name != "harmonyos":
             ele.clear()
+            setattr(ele, "_ios_cached_text", None)
             return
 
         target_ele = self._resolve_native_harmony_input(ele)
@@ -609,12 +650,21 @@ class BasePage:
                 refreshed = self.find_element(locator, timeout=timeout, raise_exception=False)
                 if refreshed is not None:
                     ele = refreshed
-            ele.send_keys(text)
+            def _type_text(target_el: WebElement, content: str) -> None:
+                if self._platform_name == "ios" and len(content) > 20:
+                    # iOS XCTest 单次 typeText 超过 30 字符易被静默截断丢尾，按 20 字分片追加输入（WDA shouldClear=NO）
+                    for start in range(0, len(content), 20):
+                        target_el.send_keys(content[start : start + 20])
+                else:
+                    target_el.send_keys(content)
+                setattr(target_el, "_ios_cached_text", None)
+
+            _type_text(ele, text)
             if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
                 logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
                 self._fast_click_element(ele)
                 time.sleep(0.15)
-                ele.send_keys(text)
+                _type_text(ele, text)
         logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
 
     @catch_exception
@@ -636,6 +686,7 @@ class BasePage:
         if clear:
             self.clear_input_element(ele)
         ActionChains(self.driver).click(ele).send_keys(text).perform()
+        setattr(ele, "_ios_cached_text", None)
         logger.info(f"{LogIcon.ACTION} ActionChains 物理键盘按键输入成功: {text}")
         return True
 
@@ -655,6 +706,7 @@ class BasePage:
         elif self._platform_name == "ios":
             # iOS XCUITest 标准安全输入通道
             ele.send_keys(text)
+            setattr(ele, "_ios_cached_text", None)
         else:
             element_id = getattr(ele, "id", None) or getattr(ele, "_id", "")
             self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
@@ -669,13 +721,14 @@ class BasePage:
         2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
         3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
         """
-        # 1. 软键盘若开启则先轻量收起（避免阻塞导航返回）
-        try:
-            if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
-                self.driver.hide_keyboard()
-                time.sleep(0.15)
-        except Exception:
-            pass
+        # 1. 软键盘若开启则先轻量收起（iOS 数字/密码键盘无默认收起键，hide_keyboard 易空等 6s+ 超时，直接跳过）
+        if self._platform_name != "ios":
+            try:
+                if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
+                    self.driver.hide_keyboard()
+                    time.sleep(0.15)
+            except Exception:
+                pass
 
         # 2. UI 顶部返回按钮优先回退（iOS / 鸿蒙尤须优先走页面导航栈）
         if prefer_ui:
@@ -699,7 +752,7 @@ class BasePage:
         # 3. 系统返回兜底（iOS 无物理返回键，且 XCUITest driver.back() 找不到原生 NavigationBar 时会静默返回不抛异常，直接走 W3C 左缘右滑手势）
         if self._platform_name == "ios":
             try:
-                size = self.driver.get_window_size()
+                size = self.get_window_size_cached()
                 w, h = int(size.get("width", 390)), int(size.get("height", 844))
                 # 使用 W3C 零长按滑动（mobile: dragFromToForDuration 的 duration 为起点长按秒数且要求 >=0.5s，不适合边缘侧滑返回）
                 self.swipe(4, int(h * 0.5), int(w * 0.75), int(h * 0.5), duration=220, toptime=10)
@@ -734,6 +787,9 @@ class BasePage:
         :param timeout: 超时时间（秒）
         """
         from utils.cv_recognition.ocr_utils import OcrUtils
+
+        if hasattr(expected_toast, "for_platform"):
+            expected_toast = expected_toast.for_platform(self._platform_name)
 
         locator = self._resolve_locator(CommonLocator.TOAST_MSG)
         logger.info(f"{LogIcon.WAIT} 开始监听提示框 (期望值: '{expected_toast}', 超时: {timeout}s)")

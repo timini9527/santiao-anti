@@ -81,8 +81,8 @@ class ChatLongPressPage(ChatPage):
     # 长按消息-点击切换听筒/扬声器
     def click_speaker(self) -> None:
         """切换听筒/扬声器"""
-        # 语音消息独有，动态识别当前是哪个就点哪个
-        if self.find_by_text("听筒", exact=True, timeout=2) is not None:
+        # 语音消息独有，优先按长按菜单定位器识别，避免误命中聊天气泡正文
+        if self.is_element_exist(ChatLongPressLocator.get_menu_item_by_name("听筒"), timeout=2, raise_exception=False):
             logger.info(f"{LogIcon.ACTION} 正在切换到扬声器...")
             self.click_menu_item("听筒")
         else:
@@ -224,10 +224,11 @@ class ChatLongPressPage(ChatPage):
         
         locator = ChatLongPressLocator.get_menu_item_by_name(menu_name)
         
-        # 1. XML 直接模糊匹配尝试
-        if self.is_element_exist(locator, timeout=1.5, raise_exception=False):
+        # 1. XML 直接匹配并复用元素点击（避免 is_element_exist + click 重复查树）
+        menu_el = self.find_element(locator, timeout=1.5, raise_exception=False)
+        if menu_el is not None:
             logger.info(f"{LogIcon.ACTION} XML 成功匹配，直接点击菜单: {menu_name}")
-            self.click(locator)
+            self.click_element(menu_el, desc=f"长按菜单【{menu_name}】")
             return
         # 2. 三步渐进式 OCR/图片匹配 兜底
         logger.warning(f"{LogIcon.WARN} XML 未能定位菜单项 【{menu_name}】，启动渐进式识别降级机制...")
@@ -308,6 +309,8 @@ class ChatLongPressPage(ChatPage):
         # 2. 根据校验类型进行验证
         verify_type = config.verify_type
         expect_val = config.expect_value
+        if hasattr(expect_val, "for_platform"):
+            expect_val = expect_val.for_platform(self._platform_name)
         
         logger.info(f"{LogIcon.FIND} 正在进行 【{menu_name}】 的结果校验 (类型: {verify_type})")
         

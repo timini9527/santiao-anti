@@ -157,14 +157,22 @@ class ChatSettingPage(ChatPage):
         logger.info(f"{LogIcon.ACTION} ChatSettingPage - 获取免打扰状态: {status}")
         return status
 
+    def _click_setting_switch(self, locator: object, label: str) -> None:
+        """优先直接点击当前屏幕已可见的设置开关，仅在当前屏未找到时再上滑到底部点击。"""
+        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备切换【{label}】...")
+        switch_el = self.find_element(locator, timeout=1, raise_exception=False, expect_missing=True)
+        if switch_el is not None:
+            self.click_element(switch_el, desc=f"{label}开关")
+        else:
+            logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 当前屏未见【{label}】，滑动到底部后再点击...")
+            self.swipe_page_quickly(slid_type='up')
+            self.click(locator)
+        logger.info(f"{LogIcon.SUCCESS} 🎚️ [Action] ChatSettingPage - 切换【{label}】已完成")
+
     # 点击聊天密码
     def click_switch_chat_pwd(self) -> None:
         """点击聊天密码"""
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备滑动并切换【聊天密码】...")
-        self.swipe_page_quickly(slid_type='up')
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备点击密码开关...")
-        self.click(ChatSettingLocator.SETTING_CHAT_PWD_BTN)
-        logger.info(f"{LogIcon.SUCCESS} 🎚️ [Action] ChatSettingPage - 切换【聊天密码】已完成")
+        self._click_setting_switch(ChatSettingLocator.SETTING_CHAT_PWD_BTN, "聊天密码")
 
     # 获取聊天密码状态
     def get_switch_chat_pwd_status(self, max_retry: int = 5) -> str:
@@ -185,11 +193,7 @@ class ChatSettingPage(ChatPage):
     # 点击截屏通知
     def click_switch_screenshot(self) -> None:
         """点击截屏通知"""
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备滑动并切换【截屏通知】...")
-        self.swipe_page_quickly(slid_type='up')
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备点击截屏通知开关...")
-        self.click(ChatSettingLocator.SETTING_CHAT_SCREEN_SHOT_BTN)
-        logger.info(f"{LogIcon.SUCCESS} 🎚️ [Action] ChatSettingPage - 切换【截屏通知】已完成")
+        self._click_setting_switch(ChatSettingLocator.SETTING_CHAT_SCREEN_SHOT_BTN, "截屏通知")
 
     # 获取截屏通知状态
     def get_switch_screenshot_status(self, max_retry: int = 5) -> str:
@@ -210,11 +214,7 @@ class ChatSettingPage(ChatPage):
     # 点击撤回通知
     def click_switch_recall(self) -> None:
         """点击撤回通知"""
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备滑动并切换【撤回通知】...")
-        self.swipe_page_quickly(slid_type='up')
-        logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备点击撤回通知开关...")
-        self.click(ChatSettingLocator.SETTING_CHAT_REVOKE_BTN)
-        logger.info(f"{LogIcon.SUCCESS} 🎚️ [Action] ChatSettingPage - 切换【撤回通知】已完成")
+        self._click_setting_switch(ChatSettingLocator.SETTING_CHAT_REVOKE_BTN, "撤回通知")
 
     # 获取撤回通知状态
     def get_switch_recall_status(self, max_retry: int = 5) -> str:

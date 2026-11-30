@@ -37,6 +37,7 @@ class _ChatLocatorAndroid:
     # 1. 文本 / Emoji 消息
     MESSAGE_CONTENT_ID = f'{PACKAGE_ID}/message_text'
     MESSAGE_CONTENT_ITEM = (AppiumBy.ID, MESSAGE_CONTENT_ID)                            # 文本内容
+    ROW_MESSAGE_CONTENT_ITEM = MESSAGE_CONTENT_ITEM                                     # 单行消息容器内文本内容
     TEXT_MESSAGE_VIEW_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{MESSAGE_CONTENT_ID}"]')
 
     # 2. 图片 / 动态表情包

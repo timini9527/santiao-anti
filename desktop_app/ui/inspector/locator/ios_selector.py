@@ -483,6 +483,7 @@ def validate_ios_selector_syntax(strategy: str, val: str) -> Tuple[Optional[str]
         cc_bt = False
         cc_sq = False
         cc_dq = False
+        cc_bracket_depth = 0
         for ch in raw:
             if ch == "`" and not cc_sq and not cc_dq:
                 cc_bt = not cc_bt
@@ -493,7 +494,13 @@ def validate_ios_selector_syntax(strategy: str, val: str) -> Tuple[Optional[str]
             elif ch == '"' and not cc_sq:
                 cc_dq = not cc_dq
                 cc_buf.append(ch)
-            elif ch == "/" and not cc_bt and not cc_sq and not cc_dq:
+            elif ch == "[" and not cc_bt and not cc_sq and not cc_dq:
+                cc_bracket_depth += 1
+                cc_buf.append(ch)
+            elif ch == "]" and not cc_bt and not cc_sq and not cc_dq and cc_bracket_depth > 0:
+                cc_bracket_depth -= 1
+                cc_buf.append(ch)
+            elif ch == "/" and not cc_bt and not cc_sq and not cc_dq and cc_bracket_depth == 0:
                 cc_segs.append("".join(cc_buf))
                 cc_buf = []
             else:

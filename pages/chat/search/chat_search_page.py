@@ -30,12 +30,28 @@ class ChatSearchPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 输入搜索关键字完成: {keyword}")
 
     # 获取搜索结果列表数量
-    def get_search_results_count(self) -> int:
-        """获取搜索结果列表项的数量"""
+    def get_search_results_count(
+        self,
+        expect_missing: bool = False,
+        timeout: int | float = 2,
+    ) -> int:
+        """获取搜索结果列表项的数量。
+
+        Args:
+            expect_missing: 是否预期无匹配结果；为 True 时未查到结果按正常预期记录日志。
+            timeout: 等待结果列表出现的超时时间（秒）。
+        """
         logger.info(f"{LogIcon.FIND} 统计搜索匹配结果数量")
-        results = self.find_elements(ChatSearchLocator.TV_CONTENT, timeout=3)
+        results = self.find_elements(
+            ChatSearchLocator.TV_CONTENT,
+            timeout=timeout,
+            expect_missing=expect_missing,
+        )
         if not results:
-            logger.warning(f"{LogIcon.WARN} 未找到任何搜索结果列表项")
+            if expect_missing:
+                logger.info(f"{LogIcon.SUCCESS} 预期无搜索结果，当前匹配结果数为 0")
+            else:
+                logger.warning(f"{LogIcon.WARN} 未找到任何搜索结果列表项")
             return 0
         logger.info(f"{LogIcon.SUCCESS} 找到 {len(results)} 条搜索结果")
         return len(results)
@@ -46,7 +62,7 @@ class ChatSearchPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 点击第 {index + 1} 条搜索结果项以定位消息...")
         results = self.find_elements(ChatSearchLocator.TV_CONTENT, timeout=3)
         if len(results) > index:
-            results[index].click()
+            self.click_element(results[index], desc=f"第 {index + 1} 条搜索结果")
             time.sleep(1.0)
         else:
             raise IndexError(f"❌ 搜索结果索引 {index} 超出范围")

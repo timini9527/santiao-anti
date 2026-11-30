@@ -75,13 +75,24 @@ class BaseSmokeChat:
         self.chatListPage.enter_chat(name)
         self._open_setting_from_chat()
 
+    def _unlock_and_open_setting(self, target_name: str, password: str) -> bool:
+        """从主页点击已加锁会话、输入聊天密码解锁并进入聊天信息设置页。"""
+        conversation = self.homePage.get_conversation_by_name(target_name)
+        if conversation is None:
+            return False
+        self.homePage.click_element(conversation, desc=f"加密会话 {target_name}")
+        self.homePage.input_chat_password(password)
+        self._open_setting_from_chat()
+        return True
+
     def _send_unique_message(
         self,
         prefix: str,
         target_name: str = PRIVATE_USER1.name,
+        sep: str = "_",
     ) -> str:
         """进入指定单聊发送带唯一标识的消息并强校验发送成功，防止后续断言或操作误命中历史消息。"""
-        payload = f"{prefix}_{_unique_tag()}"
+        payload = f"{prefix}{sep}{_unique_tag()}"
         self.chatListPage.enter_chat(target_name)
         self.chatPage.send_message(payload)
         is_sent = self.chatPage.wait_for_last_message_send_status(timeout=SMOKE_SEND_TIMEOUT)
@@ -118,11 +129,7 @@ class TestSmokeChatCore(BaseSmokeChat):
             self._enter_setting(PRIVATE_USER1.name)
         with allure.step("2. 获取并校验好友昵称"):
             nickname = self.chatSettingPage.get_friend_name()
-            check.equal(
-                nickname,
-                PRIVATE_USER1.name,
-                f"❌ 预期昵称: {PRIVATE_USER1.name}, 实际昵称: {nickname}",
-            )
+            check.equal(nickname, PRIVATE_USER1.name, f"❌ 预期昵称: {PRIVATE_USER1.name}, 实际昵称: {nickname}")
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -151,11 +158,9 @@ class TestSmokeChatCore(BaseSmokeChat):
                 )
                 assert "******" in str(content), f"❌ 聊天密码未生效，主页内容未加密: {content}"
             with allure.step("4. 输入聊天密码解锁并还原开关"):
-                conversation = self.homePage.get_conversation_by_name(PRIVATE_USER1.name)
-                assert conversation is not None, f"❌ 主页会话列表未找到目标会话: {PRIVATE_USER1.name}"
-                conversation.click()
-                self.homePage.input_chat_password(DEFAULT_CHAT_PASSWORD)
-                self._open_setting_from_chat()
+                assert self._unlock_and_open_setting(PRIVATE_USER1.name, DEFAULT_CHAT_PASSWORD), (
+                    f"❌ 主页会话列表未找到目标会话: {PRIVATE_USER1.name}"
+                )
                 self.chatSettingPage.click_switch_chat_pwd()
                 final_status = str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower()
                 if final_status == "false":
@@ -166,15 +171,10 @@ class TestSmokeChatCore(BaseSmokeChat):
                 with allure.step("后置清理：关闭本用例开启的聊天密码"):
                     try:
                         self.mainPage.go_to_main_page()
-                        conversation = self.homePage.get_conversation_by_name(PRIVATE_USER1.name)
-                        if conversation is None:
+                        if not self._unlock_and_open_setting(PRIVATE_USER1.name, DEFAULT_CHAT_PASSWORD):
                             logger.warning(f"{LogIcon.WARN} 后置清理未在主页找到会话 {PRIVATE_USER1.name}，跳过密码关闭")
-                        else:
-                            conversation.click()
-                            self.homePage.input_chat_password(DEFAULT_CHAT_PASSWORD)
-                            self._open_setting_from_chat()
-                            if str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() == "true":
-                                self.chatSettingPage.click_switch_chat_pwd()
+                        elif str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() == "true":
+                            self.chatSettingPage.click_switch_chat_pwd()
                     except Exception as err:
                         logger.warning(f"{LogIcon.WARN} 后置清理关闭聊天密码失败: {err}")
 
@@ -184,26 +184,11 @@ class TestSmokeChatCore(BaseSmokeChat):
     @pytest.mark.parametrize(
         ("switch_label", "getter_name", "toggler_name"),
         [
-            pytest.param(
-                "截屏通知开关",
-                "get_switch_screenshot_status",
-                "click_switch_screenshot",
-                id="screenshot_notification",
-            ),
-            pytest.param(
-                "撤回通知开关",
-                "get_switch_recall_status",
-                "click_switch_recall",
-                id="recall_notification",
-            ),
+            pytest.param("截屏通知开关", "get_switch_screenshot_status", "click_switch_screenshot", id="screenshot_notification"),
+            pytest.param("撤回通知开关", "get_switch_recall_status", "click_switch_recall", id="recall_notification"),
         ],
     )
-    def test_setting_notification_switch(
-        self,
-        switch_label: str,
-        getter_name: str,
-        toggler_name: str,
-    ) -> None:
+    def test_setting_notification_switch(self, switch_label: str, getter_name: str, toggler_name: str) -> None:
         """参数化验证单聊设置页各类通知开关的切换与还原能力。"""
         allure.dynamic.story(switch_label)
         allure.dynamic.title(f"单聊设置 - {switch_label}-状态：已完成")
@@ -222,7 +207,12 @@ class TestSmokeChatCore(BaseSmokeChat):
                 toggle_switch()
                 changed = True
                 new_status = str(get_status()).strip().lower()
-                check.not_equal(new_status, init_status, f"❌ {switch_label}状态未发生切换")
+                expected_toggled = "false" if init_status == "true" else "true"
+                check.equal(
+                    new_status,
+                    expected_toggled,
+                    f"❌ {switch_label}状态未切换为 '{expected_toggled}'，实际为: '{new_status}'",
+                )
             with allure.step(f"3. 还原{switch_label}并校验复原"):
                 toggle_switch()
                 final_status = str(get_status()).strip().lower()
@@ -286,7 +276,10 @@ class TestSmokeChatSearch(BaseSmokeChat):
     def test_search_by_text_content_and_locate(self) -> None:
         """发送含本次独占关键字的消息，检索命中并点击定位回原会话校验上屏内容。"""
         with allure.step("1. 进入私聊并发送包含独占关键字的测试消息"):
-            test_msg = self._send_unique_message("这是一条用于聊天记录搜索测试的独占关键字消息: SearchMarker")
+            test_msg = self._send_unique_message(
+                "这是一条用于聊天记录搜索测试的独占关键字消息: SearchMarker",
+                sep="",
+            )
             keyword = test_msg.rsplit(": ", maxsplit=1)[-1]
         with allure.step("2. 进入设置页，打开查找聊天记录"):
             self._open_setting_from_chat()
@@ -314,7 +307,10 @@ class TestSmokeChatSearch(BaseSmokeChat):
             self._open_search_from_setting()
         with allure.step("2. 输入确保不存在的关键字并校验结果为空"):
             self.chatSearchPage.input_search_keyword(non_exist_keyword)
-            results_count = self.chatSearchPage.get_search_results_count()
+            results_count = self.chatSearchPage.get_search_results_count(
+                expect_missing=True,
+                timeout=1,
+            )
             check.equal(results_count, 0, f"❌ 预期无搜索结果，但实际找到了 {results_count} 条记录")
 
     @pytest.mark.p2
@@ -338,6 +334,7 @@ class TestSmokeChatSearch(BaseSmokeChat):
             is_file_loaded = self.chatSearchPage.wait_for_file_page_load()
             check.is_true(is_file_loaded, "❌ 文件分类检索页面加载失败")
             self.chatSearchPage.back()
+            assert self.chatSearchPage.wait_for_search_page_load(), "❌ 从文件分类返回检索页失败"
 
 
 @allure.epic("IM核心功能测试")

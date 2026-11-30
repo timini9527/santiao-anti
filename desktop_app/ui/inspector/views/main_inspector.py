@@ -218,11 +218,12 @@ class HarmonyAppiumInspector(QMainWindow):
             QTreeWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
                 padding: 4px; color: #0f172a; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px;
+                show-decoration-selected: 0; selection-background-color: transparent; outline: none;
             }
             QTreeWidget::item { min-height: 22px; padding: 1px 4px; border-radius: 4px; margin-bottom: 1px; }
             QTreeWidget::item:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; }
             QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active {
-                background-color: rgba(2, 132, 199, 0.08); border: 1px dashed #38bdf8;
+                background-color: rgba(2, 132, 199, 0.08); border: 1px dashed #38bdf8; font-weight: normal;
             }
             QScrollBar:horizontal { background: transparent; height: 4px; margin: 0px; border: none; }
             QScrollBar::handle:horizontal { background: #cbd5e1; min-width: 20px; border-radius: 2px; }

@@ -60,7 +60,10 @@ class DOMTreeItemDelegate(QStyledItemDelegate):
             return
 
         item = widget.itemFromIndex(index)
-        if widget.selected_word_item != item or not widget.selected_word_range:
+        has_word_hl = bool(widget.selected_word_item == item and widget.selected_word_range)
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
+
+        if not has_word_hl and not is_selected:
             super().paint(painter, option, index)
             return
 
@@ -70,13 +73,15 @@ class DOMTreeItemDelegate(QStyledItemDelegate):
         text_rect = widget.style().subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, widget)
         text_rect = text_rect.adjusted(2, 0, -2, 0)
 
-        opt.state &= ~QStyle.StateFlag.State_Selected
+        # 双击局部选词时移除整行选中底色，普通选中时保留 QSS 的淡蓝虚线框，仅清空文本改由下方按原色自绘
+        if has_word_hl:
+            opt.state &= ~QStyle.StateFlag.State_Selected
+        opt.state &= ~QStyle.StateFlag.State_HasFocus
         opt.text = ""
-        super().paint(painter, opt, index)
+        widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
 
-        text = item.text(0)
-        start, end = widget.selected_word_range
-        if not text or start >= len(text) or end <= start:
+        text = item.text(0) if item is not None else ""
+        if not text:
             return
 
         painter.save()
@@ -89,6 +94,23 @@ class DOMTreeItemDelegate(QStyledItemDelegate):
             if item.foreground(0).style() != Qt.BrushStyle.NoBrush
             else opt.palette.text().color()
         )
+        y_pos = text_rect.top() + (text_rect.height() - fm.height()) // 2 + fm.ascent()
+        x_base = text_rect.left()
+
+        if not has_word_hl:
+            painter.setFont(font)
+            painter.setPen(orig_color)
+            painter.drawText(x_base, y_pos, text)
+            painter.restore()
+            return
+
+        start, end = widget.selected_word_range
+        if start >= len(text) or end <= start:
+            painter.setFont(font)
+            painter.setPen(orig_color)
+            painter.drawText(x_base, y_pos, text)
+            painter.restore()
+            return
 
         prefix_str = text[:start]
         word_str = text[start:end]
@@ -96,9 +118,6 @@ class DOMTreeItemDelegate(QStyledItemDelegate):
 
         prefix_w = fm.horizontalAdvance(prefix_str)
         word_w = fm.horizontalAdvance(word_str)
-
-        y_pos = text_rect.top() + (text_rect.height() - fm.height()) // 2 + fm.ascent()
-        x_base = text_rect.left()
 
         painter.setFont(font)
         painter.setPen(orig_color)
@@ -149,6 +168,26 @@ class DOMTreeWidget(QTreeWidget):
         self.selected_word_text: str = ""
 
         self.setItemDelegate(DOMTreeItemDelegate(self))
+
+    def drawBranches(self, painter: QPainter, rect, index) -> None:
+        """绘制左侧分支缩进区：选中态保持纯白底色不渗入系统深色块，同时完整保留原生展开箭头。"""
+        sel_model = self.selectionModel()
+        if not (sel_model and sel_model.isSelected(index)):
+            super().drawBranches(painter, rect, index)
+            return
+
+        painter.fillRect(rect, QColor("#ffffff"))
+        item = self.itemFromIndex(index)
+        if item is not None and item.childCount() > 0:
+            indent = max(self.indentation(), 12)
+            arrow_rect = rect.adjusted(max(0, rect.width() - indent), 0, 0, 0)
+            opt = QStyleOptionViewItem()
+            self.initViewItemOption(opt)
+            opt.rect = arrow_rect
+            opt.state = QStyle.StateFlag.State_Children | QStyle.StateFlag.State_Enabled
+            if self.isExpanded(index):
+                opt.state |= QStyle.StateFlag.State_Open
+            self.style().drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorBranch, opt, painter, self)
 
     def clear(self) -> None:
         self.selected_word_item = None

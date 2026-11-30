@@ -982,112 +982,8 @@ class SearchElementDialog(QDialog):
                     matched.append(c)
             elif strategy == "predicate":
                 matched = match_ios_predicate(val, self.flat_components)
-            elif (
-                strategy == "class chain"
-                and "`" not in val
-                and "$" not in val
-                and re.fullmatch(r"(\*\*/|/)?[\w*]+(\[-?\d+\])?(/(\*\*/)?[\w*]+(\[-?\d+\])?)*", val.strip())
-            ):
-                chain_xp = val.strip().replace("**/", "//")
-                if not chain_xp.startswith("/"):
-                    chain_xp = "/" + chain_xp
-                chain_xp = re.sub(r"(?<=/)(?!XCUIElementType|\*)([A-Za-z]\w*)", r"XCUIElementType\1", chain_xp)
-                chain_xp = re.sub(
-                    r"\[-(\d+)\]",
-                    lambda m: "[last()]" if m.group(1) == "1" else f"[last()-{int(m.group(1)) - 1}]",
-                    chain_xp,
-                )
-                matched = self.match_xpath(chain_xp)
             elif strategy == "class chain":
-                raw_chain = val.strip()
-                segs = [s.strip() for s in re.split(r"/(?![^\[]*\])", raw_chain) if s.strip() and s.strip() not in ("**", "*")]
-                last_seg = segs[-1] if segs else raw_chain.replace("**/", "").replace("/*", "").strip()
-
-                pred_inner = ""
-                desc_pred_inner = ""
-                idx_filter = None
-                chain_type = last_seg
-
-                m_pred = re.search(r"\[`([^`]+)`\]", last_seg)
-                m_desc_pred = re.search(r"\[\$([^$]+)\$\]", last_seg)
-                if m_pred:
-                    pred_inner = m_pred.group(1).strip()
-                    chain_type = last_seg[: m_pred.start()].strip()
-                elif m_desc_pred:
-                    desc_pred_inner = m_desc_pred.group(1).strip()
-                    chain_type = last_seg[: m_desc_pred.start()].strip()
-                else:
-                    m_idx = re.search(r"\[(-?\d+)\]", last_seg)
-                    if m_idx:
-                        idx_filter = int(m_idx.group(1))
-                        chain_type = last_seg[: m_idx.start()].strip()
-                    else:
-                        m_plain_pred = re.search(r"\[([a-zA-Z_].+)\]", last_seg)
-                        if m_plain_pred:
-                            pred_inner = m_plain_pred.group(1).strip()
-                            chain_type = last_seg[: m_plain_pred.start()].strip()
-
-                chain_type_clean = chain_type.replace("**/", "").replace("/*", "").strip()
-                chain_type_lower = chain_type_clean.lower()
-                chain_type_short = chain_type_lower.replace("xcuielementtype", "")
-
-                desc_matched_ids = set()
-                xml_node_by_id: Dict[str, Any] = {}
-                if desc_pred_inner:
-                    desc_matched_ids = {
-                        mc.get("node_id")
-                        for mc in match_ios_predicate(desc_pred_inner, list(self.comp_map.values()) or self.flat_components)
-                        if mc.get("node_id")
-                    }
-                    if self.xml_root is not None:
-                        xml_node_by_id = {
-                            el.attrib.get("node_id"): el
-                            for el in self.xml_root.iter()
-                            if el.attrib.get("node_id")
-                        }
-
-                cand_matched = []
-                for c in self.flat_components:
-                    c_type = c.get("type", "").lower()
-                    c_type_short = c_type.replace("xcuielementtype", "")
-                    c_full_type = str(c.get("full_type", "")).lower()
-
-                    if chain_type_clean and chain_type_clean != "*":
-                        type_matched = (
-                            chain_type_short == c_type_short
-                            or chain_type_lower == c_full_type
-                            or chain_type_short in c_type_short
-                            or chain_type_lower in c_type
-                        )
-                        if not type_matched:
-                            continue
-
-                    if pred_inner and not match_ios_predicate(pred_inner, [c]):
-                        continue
-
-                    if desc_pred_inner:
-                        xml_el = xml_node_by_id.get(c.get("node_id"))
-                        if xml_el is not None:
-                            has_desc = any(
-                                sub is not xml_el and sub.attrib.get("node_id") in desc_matched_ids
-                                for sub in xml_el.iter()
-                            )
-                            if not has_desc:
-                                continue
-                        else:
-                            continue
-
-                    cand_matched.append(c)
-
-                if idx_filter is not None and cand_matched:
-                    if 0 < idx_filter <= len(cand_matched):
-                        matched = [cand_matched[idx_filter - 1]]
-                    elif idx_filter < 0 and abs(idx_filter) <= len(cand_matched):
-                        matched = [cand_matched[idx_filter]]
-                    else:
-                        matched = []
-                else:
-                    matched = cand_matched
+                matched = self._match_ios_class_chain(val, match_ios_predicate)
             elif strategy == "hypium":
                 matched = self.match_hypium_by(val)
             elif strategy == "xpath":
@@ -1214,6 +1110,234 @@ class SearchElementDialog(QDialog):
                         continue
                 matched.append(comp)
         return matched
+
+    @staticmethod
+    def _parse_ios_class_chain_segments(
+        raw_chain: str,
+    ) -> List[Tuple[bool, str, List[str], List[str], Optional[int]]]:
+        """
+        将 iOS Class Chain 表达式按 WDA 原生语法拆分为多段路径：
+        每段返回 (is_descendant, type_name, self_preds, desc_preds, index)。
+        支持 **/ 后代、/ 直接子级、[`...`] 自身谓词、[$...$] 后代谓词及正负 [index] 组合。
+        """
+        raw = raw_chain.strip()
+        if not raw:
+            return []
+
+        raw_parts: List[str] = []
+        buf: List[str] = []
+        in_bt = False
+        in_sq = False
+        in_dq = False
+        bracket_depth = 0
+        for ch in raw:
+            if ch == "`" and not in_sq and not in_dq:
+                in_bt = not in_bt
+                buf.append(ch)
+            elif ch == "'" and not in_dq:
+                in_sq = not in_sq
+                buf.append(ch)
+            elif ch == '"' and not in_sq:
+                in_dq = not in_dq
+                buf.append(ch)
+            elif ch == "[" and not in_bt and not in_sq and not in_dq:
+                bracket_depth += 1
+                buf.append(ch)
+            elif ch == "]" and not in_bt and not in_sq and not in_dq and bracket_depth > 0:
+                bracket_depth -= 1
+                buf.append(ch)
+            elif ch == "/" and not in_bt and not in_sq and not in_dq and bracket_depth == 0:
+                raw_parts.append("".join(buf).strip())
+                buf = []
+            else:
+                buf.append(ch)
+        raw_parts.append("".join(buf).strip())
+
+        segments: List[Tuple[bool, str, List[str], List[str], Optional[int]]] = []
+        next_is_desc = False
+        for part in raw_parts:
+            if not part:
+                continue
+            if part == "**":
+                next_is_desc = True
+                continue
+
+            # 提取段头类名与尾随方括号过滤块
+            first_br = part.find("[")
+            if first_br == -1:
+                type_name = part.strip()
+                tail = ""
+            else:
+                type_name = part[:first_br].strip()
+                tail = part[first_br:].strip()
+
+            self_preds: List[str] = []
+            desc_preds: List[str] = []
+            idx_val: Optional[int] = None
+
+            if tail:
+                i = 0
+                n = len(tail)
+                while i < n:
+                    if tail[i] != "[":
+                        i += 1
+                        continue
+                    depth = 0
+                    b_bt = False
+                    b_sq = False
+                    b_dq = False
+                    start = i + 1
+                    end = -1
+                    j = i
+                    while j < n:
+                        c = tail[j]
+                        if c == "`" and not b_sq and not b_dq:
+                            b_bt = not b_bt
+                        elif c == "'" and not b_dq:
+                            b_sq = not b_sq
+                        elif c == '"' and not b_sq:
+                            b_dq = not b_dq
+                        elif not b_bt and not b_sq and not b_dq:
+                            if c == "[":
+                                depth += 1
+                            elif c == "]":
+                                depth -= 1
+                                if depth == 0:
+                                    end = j
+                                    break
+                        j += 1
+                    if end == -1:
+                        break
+                    inner = tail[start:end].strip()
+                    i = end + 1
+                    if not inner:
+                        continue
+                    if inner.startswith("`") and inner.endswith("`") and len(inner) >= 2:
+                        self_preds.append(inner[1:-1].strip())
+                    elif inner.startswith("$") and inner.endswith("$") and len(inner) >= 2:
+                        desc_preds.append(inner[1:-1].strip())
+                    elif re.fullmatch(r"-?\d+", inner):
+                        idx_val = int(inner)
+                    else:
+                        self_preds.append(inner)
+
+            segments.append((next_is_desc, type_name or "*", self_preds, desc_preds, idx_val))
+            next_is_desc = False
+
+        return segments
+
+    def _match_ios_class_chain(
+        self,
+        raw_chain: str,
+        match_ios_predicate: Any,
+    ) -> List[Dict[str, Any]]:
+        """
+        基于真实 XML DOM 树逐段求值 iOS Class Chain 表达式（对齐 WDA FBClassChain 语义）：
+        逐级沿父子 / 后代路径下推，完整支持 [`...`]、[$...$] 与中间/末端正负索引 [1]/[-1]。
+        """
+        segments = self._parse_ios_class_chain_segments(raw_chain)
+        if not segments or self.xml_root is None:
+            return []
+
+        # 合并 comp_map 与 flat_components，保证 Table/Cell 等容器节点可高速查到属性字典
+        comp_by_id: Dict[str, Dict[str, Any]] = {}
+        for c in self.flat_components:
+            nid = c.get("node_id")
+            if nid:
+                comp_by_id[nid] = c
+        if self.comp_map:
+            for nid, c in self.comp_map.items():
+                if nid and nid not in comp_by_id:
+                    comp_by_id[nid] = c
+
+        def _get_comp(el: ET.Element) -> Dict[str, Any]:
+            nid = el.attrib.get("node_id", "")
+            if nid and nid in comp_by_id:
+                return comp_by_id[nid]
+            # 兜底：若中间容器未进入 flat_components，直接用 XML 属性构造临时字典供谓词求值
+            tag_name = str(getattr(el, "tag", "") or "")
+            return {
+                "node_id": nid,
+                "type": el.attrib.get("type") or tag_name.replace("XCUIElementType", ""),
+                "full_type": el.attrib.get("full_type") or tag_name,
+                "id": el.attrib.get("id") or el.attrib.get("name") or "",
+                "text": el.attrib.get("text") or el.attrib.get("label") or "",
+                "raw_attributes": dict(el.attrib),
+            }
+
+        def _type_matches(el: ET.Element, comp: Dict[str, Any], target_type: str) -> bool:
+            if not target_type or target_type == "*":
+                return True
+            target_short = target_type.lower().replace("xcuielementtype", "")
+            tag_short = str(getattr(el, "tag", "") or "").lower().replace("xcuielementtype", "")
+            comp_short = str(comp.get("type", "") or "").lower().replace("xcuielementtype", "")
+            full_short = str(comp.get("full_type", "") or "").lower().replace("xcuielementtype", "")
+            return target_short in (tag_short, comp_short, full_short)
+
+        current_nodes: List[ET.Element] = [self.xml_root]
+        for is_desc, type_name, self_preds, desc_preds, idx_val in segments:
+            candidates: List[ET.Element] = []
+            seen_ids = set()
+            for root_el in current_nodes:
+                if is_desc:
+                    for sub in root_el.iter():
+                        if sub is root_el:
+                            continue
+                        sub_key = id(sub)
+                        if sub_key not in seen_ids:
+                            seen_ids.add(sub_key)
+                            candidates.append(sub)
+                else:
+                    for child in list(root_el):
+                        child_key = id(child)
+                        if child_key not in seen_ids:
+                            seen_ids.add(child_key)
+                            candidates.append(child)
+
+            filtered: List[ET.Element] = []
+            for el in candidates:
+                comp = _get_comp(el)
+                if not _type_matches(el, comp, type_name):
+                    continue
+                if self_preds and not all(match_ios_predicate(p, [comp]) for p in self_preds):
+                    continue
+                if desc_preds:
+                    desc_ok = True
+                    for dp in desc_preds:
+                        if not any(
+                            sub is not el and match_ios_predicate(dp, [_get_comp(sub)])
+                            for sub in el.iter()
+                        ):
+                            desc_ok = False
+                            break
+                    if not desc_ok:
+                        continue
+                filtered.append(el)
+
+            if idx_val is not None and idx_val != 0:
+                if 0 < idx_val <= len(filtered):
+                    filtered = [filtered[idx_val - 1]]
+                elif idx_val < 0 and abs(idx_val) <= len(filtered):
+                    filtered = [filtered[idx_val]]
+                else:
+                    filtered = []
+
+            current_nodes = filtered
+            if not current_nodes:
+                return []
+
+        result: List[Dict[str, Any]] = []
+        seen_result_ids = set()
+        for el in current_nodes:
+            nid = el.attrib.get("node_id", "")
+            if nid and nid in seen_result_ids:
+                continue
+            if nid:
+                seen_result_ids.add(nid)
+            comp = comp_by_id.get(nid)
+            if comp is not None:
+                result.append(comp)
+        return result
 
     def _evaluate_xpath_natively(self, root_elem: ET.Element, xp: str) -> List[ET.Element]:
         parent_map: Dict[ET.Element, ET.Element] = {}

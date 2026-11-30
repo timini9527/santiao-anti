@@ -130,7 +130,7 @@ class ChatListPage(ChatPage):
         return False
 
     # 进入私聊或群聊通用 方法
-    def common_enter_chat(self, chat_name: str, result_locator: Optional[tuple] = None, match_type: str = "exact", timeout: int = 3) -> None:
+    def common_enter_chat(self, chat_name: str, result_locator: Optional[tuple] = None, match_type: str = "exact", timeout: int = 2) -> None:
         """
         [通用逻辑] 进入会话：优先列表查找 -> 失败则走搜索栏搜索
         :param chat_name: 目标名称 (私聊名 或 群聊名)
@@ -145,7 +145,8 @@ class ChatListPage(ChatPage):
             return
 
         logger.info(f"{LogIcon.FAIL} 列表未找到 {chat_name}，检查并执行搜索...")
-        if not self.is_element_exist(HL.SEARCH_INPUT, timeout=1, expect_missing=True):
+        search_el = self.find_element(HL.SEARCH_INPUT, timeout=1, raise_exception=False, expect_missing=True)
+        if search_el is None:
             logger.info(f"{LogIcon.WARN} 当前未在搜索可用页面，尝试先归位回主页...")
             from pages.main.main_page import MainPage
             MainPage(self.driver).go_to_main_page(timeout=0.8, max_retries=2)
@@ -153,10 +154,14 @@ class ChatListPage(ChatPage):
                 logger.info(f"{LogIcon.SUCCESS} 归位后在首页列表中找到并成功进入: {chat_name}")
                 return
         logger.info(f"{LogIcon.ACTION} 点击搜索框并输入关键词...")
-        self.click(HL.SEARCH_INPUT)
+        if search_el is not None:
+            # 复用已定位到的搜索入口句柄，避免重复执行一次全树查找
+            self.click_element(search_el, desc="搜索入口")
+        else:
+            self.click(HL.SEARCH_INPUT)
         logger.info(f"{LogIcon.ACTION} 向搜索框输入会话名: 【{chat_name}】...")
         self.send_keys(HL.SEARCH_INPUT, chat_name)
-        time.sleep(0.5)
+        time.sleep(0.2)
 
         # 场景 A：如果你传了特定的搜索结果定位器
         if result_locator:

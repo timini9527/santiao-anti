@@ -45,6 +45,13 @@ class ChatPage(BasePage):
         'videoPlay':     ChatLocator.VIDEO_PLAY_BUTTON_ITEM,
     }
 
+    @classmethod
+    def _get_row_msg_locator(cls, msg_type: str):
+        """获取单行消息容器内子查找定位器（文本/表情消息统一走 ROW_MESSAGE_CONTENT_ITEM，避免 iOS 全局 Class Chain 在 Cell 内失效）"""
+        if msg_type in {'text', 'emoji'}:
+            return ChatLocator.ROW_MESSAGE_CONTENT_ITEM
+        return cls._MSG_BASE_LOCATORS.get(msg_type)
+
 
 
     # ==============================================================================
@@ -222,6 +229,54 @@ class ChatPage(BasePage):
         input_text = self.get_attribute(ChatLocator.TEXT_INPUT, 'text')
         logger.info(f"{LogIcon.FIND} 输入框中的数据为: {input_text}")
         return input_text
+
+    # 剪贴板读取（iOS 真机受系统后台剪贴板权限限制，改为聊天输入框应用内粘贴读取并自动清理）
+    def paste_clipboard_text(self) -> str:
+        """读取系统剪贴板文本；iOS 下通过聊天输入框原生【粘贴】获取并自动清空，规避后台 WDA 读剪贴板返回空串。"""
+        if self._platform_name != "ios":
+            return super().paste_clipboard_text()
+
+        input_el = self.find_element(ChatLocator.TEXT_INPUT)
+        if input_el is None:
+            logger.warning(f"{LogIcon.WARN} [ios] 未找到聊天输入框，回退原生剪贴板读取")
+            return super().paste_clipboard_text()
+
+        pasted_text = ""
+        try:
+            # 1. 记录粘贴前输入框原始文本；若有非空残留先清空，避免与粘贴内容拼接
+            pre_text = self.read_element_attr(input_el, "text") or ""
+            if pre_text.strip():
+                self.clear_input_element(input_el)
+                pre_text = ""
+
+            # 2. 直接短长按输入框唤起系统原生编辑菜单（空 UITextView 轻点不弹菜单，直走长按省 ~4.5s）
+            self.long_press_action(input_el, hold_time=600)
+            paste_btn = self.find_element(ChatLocator.PASTE_MENU_ITEM, timeout=2, raise_exception=False)
+            if paste_btn is None:
+                logger.warning(f"{LogIcon.WARN} [ios] 未弹出系统【粘贴】菜单，剪贴板可能为空")
+                return ""
+
+            # 3. 点击【粘贴】并强制实时读取输入框文本（剥离输入框原有占位空格 / iOS 智能插入空白）
+            self.click_element(paste_btn, desc="系统编辑菜单【粘贴】")
+            time.sleep(0.2)
+            setattr(input_el, "_ios_cached_text", None)
+            raw_text = self.read_element_attr(input_el, "text") or ""
+            if pre_text and raw_text.startswith(pre_text):
+                pasted_text = raw_text[len(pre_text):]
+            else:
+                pasted_text = raw_text
+            pasted_text = pasted_text.strip()
+            logger.info(
+                f"{LogIcon.SUCCESS} [ios] 通过聊天输入框粘贴读取剪贴板成功: '{pasted_text}' "
+                f"(原始值={raw_text!r})"
+            )
+            return pasted_text
+        finally:
+            if pasted_text:
+                try:
+                    self.clear_input_element(input_el)
+                except Exception as clear_err:
+                    logger.warning(f"{LogIcon.WARN} [ios] 读取剪贴板后清空输入框失败: {clear_err}")
 
     # 聊天输入-点击发送消息按钮
     def click_send_button(self) -> None:
@@ -613,9 +668,10 @@ class ChatPage(BasePage):
     # ==============================================================================
     def _normalize_message_order(self, items: list[WebElement]) -> list[WebElement]:
         """
-        统一三端聊天消息列表顺序为“从旧到新（屏幕自上而下，[-1] 恒为最新消息）”：
-        三条 iOS 聊天列表 UITableView 采用倒置渲染（DOM 中 [0] 位于屏幕最底部为最新消息），
-        优先利用 WDA 附带的 _ios_cached_rect 零开销校验 Y 坐标并反转为标准顺序；Android / 鸿蒙原样返回。
+        统一消息列表顺序为“上旧下新”（[-1] 恒为最新消息）：
+        - Android / 鸿蒙或元素 <= 1：原样返回；
+        - iOS：零开销读取首尾缓存坐标 _ios_cached_rect，若 first.y > last.y（首项更靠下，倒置渲染）则反转，
+          本身正序则保持不变，无缓存坐标时按默认倒置特性直接反转兜底。
         """
         if self._platform_name != "ios" or len(items) <= 1:
             return items
@@ -668,9 +724,9 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 获取最后一条消息的内容元素组件 (指定类型: {msg_type or '智能探测'})...")
         last_row = self.get_last_message_layout_item()
         
-        # 1. 若指定了类型，优先查找对应定位器（经 find_child_elements 按实例平台实时解析 LazyLocator）
+        # 1. 若指定了类型，优先查找对应单行子定位器（经 find_child_elements 按实例平台实时解析 LazyLocator）
         if msg_type:
-            loc = self._MSG_BASE_LOCATORS.get(msg_type)
+            loc = self._get_row_msg_locator(msg_type)
             if loc:
                 elems = self.find_child_elements(last_row, loc)
                 if elems:
@@ -680,7 +736,7 @@ class ChatPage(BasePage):
         # 2. 智能探测：按富媒体/卡片/气泡优先级扫描当前行
         _probe_order = ['voice', 'video', 'image', 'package', 'file', 'position', 'history', 'cardBubble', 'card', 'text', 'emoji']
         for t in _probe_order:
-            loc = self._MSG_BASE_LOCATORS.get(t)
+            loc = self._get_row_msg_locator(t)
             if loc:
                 elems = self.find_child_elements(last_row, loc)
                 if elems:
@@ -711,12 +767,82 @@ class ChatPage(BasePage):
             return False
 
         target_row = layout_items[index]
-        loc = self._MSG_BASE_LOCATORS.get(msg_type)
+        loc = self._get_row_msg_locator(msg_type)
         if not loc:
             raise ValueError(f"❌ 不支持的消息类型: {msg_type}")
 
         elems = self.find_child_elements(target_row, loc)
         return len(elems) > 0
+
+    @staticmethod
+    def _safe_element_rect(element: WebElement) -> Optional[dict]:
+        """优先读取 iOS 零开销缓存 rect，未命中时回退实时读取 element.rect。"""
+        cached = getattr(element, "_ios_cached_rect", None)
+        if isinstance(cached, dict) and float(cached.get("width", 0)) > 0 and float(cached.get("height", 0)) > 0:
+            return cached
+        try:
+            rect = element.rect
+            if isinstance(rect, dict) and float(rect.get("width", 0)) > 0 and float(rect.get("height", 0)) > 0:
+                return rect
+        except Exception:
+            return None
+        return None
+
+    def _detect_row_side(
+        self,
+        avatars: list[WebElement],
+        row_elements: list[WebElement],
+        screen_width: float,
+    ) -> Optional[Literal["sent", "received"]]:
+        """
+        基于「屏幕边缘头像坐标 + 气泡相对位置」判定单行消息方向（单聊与群聊通用）：
+        - 对方发 (received)：头像贴近屏幕左侧，且位于气泡左侧；
+        - 自己发 (sent)：头像贴近屏幕右侧，且位于气泡右侧；
+        - 自动过滤群聊铭牌、发送失败红点等小尺寸/非边缘图标，兼容会员头像挂件叠加多个 Image 的场景。
+        """
+        mid_x = screen_width / 2.0
+        min_avatar_size = screen_width * 0.08
+        max_avatar_size = screen_width * 0.25
+
+        edge_candidates: list[tuple[float, float]] = []  # (距最近屏幕边缘距离, 中心 X)
+        fallback_candidates: list[tuple[float, float]] = []
+
+        for av in avatars:
+            rect = self._safe_element_rect(av)
+            if not rect:
+                continue
+            x = float(rect["x"])
+            w = float(rect["width"])
+            h = float(rect["height"])
+            right = x + w
+            cx = x + w / 2.0
+            edge_dist = min(max(0.0, x), max(0.0, screen_width - right))
+            fallback_candidates.append((edge_dist, cx))
+
+            is_avatar_sized = min_avatar_size <= w <= max_avatar_size and min_avatar_size <= h <= max_avatar_size
+            is_left_edge = x <= screen_width * 0.20 and cx < screen_width * 0.35
+            is_right_edge = right >= screen_width * 0.80 and cx > screen_width * 0.65
+            if is_avatar_sized and (is_left_edge or is_right_edge):
+                edge_candidates.append((edge_dist, cx))
+
+        if edge_candidates:
+            # 若存在多个边缘图（如头像+会员挂件），取最贴近屏幕边缘的坐标中心
+            edge_candidates.sort(key=lambda item: item[0])
+            avatar_cx = edge_candidates[0][1]
+            return "sent" if avatar_cx > mid_x else "received"
+
+        # 兜底：若头像尺寸超出常规区间（如异形分辨率/iPad），取最靠边候选并结合首气泡中心相对位置判断
+        if fallback_candidates:
+            fallback_candidates.sort(key=lambda item: item[0])
+            avatar_cx = fallback_candidates[0][1]
+            bubble_rect = self._safe_element_rect(row_elements[0]) if row_elements else None
+            if bubble_rect:
+                bubble_cx = float(bubble_rect["x"]) + float(bubble_rect["width"]) / 2.0
+                if abs(avatar_cx - bubble_cx) > screen_width * 0.05:
+                    return "sent" if avatar_cx > bubble_cx else "received"
+            return "sent" if avatar_cx > mid_x else "received"
+
+        return None
 
     # 消息接收-根据类型和方向获取聊天页面中的消息元素列表
     def get_message_elements(
@@ -728,12 +854,14 @@ class ChatPage(BasePage):
             'fileName', 'fileSize', 'fileStatus', 'videoDuration', 'videoPlay'
         ],
         side: Literal['sent', 'received', 'all'] = 'all',
-        expect_missing: bool = False
+        expect_missing: bool = False,
+        limit_latest: Optional[int] = None,
     ) -> list[WebElement]:
         """
         消息接收-根据类型和方向获取聊天页面中的消息元素列表。
-        区分发送方和接收方时，使用同一消息行内头像与目标元素的实际中心 X 坐标。
+        区分发送方和接收方时，使用同一消息行内边缘头像中心 X 坐标与气泡相对位置（单聊/群聊通用）。
         没有头像的系统通知不归入 sent/received。
+        当传入正整数 limit_latest 时，从底部最新行倒序扫描并在凑齐数量后立即短路返回，大幅降低 iOS WDA 交互耗时。
         """
         logger.info(f"{LogIcon.ACTION} 类型={msg_type}, 方向={side}...")
         locator = self._MSG_BASE_LOCATORS.get(msg_type)
@@ -751,28 +879,39 @@ class ChatPage(BasePage):
         message_rows = self._normalize_message_order(
             self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, expect_missing=expect_missing) or []
         )
-        try:
-            screen_width = self.driver.get_window_size()['width']
-        except Exception:
-            screen_width = 1080
-        mid_x = screen_width / 2.0
+        if not message_rows:
+            return []
+        screen_width = float(self.get_window_size_cached()["width"])
 
-        filtered_elements = []
-        for row in message_rows:
+        row_locator = self._get_row_msg_locator(msg_type)
+        reverse_scan = isinstance(limit_latest, int) and limit_latest > 0
+        scan_rows = list(reversed(message_rows)) if reverse_scan else message_rows
+
+        matched_chunks: list[list[WebElement]] = []
+        matched_count = 0
+        for row in scan_rows:
             try:
-                avatars = self.find_child_elements(row, ChatLocator.AVATAR_ITEM)
-                row_elements = self.find_child_elements(row, locator)
-
-                if not avatars or not row_elements:
-                    logger.debug(f"{LogIcon.ACTION} 跳过无法判断方向的消息行: {row}")
+                row_elements = self.find_child_elements(row, row_locator)
+                if not row_elements:
                     continue
-                avatar_x = avatars[0].rect['x']
-                is_sent_row = avatar_x > mid_x
+                avatars = self.find_child_elements(row, ChatLocator.AVATAR_ITEM)
+                if not avatars:
+                    logger.debug(f"{LogIcon.ACTION} 跳过无头像的消息行: {row}")
+                    continue
 
-                if (side == 'sent' and is_sent_row) or (side == 'received' and not is_sent_row):
-                    filtered_elements.extend(row_elements)
+                detected_side = self._detect_row_side(avatars, row_elements, screen_width)
+                if detected_side == side:
+                    matched_chunks.append(row_elements)
+                    matched_count += len(row_elements)
+                    if reverse_scan and matched_count >= limit_latest:
+                        break
             except Exception as exc:
                 logger.debug(f"{LogIcon.FIND} 跳过无法判断方向的消息行: {exc}")
+
+        filtered_elements: list[WebElement] = []
+        ordered_chunks = reversed(matched_chunks) if reverse_scan else matched_chunks
+        for chunk in ordered_chunks:
+            filtered_elements.extend(chunk)
         return filtered_elements
 
     # 消息接收-统计聊天页面中指定类型与方向的消息数量
@@ -810,12 +949,13 @@ class ChatPage(BasePage):
     def verify_message_content_by_input(self, message: str) -> str:
         """消息接收-通过输入内容在聊天气泡中查找并验证内容"""
         logger.info(f"{LogIcon.ACTION} 正在验证已发送消息气泡内容: '{message}'...")
-        bubble_elems = self.get_message_elements('text', side='sent')
-        if not bubble_elems or len(bubble_elems) == 0:
+        bubble_elems = self.get_message_elements('text', side='sent', limit_latest=1)
+        if not bubble_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到已发送的消息元素")
             return ""
-        logger.info(f"{LogIcon.FIND} 获取已发送消息内容: {bubble_elems[-1].text}")
-        return bubble_elems[-1].text
+        content = self.read_element_attr(bubble_elems[-1], "text") or bubble_elems[-1].text or ""
+        logger.info(f"{LogIcon.FIND} 获取已发送消息内容: {content}")
+        return content
 
     # 媒体消息-验证连续发送的多条媒体消息数量与描述文本
     def verify_batch_sent_messages(self, expected_count: int, msg_type: Literal['image', 'video'], expect_text: str = "", max_slide: int = 5) -> tuple[int, bool, int]:
@@ -878,7 +1018,7 @@ class ChatPage(BasePage):
 
                     # 🌟 优先检测基准锚点文本（前置检测：无论是否被顶部导航栏或群公告遮挡，只要DOM中存在即可标记命中）
                     if expect_text and not text_matched:
-                        text_nodes = self.find_child_elements(container, ChatLocator.MESSAGE_CONTENT_ITEM)
+                        text_nodes = self.find_child_elements(container, ChatLocator.ROW_MESSAGE_CONTENT_ITEM)
                         if text_nodes:
                             content = self.read_element_attr(text_nodes[0], "text") or text_nodes[0].text or ""
                             if expect_text in content:
@@ -997,18 +1137,24 @@ class ChatPage(BasePage):
     def get_all_text_message_contents(self, side: str = "sent") -> list[str]:
         """文本消息-获取聊天页面中所有文本消息内容"""
         tx_elems = self.get_message_elements(msg_type="text", side=side)
-        if not tx_elems or len(tx_elems) == 0:
+        if not tx_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return []
-        txs = [tx.text for tx in tx_elems]
+        txs = [self.read_element_attr(tx, "text") or tx.text or "" for tx in tx_elems]
         logger.info(f"{LogIcon.FIND} side={side} - 获取聊天页面所有文本消息内容: {txs}")
         return txs
 
     # 文本消息-点击第 n 条文本消息
     def click_text_message_by_index(self, index: int = -1, side: str = "sent", expect_missing: bool = False) -> None:
         """文本消息-点击第 n 条文本消息"""
-        tx_elems = self.get_message_elements(msg_type="text", side=side, expect_missing=expect_missing)
-        if not tx_elems or len(tx_elems) == 0:
+        limit_latest = abs(index) if index < 0 and side != "all" else None
+        tx_elems = self.get_message_elements(
+            msg_type="text",
+            side=side,
+            expect_missing=expect_missing,
+            limit_latest=limit_latest,
+        )
+        if not tx_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return
         logger.info(f"{LogIcon.ACTION} 文本消息-准备点击第 {index} 条文本消息")
@@ -1017,7 +1163,13 @@ class ChatPage(BasePage):
     # 文本消息-获取第 n 条文本消息内容
     def get_text_message_content_by_index(self, index: int = -1, side: str = "sent", expect_missing: bool = False) -> str:
         """文本消息-获取第 n 条文本消息内容"""
-        st_elems = self.get_message_elements(msg_type="text", side=side, expect_missing=expect_missing)
+        limit_latest = abs(index) if index < 0 and side != "all" else None
+        st_elems = self.get_message_elements(
+            msg_type="text",
+            side=side,
+            expect_missing=expect_missing,
+            limit_latest=limit_latest,
+        )
         if not st_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return ""
@@ -1765,8 +1917,12 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到撤回等系统通知消息")
             return None
         withmsg = cmd_elements[index].text if abs(index) <= len(cmd_elements) else cmd_elements[-1].text
-        normal_text_elements = self.get_message_elements('text', side='sent', expect_missing=True)
-        smsg = normal_text_elements[-1].text if normal_text_elements else ""
+        normal_text_elements = self.get_message_elements('text', side='sent', expect_missing=True, limit_latest=1)
+        smsg = (
+            self.read_element_attr(normal_text_elements[-1], "text") or normal_text_elements[-1].text or ""
+            if normal_text_elements
+            else ""
+        )
         logger.info(f"{LogIcon.SUCCESS} 获取到撤回系统提示: '{withmsg}', 上一条正常消息: '{smsg}'")
         return withmsg, smsg
 

@@ -55,6 +55,7 @@ class _ChatLocatorHos:
         AppiumBy.XPATH,
         "//ListItem//Row//JsView/Column//Text"
     )
+    ROW_MESSAGE_CONTENT_ITEM = MESSAGE_CONTENT_ITEM                                     # 单行消息容器内文本内容
     TEXT_MESSAGE_VIEW_XPATH = MESSAGE_CONTENT_ITEM
 
     # 2.2 图片 / 动态表情包

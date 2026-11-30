@@ -77,11 +77,16 @@ class _HomeLocatorIos:
     # --------------------------------------------------------------------------
     # 2. 全局搜索交互体系 (Search Bar & Overlay)
     # --------------------------------------------------------------------------
-    # 底部主导航栏容器标识（严禁匹配 XCUIElementTypeToolbar，聊天页等子页面存在可见 Toolbar 会导致主页误判）
+    # 底部主导航栏容器标识
     BOTTOM_ID = "compose_bottom_bar"
     BOTTOM = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeTabBar' OR (type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search')",
+        "type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search'",
+    )
+    # 主页双特征合并锚点（单次原生谓词同时探测左上角菜单与底部导航栏，避免非主页时串行两次超时）
+    MAIN_PAGE_ANCHOR = (
+        AppiumBy.IOS_PREDICATE,
+        "name == 'ic home left drawer close' OR (type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search')",
     )
 
     # 主页全局搜索栏入口 (底部或列表顶部的搜索栏)
@@ -90,20 +95,16 @@ class _HomeLocatorIos:
         "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search']]",
     )
 
-    # 搜索输入框 (获取焦点后的编辑组件)
+    # 搜索输入框（兼容点击前的"搜索"入口文本与点击后展开的 TextField 编辑框）
     SEARCH_INPUT = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeStaticText[@name='搜索']",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeTextField' OR (type == 'XCUIElementTypeStaticText' AND name == '搜索')",
     )
 
     # 搜索输入框内容一键清空按钮
     SEARCH_CLEAR = (
         AppiumBy.ACCESSIBILITY_ID,
         "清除文本",
-    )
-    Field_Text = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeTextField[@label='搜索']"
     )
 
     # 搜索取消/退出按钮 (关闭搜索覆盖层回到主会话列表)
@@ -150,25 +151,24 @@ class _HomeLocatorIos:
     # 朋友圈 / 好友动态容器与入口
     LL_FRIEND_MOMENTS = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friend_news']]"
+        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friend_news']]",
     )
-    FRIEND_MOMENTS = LL_FRIEND_MOMENTS
 
     # 好友动态图标
-    DYNAMIC_IV = (AppiumBy.ACCESSIBILITY_ID, 'ic_friend_news')
-    
-    # 好友动态
+    DYNAMIC_IV = (AppiumBy.ACCESSIBILITY_ID, "ic_friend_news")
+
+    # 好友动态文本与点击入口
     DYNAMIC = (
         AppiumBy.IOS_PREDICATE,
-        'type == "XCUIElementTypeStaticText" AND name == "好友动态"'
+        "type == 'XCUIElementTypeStaticText' AND name == '好友动态'",
     )
+    FRIEND_MOMENTS = DYNAMIC
 
     # 好友动态未读消息红点/数量徽标
     DYNAMIC_UNREAD_MSG = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeStaticText[@name='好友动态']/following-sibling::XCUIElementTypeOther/XCUIElementTypeStaticText"
+        "//XCUIElementTypeStaticText[@name='好友动态']/following-sibling::XCUIElementTypeOther/XCUIElementTypeStaticText",
     )
-    
     # 好友动态 - 新的内容
     DYNAMIC_NEW_CONTENT = (
         AppiumBy.XPATH,
@@ -178,7 +178,7 @@ class _HomeLocatorIos:
     # 新的朋友条目容器
     NEW_FRIEND = (
         AppiumBy.IOS_PREDICATE,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friend_new_friends']]"
+        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friend_new_friends']]",
     )
     # 新的朋友图标
     NEW_FRIEND_IV = (
@@ -200,7 +200,7 @@ class _HomeLocatorIos:
     # 分组管理容器
     CATEGORY_MANAGER = (
         AppiumBy.IOS_PREDICATE,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friends_category_manage']]"
+        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friends_category_manage']]",
     )
     # 分组管理图标
     CATEGORY_MANAGER_IV = (
@@ -356,40 +356,33 @@ class _HomeLocatorIos:
     # 输入聊天密码弹窗标题
     CHAT_PASSWORD_DIALOG_TITLE = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '密码'",
+        "type == 'XCUIElementTypeStaticText' AND name == '请输入密码'",
     )
     # 聊天密码弹窗内容
     CHAT_PASSWORD_DIALOG_CONTENT = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '聊天密码'",
+        "type == 'XCUIElementTypeStaticText' AND name == '聊天密码'",
     )
     # 忘记密码入口
     CHAT_PASSWORD_TV_FORGOT_PASSWORD = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND name CONTAINS '忘记密码'",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND name == '忘记密码'",
     )
-    # 输入密码框容器
+    # 输入密码框容器（iOS 聊天密码弹窗仅存在唯一一个 XCUIElementTypeTextField）
     CHAT_PASSWORD_VIEW_INPUT_CODE = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeSecureTextField | //XCUIElementTypeTextField",
+        AppiumBy.IOS_PREDICATE,
+        'type == "XCUIElementTypeTextField"',
     )
-    # 密码单个输入框列表
-    CHAT_PASSWORD_VIEW_INPUT_CODE_LIST = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeSecureTextField | //XCUIElementTypeTextField",
-    )
+    # 密码单个输入框列表（同源复用，避免 XPath 策略错配）
+    CHAT_PASSWORD_VIEW_INPUT_CODE_LIST = CHAT_PASSWORD_VIEW_INPUT_CODE
 
     # --------------------------------------------------------------------------
     # 7. 动态参数化定位器工厂方法 (Dynamic Factories)
     # --------------------------------------------------------------------------
     @classmethod
     def get_conver_by_name(cls, name: str) -> Tuple[str, str]:
-        """按会话或联系人名称定位会话单元格或标题 (点击可直接进入聊天会话)"""
-        safe_name = name.replace("'", "\\'")
-        return (
-            AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeCell' AND name CONTAINS '{safe_name}'",
-        )
+        """按会话或联系人名称定位首页会话标题 (iOS Cell 自身 name 为空，需匹配子级可见 StaticText)"""
+        return cls.get_session_title_by_name(name, match_type="exact")
 
     @classmethod
     def get_session_title_by_name(cls, name: str, match_type: str = "exact") -> Tuple[str, str]:
@@ -466,11 +459,8 @@ class _HomeLocatorIos:
 
     @classmethod
     def get_password_input_by_index(cls, index: int) -> Tuple[str, str]:
-        """获取聊天密码弹窗中第 index+1 个独立输入框"""
-        return (
-            AppiumBy.XPATH,
-            f"(//XCUIElementTypeSecureTextField | //XCUIElementTypeTextField)[{index + 1}]",
-        )
+        """获取聊天密码弹窗输入框（iOS 仅存在唯一 XCUIElementTypeTextField）"""
+        return cls.CHAT_PASSWORD_VIEW_INPUT_CODE
 
     @classmethod
     def get_remind_status_by_name(cls, name: str) -> Tuple[str, str]:

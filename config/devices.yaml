@@ -88,8 +88,8 @@ ios_app:
   "appium:settings[snapshotMaxDepth]": 30             # 保留深层页面兼容性
   "appium:settings[snapshotMaxChildren]": 60          # 截断底层 999+ 扁平会话列表超宽无用兄弟 Cell 快照
   "appium:settings[boundElementsByIndex]": true       # 索引绑定元素，减少重复全树快照求值
-  "appium:settings[shouldUseCompactResponses]": false # 随 findElement 免费附带缓存快照中的 rect，供点击免二次快照直达
-  "appium:settings[elementResponseAttributes]": "rect" # 仅附带 rect 坐标字段，零额外属性开销
+  "appium:settings[shouldUseCompactResponses]": false # 随 findElement 免费附带缓存快照中的 rect/text，供点击免快照与文本 0ms 读取
+  "appium:settings[elementResponseAttributes]": "rect,text" # 仅附带 rect 与 text 字段，零额外属性快照开销
 
 devices:
   dev:

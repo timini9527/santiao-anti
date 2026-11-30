@@ -15,8 +15,19 @@ class MainPage(BasePage):
     def is_in_main_page(self, timeout: float = 0.5, raise_exception: bool = False) -> bool:
         """
         判断当前是否已处于主页面：
-        双特征精准识别（左上角抽屉按钮 或 底部主导航栏），确保 100% 不漏判、不误判。
+        双特征精准识别（左上角抽屉按钮 或 底部主导航栏），确保 100% 不漏判、不误判；
+        iOS 端优先走合并锚点 MAIN_PAGE_ANCHOR 单次查询，避免非主页时串行两次超时。
         """
+        if self._platform_name == "ios":
+            return (
+                self.find_element(
+                    HomeLocator.MAIN_PAGE_ANCHOR,
+                    timeout=timeout,
+                    raise_exception=raise_exception,
+                    expect_missing=True,
+                )
+                is not None
+            )
         if bool(self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)):
             return True
         return bool(self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True))
