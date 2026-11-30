@@ -63,7 +63,7 @@ class ReportPage(BasePage):
         if len(edit_texts) > 1:
             for edit in edit_texts[:-1]:
                 logger.info(f"{LogIcon.ACTION} 发现输入框，输入金额: {amount}")
-                edit.clear()
+                self.clear_input_element(edit)
                 edit.send_keys(amount)
         else:
             logger.info(f"{LogIcon.STEP} ℹ️ [Action-Report] 当前页面未发现金额输入框，跳过金额输入")
@@ -114,11 +114,11 @@ class ReportPage(BasePage):
         edit_texts = self.find_elements(ReportLocator.REPORT_DESC_INPUT, timeout=2)
         if len(edit_texts) >= 2:
             logger.info(f"{LogIcon.ACTION} 检测到两个输入框，向第二个输入问题描述: {desc}")
-            edit_texts[-1].clear()
+            self.clear_input_element(edit_texts[-1])
             edit_texts[-1].send_keys(desc)
         elif len(edit_texts) == 1:
             logger.info(f"{LogIcon.ACTION} 检测到一个输入框，输入问题描述: {desc}")
-            edit_texts[0].clear()
+            self.clear_input_element(edit_texts[0])
             edit_texts[0].send_keys(desc)
         else:
             logger.warning(f"{LogIcon.FAIL} 页面上未找到任何输入框")

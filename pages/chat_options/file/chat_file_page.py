@@ -444,7 +444,7 @@ class ChatFilePage(ChatPage):
             logger.error(f"{LogIcon.FAIL} 未找到搜索输入框")
             return False
         logger.info(f"{LogIcon.ACTION} 准备在搜索框中输入文件名: {file_name}...")
-        search_input.clear()
+        self.clear_input_element(search_input)
         search_input.send_keys(file_name)
         logger.info(f"{LogIcon.ACTION} 搜索框输入文件名完成: {file_name}")
         return True

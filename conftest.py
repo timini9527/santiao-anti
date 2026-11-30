@@ -196,13 +196,10 @@ def pytest_runtest_makereport(item, call):
     # 无论处于 setup / call / teardown 哪一阶段，均统一确保最终 Allure 报告标题与左侧用例树标题 100% 严格一致
     _apply_allure_unified_title(item)
 
-    # 只处理 "call" 阶段的结果（跳过 setup / teardown）
-    if report.when != "call":
-        return
-
-    # 失败时自动截图并保存到 Allure 报告（全量覆盖 Android / iOS / 鸿蒙及多设备夹具）
-    if report.failed:
+    # 失败时自动截图并保存到 Allure 报告（同时覆盖 setup 前置与 call 执行阶段，全量覆盖三端与多设备夹具）
+    if report.when in ("setup", "call") and report.failed:
         seen_drivers: set[int] = set()
+        stage_label = "前置阶段" if report.when == "setup" else "执行阶段"
         for driver_name in (*_DRIVER_FIXTURE_NAMES, "driver"):
             if driver_name not in item.funcargs:
                 continue
@@ -213,12 +210,16 @@ def pytest_runtest_makereport(item, call):
             try:
                 allure.attach(
                     driver.get_screenshot_as_png(),
-                    name=f"失败现场截图 ({driver_name})",
+                    name=f"失败现场截图-{stage_label} ({driver_name})",
                     attachment_type=allure.attachment_type.PNG,
                 )
-                logger.info(f"{LogIcon.CAMERA} 自动捕获失败截图: {driver_name}")
+                logger.info(f"{LogIcon.CAMERA} 自动捕获{stage_label}失败截图: {driver_name}")
             except Exception as e:
-                logger.warning(f"{LogIcon.WARN} 捕获失败截图 {driver_name} 失败: {e}")
+                logger.warning(f"{LogIcon.WARN} 捕获{stage_label}失败截图 {driver_name} 失败: {e}")
+
+    # 重跑统计仅处理 "call" 阶段的结果（跳过 setup / teardown）
+    if report.when != "call":
+        return
 
     # ---- 重跑检测 ----
     # pytest-rerunfailures 会在 item 上挂载 execution_count 属性

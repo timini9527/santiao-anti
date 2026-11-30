@@ -115,8 +115,8 @@ class RemarkSettingPage(BasePage):
             elems = self.find_elements(ContactDetailLocator.ET_PHONE_VALUE)
             if index < len(elems):
                 elem = elems[index]
-                elem.click()
-                elem.clear()
+                self.click_element(elem)
+                self.clear_input_element(elem)
                 if by_action:
                     self.send_keys_by_actions(elem, phone)
                 else:

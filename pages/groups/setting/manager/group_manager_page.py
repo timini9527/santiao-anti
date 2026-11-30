@@ -286,7 +286,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【群ID搜索】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【群ID搜索】开关状态结果: {res}")
         return str(res).lower() if res else "false"
     
@@ -316,7 +316,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【进群验证】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【进群验证】开关状态结果: {res}")
         return str(res).lower() if res else "false"
     
@@ -346,7 +346,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【全员禁言】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【全员禁言】开关状态结果: {res}")
         return str(res).lower() if res else "false"
     
@@ -376,7 +376,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【禁止群成员互相加好友】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【禁止群成员互相加好友】开关状态结果: {res}")
         return str(res).lower() if res else "false"
 
@@ -406,7 +406,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【公开群展示】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【公开群展示】开关状态结果: {res}")
         return str(res).lower() if res else "false"
 
@@ -436,7 +436,7 @@ class GroupManagerPage(BasePage):
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【新成员进群自动禁言】开关")
             return "false"
-        res = element.get_attribute("checked")
+        res = self.read_element_attr(element, "checked")
         logger.info(f"{LogIcon.SETUP} 获取【新成员进群自动禁言】开关状态结果: {res}")
         return str(res).lower() if res else "false"
 

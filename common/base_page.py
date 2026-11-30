@@ -3,11 +3,9 @@ import re
 import time
 import allure
 from typing import Any, List, Optional, Tuple, Union
-from contextlib import contextmanager
 from selenium.common.exceptions import (
     NoSuchElementException,
     StaleElementReferenceException,
-    TimeoutException,
 )
 from selenium.webdriver import ActionChains, Keys
 from selenium.webdriver.common.actions import interaction
@@ -22,7 +20,7 @@ from core.locator_manager import (
     validate_locator_for_platform,
 )
 from core.logger_utils import logger, LogIcon
-from utils.except_utils import catch_exception, check_element_status, catch_elements_exception
+from utils.except_utils import catch_exception, catch_elements_exception
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
@@ -1281,7 +1279,7 @@ class BasePage:
     @allure.step("屏幕全局滑动")
     def swipe_page(self, slid_type: str = 'up', duration: int = 500, times: int = 1, x_ratio: float = 0.5, y_ratio: float = 0.5, toptime: int = 50):
         """ 全屏滑动：封装成全屏尺寸后转交 swipe_to_distance 处理 """
-        size = self.driver.get_window_size()
+        size = self.get_window_size_cached()
         rect = {'x': 0, 'y': 0, 'width': size['width'], 'height': size['height']}
         self.swipe_to_distance(slid_type=slid_type, rect=rect, duration=duration, times=times, x_ratio=x_ratio, y_ratio=y_ratio, toptime=toptime)
 
@@ -1321,7 +1319,7 @@ class BasePage:
         end_y = start_y + y_offset
         
         # 3. 边界防溢出保护
-        size = self.driver.get_window_size()
+        size = self.get_window_size_cached()
         max_x, max_y = size['width'], size['height']
         
         # 限制起点和终点坐标均在屏幕内，留 5px 的安全边距

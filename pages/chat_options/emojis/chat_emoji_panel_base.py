@@ -235,7 +235,7 @@ class ChatEmojiPanelBase(BasePage):
         :return: 滑动后的元素对象
         """
         logger.info(f"{LogIcon.ACTION} 执行表情基础距离滑动: {slid_type}...")
-        size = self.driver.get_window_size()
+        size = self.get_window_size_cached()
         w = size['width']
         h = size['height']
 

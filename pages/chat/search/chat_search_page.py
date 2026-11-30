@@ -187,7 +187,7 @@ class ChatSearchPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 未找到日期元素，无法点击")
             return
         logger.info(f"{LogIcon.ACTION} 准备点击日历上的日期...")
-        element.click()
+        self.click_element(element)
         logger.info(f"{LogIcon.ACTION} 点击日历上的日期完成")
 
     # 获取媒体网格图片或视频的数量
@@ -230,7 +230,7 @@ class ChatSearchPage(BasePage):
             return None
         image_hash = ScreenshotUtils.dhash_auto(element=items[index])
         logger.info(f"{LogIcon.FIND} 🖼️ [Action-Search] 第 {index + 1} 个媒体缩略图的 hash 值: {image_hash}")
-        items[index].click()
+        self.click_element(items[index])
         return image_hash
 
     # 点击分类列表中的文件项
@@ -243,7 +243,7 @@ class ChatSearchPage(BasePage):
             return None
         file_name = self.read_element_attr(items[index], 'text')
         logger.info(f"{LogIcon.FIND} 📁 [Action-Search] 第 {index + 1} 个文件项的文件名: {file_name}")
-        items[index].click()
+        self.click_element(items[index])
         return file_name
 
     # 点击图片预览页的“定位到聊天位置”
@@ -276,7 +276,7 @@ class ChatSearchPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 准备点击第 {index + 1} 条消息...")
         items = self.find_elements(ChatSearchLocator.FILE_BY_NAME, timeout=3)
         if len(items) > index:
-            items[index].click()
+            self.click_element(items[index])
             time.sleep(1.0)
         else:
             raise IndexError(f"❌ 消息列表索引 {index} 超出范围")

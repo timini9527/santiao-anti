@@ -361,7 +361,7 @@ class GroupSettingPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 获取【{name}】开关状态")
         element = self._scroll_find_element(locator)
         if element:
-            res = str(element.get_attribute("checked")).lower() == 'true'
+            res = str(self.read_element_attr(element, "checked")).lower() == 'true'
             logger.info(f"{LogIcon.SUCCESS} 获取【{name}】开关状态结果: {res}")
             return res
         logger.warning(f"{LogIcon.FAIL} 未找到【{name}】开关元素")
@@ -381,7 +381,7 @@ class GroupSettingPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到【{name}】开关，无法执行点击")
             return False
 
-        current_state = str(element.get_attribute("checked")).lower() == 'true'
+        current_state = str(self.read_element_attr(element, "checked")).lower() == 'true'
         if target_state is not None:
             if current_state == target_state:
                 logger.info(f"{LogIcon.SETUP} 【{name}】已为目标状态 ({target_state})，无需重复点击")

@@ -351,7 +351,7 @@ class AvatarPage(PersonalPage, CommonPage):
         logger.info(f"{LogIcon.CAMERA} 检查已选中的图片并尝试取消选中")
         time.sleep(0.2)
         for i, ele in enumerate(elems_imgs_nums):
-            is_checked = ele.get_attribute('checked')
+            is_checked = self.read_element_attr(ele, 'checked')
             if is_checked == 'true':
                 logger.info(f"{LogIcon.CAMERA} 取消选中图片: {i}")
                 ele.click()

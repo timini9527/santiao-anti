@@ -38,7 +38,6 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from desktop_app.core.path_resolver import SmartPathResolver
 from desktop_app.core.paths import REPORTS_DIR
 from desktop_app.ui.inspector.common.dialogs import ModernMessageBox, ToastNotification
 from desktop_app.ui.inspector.common.icons import (

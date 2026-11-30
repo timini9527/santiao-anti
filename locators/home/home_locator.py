@@ -1,4 +1,3 @@
-from typing import TYPE_CHECKING
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 

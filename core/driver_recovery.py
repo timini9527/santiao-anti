@@ -57,6 +57,8 @@ class RecoverableDriver:
                     "timed out",
                     "socket hang up",
                     "econnrefused",
+                    "econnreset",
+                    "connection reset",
                 )
             )
         )
@@ -71,6 +73,10 @@ class RecoverableDriver:
                 "device not found",
                 "no devices",
                 "hdc server",
+                "webdriveragent",
+                "session is either terminated or not started",
+                "invalid session id",
+                "cannot forward the request",
             )
         )
         return proxy_timeout or server_stopped

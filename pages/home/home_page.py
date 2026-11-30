@@ -1,6 +1,6 @@
 import re
 import time
-from typing import Optional, Literal, Union
+from typing import Optional, Union
 from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
@@ -40,7 +40,7 @@ class HomePage(BasePage):
             if is_harmony:
                 self.tap_point(click_elem=close_btn, duration=80)
             else:
-                close_btn.click()
+                self.click_element(close_btn)
             time.sleep(0.3)
             logger.info(f"{LogIcon.SUCCESS} 已关闭【选择你偏好的首页布局】引导弹窗")
             return True
@@ -465,14 +465,10 @@ class HomePage(BasePage):
         locator = HomeLocator.get_session_by_name(session_name)
         max_attempts = 5 if allow_swipe else 1
 
-        # 1. 预先计算上下安全边界与屏幕中轴（单次探测，避免循环内重复开销）
-        try:
-            window_size = self.driver.get_window_size()
-            screen_width = window_size.get('width', 1080)
-            screen_height = window_size.get('height', 2000)
-        except Exception:
-            screen_width = 1080
-            screen_height = 2000
+        # 1. 预先计算上下安全边界与屏幕中轴（复用会话级窗口尺寸缓存，零额外 RPC 开销）
+        window_size = self.get_window_size_cached()
+        screen_width = window_size.get('width', 1080)
+        screen_height = window_size.get('height', 2000)
 
         center_x = int(screen_width * 0.5)
 
@@ -587,7 +583,7 @@ class HomePage(BasePage):
             return False
 
         logger.info(f"{LogIcon.ACTION} 点击置顶折叠入口条...")
-        fold_elem.click()
+        self.click_element(fold_elem)
         time.sleep(0.5)
         return True
 

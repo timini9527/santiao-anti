@@ -81,42 +81,7 @@ def create_android_driver(
     desired_caps = copy.deepcopy(common_caps)
     desired_caps.update(device_config)
 
-    # 动态分配 free systemPort（线程互斥 + 优先尊重设备配置端口，解决并发抢占与 TIME_WAIT）
-    system_port = desired_caps.get("systemPort")
-    if system_port:
-        preferred_port = int(system_port)
-
-        # 先清理原始配置端口与设备端残留，避免异常退出后老 forward 与 uiautomator2 server 占位
-        origin_udid = desired_caps.get("udid")
-        try:
-            forward_command = ["adb"]
-            if origin_udid:
-                forward_command.extend(["-s", origin_udid])
-            forward_command.extend(["forward", "--remove", f"tcp:{preferred_port}"])
-            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理原始配置端口的 adb 转发规则: tcp:{preferred_port}")
-            if origin_udid:
-                subprocess.run(
-                    ["adb", "-s", origin_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                subprocess.run(
-                    ["adb", "-s", origin_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server.test"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                logger.info(
-                    f"{LogIcon.SETUP} [DriverFactory] 已强杀手机端残留的 UiAutomator2 Server 进程 (设备: {origin_udid})"
-                )
-        except Exception as e:
-            logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理原始端口残留异常: {e}")
-
-        free_port = allocate_free_system_port(preferred_port, actual_key)
-        desired_caps["systemPort"] = free_port
-        logger.info(f"{LogIcon.SETUP} [DriverFactory] 动态分配 systemPort: {free_port} (原始配置: {preferred_port})")
-
-    # 支持环境变量与 Web 回执动态覆盖
+    # 先应用环境变量与 Web 回执动态覆盖，确保后续 ADB 残留清理与端口分配作用在最终目标真机上
     env_udid = os.environ.get("REMOTE_UDID")
     env_udid2 = os.environ.get("REMOTE_UDID2")
     env_appium = os.environ.get("REMOTE_APPIUM_URL")
@@ -149,7 +114,42 @@ def create_android_driver(
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} [DriverFactory] 解析 WEB_RECEIPT_DATA 动态覆盖设备异常: {e}")
 
-    # 2. 覆盖 Appium Server 物理连接地址
+    # 2. 动态分配 free systemPort（线程互斥 + 优先尊重设备配置端口，解决并发抢占与 TIME_WAIT）
+    system_port = desired_caps.get("systemPort")
+    if system_port:
+        preferred_port = int(system_port)
+
+        # 先清理最终目标真机的原始配置端口与设备端残留，避免异常退出后老 forward 与 uiautomator2 server 占位
+        target_udid = desired_caps.get("udid")
+        try:
+            forward_command = ["adb"]
+            if target_udid:
+                forward_command.extend(["-s", target_udid])
+            forward_command.extend(["forward", "--remove", f"tcp:{preferred_port}"])
+            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理原始配置端口的 adb 转发规则: tcp:{preferred_port}")
+            if target_udid:
+                subprocess.run(
+                    ["adb", "-s", target_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                subprocess.run(
+                    ["adb", "-s", target_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server.test"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                logger.info(
+                    f"{LogIcon.SETUP} [DriverFactory] 已强杀手机端残留的 UiAutomator2 Server 进程 (设备: {target_udid})"
+                )
+        except Exception as e:
+            logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理原始端口残留异常: {e}")
+
+        free_port = allocate_free_system_port(preferred_port, actual_key)
+        desired_caps["systemPort"] = free_port
+        logger.info(f"{LogIcon.SETUP} [DriverFactory] 动态分配 systemPort: {free_port} (原始配置: {preferred_port})")
+
+    # 3. 覆盖 Appium Server 物理连接地址
     appium_url = device_config.get("appiumServerUrl", "http://localhost:4723/wd/hub")
     target_appium = None
     if "sender" in device_key.lower():

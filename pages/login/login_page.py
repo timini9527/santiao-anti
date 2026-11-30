@@ -127,7 +127,7 @@ class LoginPage(BasePage):
                 logger.info(f"{LogIcon.ACTION} 当前不在登录主页面，第 {attempt + 1}/{max_retries} 次尝试点击返回...")
                 back_btn = self.find_element(LoginLocator.TOP_IV_BACK_BTN, timeout=1, expect_missing=True)
                 if back_btn and back_btn.is_displayed():
-                    back_btn.click()
+                    self.click_element(back_btn)
                 else:
                     self.back(prefer_ui=False)
                 time.sleep(0.5)
@@ -190,7 +190,7 @@ class LoginPage(BasePage):
             if is_harmony:
                 self.tap_point(click_elem=entrance, duration=100)
             else:
-                entrance.click()
+                self.click_element(entrance)
             return
 
         # 2. 异常兜底-短路：若未找到登录入口，复用表单页常驻特征检测是否已处于手机号表单页
@@ -244,7 +244,7 @@ class LoginPage(BasePage):
             if not pwd_elem:
                 logger.info(f"{LogIcon.SETUP} 执行切换到密码登录模式")
                 self._set_cached_password(None)
-                pass_elem.click()
+                self.click_element(pass_elem)
                 time.sleep(0.5)
 
     # 登录页 - 切换到验证码登录模式
@@ -276,7 +276,7 @@ class LoginPage(BasePage):
             if pwd_elem:
                 logger.info(f"{LogIcon.SETUP} 执行切换到验证码登录模式")
                 self._set_cached_password(None)
-                code_elem.click()
+                self.click_element(code_elem)
                 time.sleep(0.5)
 
     # ==========================
@@ -337,10 +337,7 @@ class LoginPage(BasePage):
         if self._platform_name != "harmonyos":
             return
         try:
-            raw_driver = self._raw_driver()
-            win_size = getattr(raw_driver, "_cached_window_size", None)
-            if not isinstance(win_size, dict) or not win_size.get("width") or not win_size.get("height"):
-                win_size = self.driver.get_window_size()
+            win_size = self.get_window_size_cached()
             width = int(win_size.get("width", 0))
             height = int(win_size.get("height", 0))
             if width > 0 and height > 0:
@@ -475,7 +472,7 @@ class LoginPage(BasePage):
         bottom_aggree_btn = self.find_element(LoginLocator.AGREE_AND_CONTINUE_BTN, timeout=3)
         if bottom_aggree_btn:
             logger.info(f"{LogIcon.SETUP} 点击【同意并继续】")
-            bottom_aggree_btn.click()
+            self.click_element(bottom_aggree_btn)
 
     # 登录页 - 关闭协议底层弹窗
     def close_agreement_popup(self) -> None:
@@ -484,7 +481,7 @@ class LoginPage(BasePage):
         close_btn = self.find_element(LoginLocator.CLOSE_BTN, timeout=2)
         if close_btn:
             logger.info(f"{LogIcon.SETUP} 点击关闭隐私协议弹窗")
-            close_btn.click()
+            self.click_element(close_btn)
     
     # 登录页 - 获取隐私弹窗标题
     def get_agreement_popup_title(self) -> str:
@@ -535,7 +532,7 @@ class LoginPage(BasePage):
         if cancel_btn:
             logger.info(f"{LogIcon.SETUP} 检测到系统‘自动保存账号密码’弹窗，点击【取消】")
             try:
-                cancel_btn.click()
+                self.click_element(cancel_btn)
                 time.sleep(0.3)
                 return True
             except Exception as e:
@@ -785,7 +782,7 @@ class LoginPage(BasePage):
                 self.tap_point(click_elem=verify_btn, duration=80)
             else:
                 try:
-                    verify_btn.click()
+                    self.click_element(verify_btn)
                 except Exception as err:
                     logger.warning(f"{LogIcon.WARN} [{platform}] 原生 click 失败，改用元素中心坐标点击: {err}")
                     self.tap_point(click_elem=verify_btn, duration=80)
@@ -839,7 +836,7 @@ class LoginPage(BasePage):
             self.tap_point(click_elem=close_btn, duration=80)
         else:
             try:
-                close_btn.click()
+                self.click_element(close_btn)
             except Exception as err:
                 logger.warning(f"{LogIcon.WARN} [{platform}] 关闭按钮 click 失败，改用坐标点击: {err}")
                 self.tap_point(click_elem=close_btn, duration=80)
@@ -863,7 +860,7 @@ class LoginPage(BasePage):
             self.tap_point(click_elem=refresh_btn, duration=80)
         else:
             try:
-                refresh_btn.click()
+                self.click_element(refresh_btn)
             except Exception as err:
                 logger.warning(f"{LogIcon.WARN} [{platform}] 刷新按钮 click 失败，改用坐标点击: {err}")
                 self.tap_point(click_elem=refresh_btn, duration=80)
@@ -915,7 +912,7 @@ class LoginPage(BasePage):
             if i < len(edit_texts):
                 try:
                     logger.info(f"{LogIcon.SETUP} 点击并输入第 {i+1} 个验证码字符: {digit}")
-                    edit_texts[i].click()
+                    self.click_element(edit_texts[i])
                     edit_texts[i].send_keys(digit)
                     if i < len(code) - 1:
                         time.sleep(0.2)

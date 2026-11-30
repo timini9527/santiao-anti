@@ -1,8 +1,10 @@
 """iOS (XCUITest) 驱动构建模块：负责 WDA 端口联动探活、运行时提速配置与元素 rect 缓存拦截。"""
 import copy
+import os
 import time
 import urllib.request
 from typing import Any
+from urllib.parse import urlparse
 from appium import webdriver
 from appium.options.ios import XCUITestOptions
 from appium.webdriver.client_config import AppiumClientConfig
@@ -19,6 +21,19 @@ def create_ios_driver(
     """构建 iOS XCUITest 驱动实例（含 WDA 端口联动探活、运行时提速 Settings 下发与 rect 缓存拦截）。"""
     desired_caps = copy.deepcopy(common_caps)
     desired_caps.update(device_config)
+
+    # 0. 支持环境变量动态覆盖（与 Android / HarmonyOS 保持一致，便于桌面控制台与 CI 统一下发）
+    env_udid = os.environ.get("REMOTE_UDID")
+    env_udid2 = os.environ.get("REMOTE_UDID2")
+    env_appium = os.environ.get("REMOTE_APPIUM_URL")
+    env_appium2 = os.environ.get("REMOTE_APPIUM_URL2")
+
+    if "sender" in device_key.lower():
+        if env_udid and env_udid.strip():
+            desired_caps["udid"] = env_udid.strip()
+    elif "receiver" in device_key.lower():
+        if env_udid2 and env_udid2.strip():
+            desired_caps["udid"] = env_udid2.strip()
 
     # 1. 端口与 WDA 地址自适应联动 (多机并发隔离核心：支持 ios_sender=8100, ios_receiver=8101)
     wda_port = int(
@@ -59,6 +74,28 @@ def create_ios_driver(
 
     options = XCUITestOptions().load_capabilities(normalized_caps)
     appium_url = device_config.get("appiumServerUrl", "http://127.0.0.1:4725")
+    target_appium = env_appium if "sender" in device_key.lower() else (env_appium2 if "receiver" in device_key.lower() else None)
+    if target_appium and target_appium.strip():
+        if not target_appium.startswith("http"):
+            target_appium = f"http://{target_appium}"
+        appium_url = target_appium
+        logger.info(f"{LogIcon.SETUP} [DriverFactory] 环境变量覆盖 iOS {device_key} Appium 地址为: {appium_url}")
+
+    # 4. Appium Server 快速连接探测（3 秒超时），避免服务未启动时挂起 95 秒
+    try:
+        parsed_url = urlparse(appium_url)
+        probe_url = f"{parsed_url.scheme}://{parsed_url.netloc}/status"
+        if "/wd/hub" in parsed_url.path:
+            probe_url = f"{parsed_url.scheme}://{parsed_url.netloc}/wd/hub/status"
+        logger.info(f"{LogIcon.SETUP} [DriverFactory] 正在对 iOS Appium 进行连接探测: {probe_url}")
+        with urllib.request.urlopen(urllib.request.Request(probe_url), timeout=3.0):
+            pass
+    except Exception as e:
+        raise ConnectionError(
+            f"\n🔴 [DriverFactory] 无法连接到 iOS 指定的 Appium 服务器: {appium_url}\n"
+            f"请检查该端口的 Appium 服务是否已启动并启用 xcuitest 驱动。\n"
+            f"探测失败原因: {e}\n"
+        )
 
     logger.info(f"{LogIcon.SETUP} [DriverFactory] 识别到 iOS 平台设备 ({actual_key})，构建 XCUITest 驱动实例")
     appium_http_timeout = 95

@@ -122,7 +122,7 @@ class ChatListPage(ChatPage):
         content_elem = self._find_session_element_in_list(session_name, match_type, timeout)
         if content_elem:
             logger.info(f"{LogIcon.ACTION} 点击会话元素: 【{session_name}】...")
-            content_elem.click()
+            self.click_element(content_elem)
             self.wait_for_chat_page_load()
             logger.info(f"{LogIcon.SUCCESS} 进入会话完成: {session_name} (匹配模式: {match_type})")
             return True

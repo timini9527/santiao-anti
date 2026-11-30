@@ -7,8 +7,6 @@ import threading
 import os
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional, Tuple, Type
-from core.logger_utils import logger, LogIcon
-from utils.file_reader.data_loader import load_yaml_data
 
 _thread_local = threading.local()
 

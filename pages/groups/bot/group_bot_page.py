@@ -177,7 +177,7 @@ class GroupBotPage(BasePage):
     def clear_keywords(self) -> None:
         """关键词-清空关键词输入框"""
         logger.info(f"{LogIcon.SETUP} 清空关键词输入框")
-        self.get_keywords_element().clear()
+        self.clear_input_element(self.get_keywords_element())
 
     # 关键词-若弹窗处于显示状态则取消关闭
     def cancel_keyword_dialog_if_displayed(self) -> None:
@@ -206,7 +206,7 @@ class GroupBotPage(BasePage):
         """关键词-向关键词输入框填入文本"""
         logger.info(f"{LogIcon.SETUP} 向关键词输入框填入文本: {text}")
         element = self.get_keywords_element()
-        element.clear()
+        self.clear_input_element(element)
         element.send_keys(text)
     
     # 关键词-获取所有关键词所在的行（包含删除图标）的WebElement列表
@@ -531,7 +531,7 @@ class GroupBotPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 输入自定义警告语: {msg}")
         element = self.get_warning_msg_input_element()
         if element:
-            element.clear()
+            self.clear_input_element(element)
             element.send_keys(msg)
     
     # 关键词-点击确认按钮
@@ -604,7 +604,7 @@ class GroupBotPage(BasePage):
             if not edit_element:
                 logger.warning(f"{LogIcon.SETUP} 未找到编辑框，中止多余项清理")
                 return False
-            edit_element.clear()
+            self.clear_input_element(edit_element)
             self.click_custom_warning_msg_confirm_btn()
             nums -= 1
             self.click_warning_msg_setting()
@@ -643,7 +643,7 @@ class GroupBotPage(BasePage):
         if not edit_element:
             logger.error(f"{LogIcon.FAIL} 未找到警告语编辑框元素")
             return False
-        edit_element.clear()
+        self.clear_input_element(edit_element)
         
         if auto_confirm:
             self.click_custom_warning_msg_confirm_btn()
@@ -769,7 +769,7 @@ class GroupBotPage(BasePage):
             if switches:
                 for switch in switches:
                     try:
-                        checked = switch.get_attribute("checked")
+                        checked = self.read_element_attr(switch, "checked")
                         current_state = str(checked).lower() == 'true'
                         if current_state != target_enable:
                             logger.info(f"{LogIcon.SETUP} 切换限制项状态 -> {target_enable}")
@@ -949,20 +949,21 @@ class GroupBotPage(BasePage):
             add_btn = self.find_elements(GroupBotLocator.WELCOME_ADD_BTN, timeout=2)
             if add_btn:
                 logger.info(f"{LogIcon.SETUP} 点击【添加欢迎语】")
-                self.click(add_btn[0])
+                self.click_element(add_btn[0])
             else:
                 edit_btn = self.find_elements(GroupBotLocator.WELCOME_EDIT_BTN, timeout=2)
                 if edit_btn:
                     logger.info(f"{LogIcon.SETUP} 点击【修改欢迎语】")
-                    self.click(edit_btn[0])
+                    self.click_element(edit_btn[0])
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 查找添加/修改按钮异常: {e}")
 
         # 清空并输入欢迎语内容
         input_field = self.find_element(GroupBotLocator.WELCOME_INPUT)
-        input_field.clear()
-        if content:
-            input_field.send_keys(content)
+        if input_field is not None:
+            self.clear_input_element(input_field)
+            if content:
+                input_field.send_keys(content)
 
         # 点击完成保存
         logger.info(f"{LogIcon.SETUP} 点击【完成】保存欢迎语")
@@ -990,8 +991,9 @@ class GroupBotPage(BasePage):
 
         # 输入文本
         input_field = self.find_element(GroupBotLocator.TIMED_MSG_INPUT)
-        input_field.clear()
-        input_field.send_keys(content)
+        if input_field is not None:
+            self.clear_input_element(input_field)
+            input_field.send_keys(content)
 
         # 设置时间
         self.click(GroupBotLocator.TIMED_MSG_TIME_ROW)

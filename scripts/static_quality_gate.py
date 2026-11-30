@@ -7,7 +7,7 @@ Santiao Anti 三端自动化静态质量巡检门禁脚本（零外部依赖，�
 3. tests/ 目录下零同类同名用例覆盖、零 _has_entered_* 脆弱布尔锁、零直连 AppiumBy/By/locators 定位泄漏、零未注册 pytest marker、零活跃空壳 pass 用例与空串 Toast 假绿断言；
 4. tests/ 活跃（非 skip）用例调用 Page 方法时零 AttributeError 缺失方法；
 5. pages/ 与 utils/ 目录下零新增 ANDROID_UIAUTOMATOR / press_keycode / @resource-id / android.widget.* 硬耦合；
-6. pages/ 目录下零绕过实例平台解析的 .find_element(*...) / .find_elements(*...) 解包调用、零将 WebElement 误传给定位器入口（self.click/send_keys 等）、零裸 self.driver.swipe(、零裸 get_attribute("content-desc") / 裸元素 get_attribute("text")。
+6. pages/ 目录下零绕过实例平台解析的 .find_element(*...) / .find_elements(*...) 解包调用、零将 WebElement 误传给定位器入口（self.click/send_keys 等）、零裸 self.driver.swipe(、零裸 get_attribute("content-desc") / 裸元素 get_attribute("text"|"checked")。
 
 用法：
     python scripts/static_quality_gate.py
@@ -31,7 +31,7 @@ _PAGES_RAW_COMPAT_RE = re.compile(
     r"self\.driver\.swipe\s*\(|get_attribute\(\s*['\"]content-desc['\"]\s*\)"
 )
 _PAGES_RAW_ELEM_TEXT_RE = re.compile(
-    r"(?<!self)\.get_attribute\(\s*['\"]text['\"]\s*\)"
+    r"(?<!self)\.get_attribute\(\s*['\"](text|checked)['\"]\s*\)"
 )
 _TESTS_LOCATOR_LEAK_RE = re.compile(
     r"\bAppiumBy\b|\bfrom locators\b|\bBy\.XPATH\b|\bBy\.ID\b"
@@ -276,7 +276,7 @@ def run_gate() -> list[str]:
                     violations.append(f"[RAW_PLATFORM_CALL] {rel}:{lineno}: {stripped}")
                 if sub == "pages" and _PAGES_RAW_ELEM_TEXT_RE.search(stripped):
                     violations.append(
-                        f"[RAW_ELEM_TEXT] {rel}:{lineno}: 请改用 self.read_element_attr(elem, 'text') 兼容三端 -> {stripped}"
+                        f"[RAW_ELEM_ATTR] {rel}:{lineno}: 请改用 self.read_element_attr(elem, 'text'|'checked') 兼容三端 -> {stripped}"
                     )
 
             # 5. pages/ 子元素查找严禁 *Locator 解包，且禁止将 WebElement 误传给定位器入口

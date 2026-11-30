@@ -448,7 +448,7 @@ class ChatImagePage(ChatPage):
         """
         logger.info(f"{LogIcon.FIND} 正在计算预览页抗噪指纹...")
         # 定义绝对居中对称的安全区域（水平居中 60%，垂直居中 50%）
-        size = self.driver.get_window_size()
+        size = self.get_window_size_cached()
         w, h = size['width'], size['height']
         rect = {
             'x': int(w * 0.2), 

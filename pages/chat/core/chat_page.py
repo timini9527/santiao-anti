@@ -1,13 +1,12 @@
 import re
 import time
 import allure
-from typing import Callable, Optional, Literal
+from typing import Optional, Literal
 from selenium.common import NoSuchElementException
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
-from utils.cv_recognition.screenshot_utils import ScreenshotUtils, CropRect, ImageComparator
-from selenium.webdriver import ActionChains
+from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
 from selenium.webdriver.remote.webelement import WebElement
 
 
@@ -220,7 +219,9 @@ class ChatPage(BasePage):
     def clear_input_text(self) -> None:
         """聊天输入-清空文本输入框中的内容"""
         logger.info(f"{LogIcon.ACTION} 清空输入框中的数据")
-        self.find_element(ChatLocator.TEXT_INPUT).clear()
+        input_elem = self.find_element(ChatLocator.TEXT_INPUT)
+        if input_elem is not None:
+            self.clear_input_element(input_elem)
 
     # 聊天输入-获取当前文本输入框中的内容
     def get_input_text(self) -> str:
@@ -977,7 +978,7 @@ class ChatPage(BasePage):
         global_index = 0                    # 全局消息序号（0 为最新一条）
 
         # 2. 动态计算可视安全视口（避开顶部与底部透明栏的透光遮挡区）
-        window_size = self.driver.get_window_size()
+        window_size = self.get_window_size_cached()
         win_w, win_h = window_size['width'], window_size['height']
 
         more_button = self.get_top_more_button()
@@ -1158,7 +1159,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return
         logger.info(f"{LogIcon.ACTION} 文本消息-准备点击第 {index} 条文本消息")
-        tx_elems[index].click()
+        self.click_element(tx_elems[index])
 
     # 文本消息-获取第 n 条文本消息内容
     def get_text_message_content_by_index(self, index: int = -1, side: str = "sent", expect_missing: bool = False) -> str:
@@ -1229,7 +1230,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.ACTION} 图片索引超出范围")
             raise IndexError("🚀[Action-chat] - chat 图片索引超出范围")
         logger.info(f"{LogIcon.ACTION} 点击图片: {index}，等待消息详情页面加载...")
-        image_elements[index].click()
+        self.click_element(image_elements[index])
 
     # 图片消息-长按预览的图片
     def long_press_preview_image(self) -> None:
@@ -1448,7 +1449,7 @@ class ChatPage(BasePage):
         if not loc_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到已发送的位置气泡，无法点击详情")
             raise NoSuchElementException("无法进入地图详情")
-        loc_elems[-1].click()
+        self.click_element(loc_elems[-1])
         time.sleep(2)
 
     # --------------------------------------------------------------------------
@@ -1542,7 +1543,7 @@ class ChatPage(BasePage):
         if not elem_card:
             logger.error(f"{LogIcon.FAIL} 未找到名片消息，无法进入详情页")
             raise NoSuchElementException("未找到名片消息")
-        elem_card.click()
+        self.click_element(elem_card)
 
 
     # --------------------------------------------------------------------------
@@ -1586,7 +1587,7 @@ class ChatPage(BasePage):
         if not cards:
             logger.error(f"{LogIcon.FAIL} 未找到通话卡片消息，无法点击")
             raise NoSuchElementException("通话卡片消息未上屏")
-        cards[-1].click()
+        self.click_element(cards[-1])
 
 
     # ==============================================================================
@@ -1716,21 +1717,22 @@ class ChatPage(BasePage):
 
         # 动态计算安全可视区域，防止滑动时顶部复选框与导航栏“取消”按键重叠导致误触退出多选
         try:
+            window_size = self.get_window_size_cached()
             # 1. 动态获取顶部“取消”按钮 (TOP_BACK_BUTTON) 的下边缘作为安全顶线
             top_back_elem = self.find_element(ChatLocator.TOP_IV_BACK_BTN, timeout=1, expect_missing=True)
             if top_back_elem:
                 min_y = top_back_elem.rect['y'] + top_back_elem.rect['height']
             else:
-                min_y = int(self.driver.get_window_size()['height'] * 0.15)
+                min_y = int(window_size['height'] * 0.15)
 
             # 2. 动态获取底部“转发”按钮 (IV_SHARE) 的上边缘作为安全底线
             share_elem = self.find_element(ChatLocator.IV_SHARE, timeout=1, expect_missing=True)
             if share_elem:
                 max_y = share_elem.rect['y']
             else:
-                max_y = int(self.driver.get_window_size()['height'] * 0.86)
+                max_y = int(window_size['height'] * 0.86)
         except Exception:
-            window_size = self.driver.get_window_size()
+            window_size = self.get_window_size_cached()
             min_y = int(window_size['height'] * 0.15)
             max_y = int(window_size['height'] * 0.86)
 
@@ -1760,7 +1762,7 @@ class ChatPage(BasePage):
         """多选操作-点击勾选指定索引的消息复选框"""
         check_btn = self._get_select_checkbox_buttons()[index]
         logger.info(f"{LogIcon.SUCCESS} 点击勾选消息按钮 (索引: {index})")
-        check_btn.click()
+        self.click_element(check_btn)
 
     # 多选操作-批量勾选 X 条消息并支持滑动加载与上限拦截
     def click_x_select_checkbox_buttons(self, target_count: int, max_swipes: int = 100) -> int | str:
@@ -1790,9 +1792,9 @@ class ChatPage(BasePage):
                     logger.info(f"{LogIcon.SUCCESS} 成功完成勾选目标: {current_selected} 条消息")
                     break
 
-                is_checked = btn.get_attribute("checked") == "true" or btn.get_attribute("selected") == "true"
+                is_checked = self.read_element_attr(btn, "checked") == "true" or self.read_element_attr(btn, "selected") == "true"
                 if not is_checked:
-                    btn.click()
+                    self.click_element(btn)
                     current_selected += 1
 
                     # 当已经成功勾选 100 条后，再去点击第 101 条时，App 会进行 Toast 阻断
@@ -1892,7 +1894,7 @@ class ChatPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 预览文本中解析出 {len(actual_lines)} 条，期望至少展示 {expected_preview_lines} 条预览摘要")
 
         logger.info(f"{LogIcon.FIND} 进行穿透测试，点击进入聊天记录详情页验证是否 Crash...")
-        his_elems[-1].click()
+        self.click_element(his_elems[-1])
         is_opened = self.wait_for_history_title_layout(timeout=3)
         self.click_back_button()
 
@@ -2083,7 +2085,7 @@ class ChatPage(BasePage):
                 try:
     
                     # 获取屏幕尺寸，并执行 1 像素微滑动（经 BasePage.swipe 兼容三端），模拟触屏重置息屏倒计时
-                    size = self.driver.get_window_size()
+                    size = self.get_window_size_cached()
                     center_x = int(size['width'] * 0.1)
                     center_y = int(size['height'] * 0.5)
                     self.swipe(center_x, center_y, center_x, center_y + 1, duration=100)

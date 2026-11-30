@@ -1,5 +1,4 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from selenium.webdriver.common.by import By
 
 
 class _CommonLoactroAndroid:

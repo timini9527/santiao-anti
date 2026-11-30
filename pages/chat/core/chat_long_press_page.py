@@ -1,10 +1,8 @@
-import allure
 import time
 import os
 from typing import Optional
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
-from locators.chat.core.chat_locator import ChatLocator
 from locators.chat.core.chat_long_press_locator import ChatLongPressLocator
 from utils.cv_recognition.ocr_utils import OcrUtils
 from utils.cv_recognition.ocr_helper import OCRHelper
