@@ -574,12 +574,24 @@ class MainWindow(QMainWindow):
             restart_args.append(f"--restart-from-pid={os.getpid()}")
 
             # 3. 独立拉起新进程并退出当前应用
+            from desktop_app.core.operation_logger import log_user_op
+            log_user_op("主控制台", "热重启应用", f"program={os.path.basename(str(program))}")
             QProcess.startDetached(program, restart_args)
             QApplication.quit()
         except Exception:
             pass
 
     def _switch_page(self, index: int):
+        _page_names = {
+            0: "移动端自动化",
+            1: "Web自动化",
+            2: "接口自动化",
+            3: "设备中心",
+            4: "测试报告",
+            5: "UI审查器",
+        }
+        from desktop_app.core.operation_logger import log_user_op
+        log_user_op("主控制台", "切换页面", f"{index}:{_page_names.get(index, '未知页')}")
         self.stacked_widget.setCurrentIndex(index)
         if index == 0:
             if hasattr(self.page_mobile, "top_status_pill"):
@@ -626,6 +638,8 @@ class MainWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event):
+        from desktop_app.core.operation_logger import log_user_op
+        log_user_op("主控制台", "关闭主窗口")
         is_max = self.isMaximized()
         desktop_config.set("window", "maximized", is_max)
         if is_max:
@@ -647,6 +661,29 @@ class MainWindow(QMainWindow):
             self.page_mobile.save_layout_state()
 
         desktop_config.save()
+
+        # 主窗口关闭前主动回收内嵌子页面的后台 QThread，避免退出瞬间触发 Qt6 0xc0000409 强退
+        insp = getattr(getattr(self, "page_inspector", None), "inspector", None)
+        if insp is not None and hasattr(insp, "shutdown"):
+            try:
+                insp.shutdown()
+            except Exception:
+                pass
+
+        pm = getattr(self, "page_mobile", None)
+        if pm is not None:
+            for attr in ("worker", "_env_installer_thread", "_wda_thread"):
+                th = getattr(pm, attr, None)
+                if th is not None:
+                    try:
+                        if th.isRunning():
+                            if hasattr(th, "stop"):
+                                th.stop()
+                            else:
+                                th.quit()
+                            th.wait(1500)
+                    except Exception:
+                        pass
 
         # 主窗口关闭时，确保彻底清理所有残留顶层窗口 (如未退出的启动闪屏、浮动模态等)
         from PyQt6.QtWidgets import QApplication

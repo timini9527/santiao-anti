@@ -2378,6 +2378,8 @@ class MobilePage(QWidget):
 
         # 看板展示动态实时运行中状态
         self.allure_dashboard.set_running_state(display_name)
+        from desktop_app.core.operation_logger import log_user_op
+        log_user_op("测试执行", "启动测试任务", f"type={self.current_run_type}, target={target_nodeid or 'ALL'}")
 
         self.worker = TestExecutionWorker(cfg)
         self.worker.log_signal.connect(self.append_log)
@@ -2387,6 +2389,8 @@ class MobilePage(QWidget):
 
     def stop_current_test(self):
         if self.worker and self.worker.isRunning():
+            from desktop_app.core.operation_logger import log_user_op
+            log_user_op("测试执行", "中止测试任务")
             self.worker.stop()
             self.append_log("\n🛑 正在向进程树发送强制终止信号...")
 
@@ -2624,6 +2628,8 @@ class MobilePage(QWidget):
             sync_item(self.tree.topLevelItem(i))
 
     def _on_worker_finished(self, exit_code: int, report_dir: str):
+        from desktop_app.core.operation_logger import log_user_op
+        log_user_op("测试执行", "测试任务结束", f"exit_code={exit_code}")
         self.btn_run.setEnabled(True)
         self.btn_stop.setEnabled(False)
 

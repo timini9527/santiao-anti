@@ -418,6 +418,7 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=desktop_app.core.device_manager",
         "--hidden-import=desktop_app.core.test_collector",
         "--hidden-import=desktop_app.core.test_runner",
+        "--hidden-import=desktop_app.core.operation_logger",
         "--hidden-import=desktop_app.ui",
         "--hidden-import=desktop_app.ui.main_window",
         "--hidden-import=desktop_app.ui.mobile_page",

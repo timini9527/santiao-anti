@@ -177,19 +177,145 @@ if getattr(sys, "frozen", False) and os.path.isdir(os.path.join(PROJECT_ROOT, "d
         pass
 
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QtMsgType, qInstallMessageHandler
 from PyQt6.QtGui import QFont
 
+from desktop_app.core.paths import WRITABLE_ROOT
 from desktop_app.style import LIGHT_LUXURY_QSS
 from desktop_app.ui.main_window import MainWindow
+
+_CRASH_LOG_FP = None
+_CRASH_LOG_PATH: str = ""
+_APP_LOG_PATH: str = ""
+_PREV_QT_MSG_HANDLER = None
+
+
+def _write_crash_record(title: str, body: str) -> None:
+    """将致命错误或堆栈同步刷盘至 logs/desktop_crash.log，确保闪退前落盘可见。"""
+    import datetime
+
+    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    text = f"\n==================== [{ts}] {title} ====================\n{body.rstrip()}\n"
+    if _CRASH_LOG_FP is not None:
+        try:
+            _CRASH_LOG_FP.write(text)
+            _CRASH_LOG_FP.flush()
+            return
+        except Exception:
+            pass
+    if _CRASH_LOG_PATH:
+        try:
+            with open(_CRASH_LOG_PATH, "a", encoding="utf-8", errors="replace") as fp:
+                fp.write(text)
+                fp.flush()
+        except Exception:
+            pass
+
+
+def _setup_desktop_logging() -> None:
+    """初始化桌面控制台滚动运行日志 (desktop_app.log) 与崩溃追踪日志 (desktop_crash.log)。"""
+    global _CRASH_LOG_FP, _CRASH_LOG_PATH, _APP_LOG_PATH, _PREV_QT_MSG_HANDLER
+    import faulthandler
+    import logging
+    import threading
+    import traceback
+    from logging.handlers import RotatingFileHandler
+
+    log_dir = os.path.join(WRITABLE_ROOT, "logs")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+    except Exception:
+        return
+
+    _APP_LOG_PATH = os.path.join(log_dir, "desktop_app.log")
+    _CRASH_LOG_PATH = os.path.join(log_dir, "desktop_crash.log")
+
+    # 1. 配置滚动运行日志 (单文件上限 5MB，保留 3 份)
+    try:
+        root_logger = logging.getLogger()
+        has_app_handler = any(
+            getattr(h, "baseFilename", "").lower() == os.path.abspath(_APP_LOG_PATH).lower()
+            for h in root_logger.handlers
+        )
+        if not has_app_handler:
+            fh = RotatingFileHandler(
+                _APP_LOG_PATH,
+                maxBytes=5 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+            )
+            fh.setFormatter(
+                logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] [%(threadName)s] %(message)s")
+            )
+            root_logger.addHandler(fh)
+            if root_logger.level == logging.NOTSET or root_logger.level > logging.INFO:
+                root_logger.setLevel(logging.INFO)
+        logging.getLogger("DesktopApp").info(
+            "桌面端启动 | PID=%s | frozen=%s | Python=%s | WRITABLE_ROOT=%s",
+            os.getpid(),
+            getattr(sys, "frozen", False),
+            sys.version.split()[0],
+            WRITABLE_ROOT,
+        )
+    except Exception:
+        pass
+
+    # 2. 开启 faulthandler，在 C/C++ 底层崩溃 (SIGSEGV / SIGABRT / 0xc0000409) 时刷盘全线程调用栈
+    try:
+        _CRASH_LOG_FP = open(_CRASH_LOG_PATH, "a", encoding="utf-8", errors="replace")
+        faulthandler.enable(file=_CRASH_LOG_FP, all_threads=True)
+    except Exception:
+        _CRASH_LOG_FP = None
+
+    # 3. 捕获后台 Python 线程未处理异常
+    def _thread_excepthook(args) -> None:
+        tb_text = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+        thread_name = getattr(args.thread, "name", "unknown")
+        logging.getLogger("DesktopApp").error("[后台线程未捕获异常 %s]\n%s", thread_name, tb_text)
+        _write_crash_record(f"ThreadException ({thread_name})", tb_text)
+
+    threading.excepthook = _thread_excepthook
+
+    # 4. 捕获 Qt C++ 层 Warning / Critical / Fatal 消息（含 QThread 析构警告与 qFatal）
+    def _qt_message_handler(msg_type, context, message: str) -> None:
+        try:
+            loc = ""
+            if context and getattr(context, "file", None):
+                loc = f" ({context.file}:{context.line})"
+            full_msg = f"{message}{loc}"
+            qt_logger = logging.getLogger("QtRuntime")
+            if msg_type == QtMsgType.QtFatalMsg:
+                py_stack = "".join(traceback.format_stack())
+                qt_logger.critical("[QtFatal] %s", full_msg)
+                _write_crash_record("QtFatalMsg", f"{full_msg}\n\nPython Stack:\n{py_stack}")
+            elif msg_type == QtMsgType.QtCriticalMsg:
+                qt_logger.error("[QtCritical] %s", full_msg)
+                _write_crash_record("QtCriticalMsg", full_msg)
+            elif msg_type == QtMsgType.QtWarningMsg:
+                qt_logger.warning("[QtWarning] %s", full_msg)
+        except Exception:
+            pass
+
+    _PREV_QT_MSG_HANDLER = qInstallMessageHandler(_qt_message_handler)
+
 
 def handle_exception(exc_type, exc_value, exc_traceback):
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc_value, exc_traceback)
         return
+    import logging
     import traceback
     err_msg = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
-    print(err_msg, file=sys.stderr)
+    try:
+        logging.getLogger("DesktopApp").critical("[主线程未捕获异常]\n%s", err_msg)
+    except Exception:
+        pass
+    _write_crash_record("UncaughtException", err_msg)
+    try:
+        if sys.stderr is not None:
+            print(err_msg, file=sys.stderr)
+    except Exception:
+        pass
     try:
         from PyQt6.QtWidgets import QMessageBox, QSplashScreen
         from PyQt6.QtCore import Qt
@@ -207,7 +333,8 @@ def handle_exception(exc_type, exc_value, exc_traceback):
         msg_box = QMessageBox()
         msg_box.setIcon(QMessageBox.Icon.Critical)
         msg_box.setWindowTitle("程序运行异常")
-        msg_box.setText(f"检测到启动错误:\n\n{err_msg}")
+        log_hint = f"\n\n完整崩溃日志已保存至:\n{_CRASH_LOG_PATH}" if _CRASH_LOG_PATH else ""
+        msg_box.setText(f"检测到运行错误:\n\n{err_msg}{log_hint}")
         msg_box.setStandardButtons(QMessageBox.StandardButton.Ok)
 
         # 强制设置置顶标志
@@ -431,6 +558,16 @@ def run_app():
     if icon_path:
         app.setWindowIcon(QIcon(icon_path))
 
+    # 初始化桌面控制台运行日志与崩溃追踪 (desktop_app.log / desktop_crash.log)
+    _setup_desktop_logging()
+
+    # 安装全局轻量级操作日志过滤器（仅记录按钮点击、选项切换与弹窗启闭）
+    try:
+        from desktop_app.core.operation_logger import install_operation_audit
+        install_operation_audit(app)
+    except Exception:
+        pass
+
     # 注册全局异常钩子
     sys.excepthook = handle_exception
 
@@ -481,7 +618,19 @@ def run_app():
     if sys.platform == "win32" and icon_path and icon_path.endswith(".ico") and window:
         apply_win32_window_icon(int(window.winId()), icon_path)
 
-    sys.exit(app.exec())
+    exit_code = app.exec()
+    try:
+        import logging
+        logging.getLogger("DesktopApp").info("桌面端正常退出 | PID=%s | exit_code=%s", os.getpid(), exit_code)
+        logging.shutdown()
+    except Exception:
+        pass
+    try:
+        if _CRASH_LOG_FP is not None:
+            _CRASH_LOG_FP.flush()
+    except Exception:
+        pass
+    sys.exit(exit_code)
 
 
 if __name__ == '__main__':

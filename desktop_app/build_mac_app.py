@@ -365,6 +365,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=desktop_app.core.devices",
         "--hidden-import=desktop_app.core.collector",
         "--hidden-import=desktop_app.core.paths",
+        "--hidden-import=desktop_app.core.operation_logger",
         "--hidden-import=PyQt6",
         "--hidden-import=PyQt6.QtCore",
         "--hidden-import=PyQt6.QtGui",
