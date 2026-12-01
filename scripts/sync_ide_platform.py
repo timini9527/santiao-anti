@@ -30,7 +30,8 @@ _PLATFORM_ATTR_MAP: Dict[str, str] = {
 _DEFAULT_PLATFORM_ORDER: List[str] = ["android", "ios", "harmonyos"]
 
 _CLASS_DEF_PATTERN = re.compile(
-    r"(class\s+\w+\()([^)]*?)(,\s*metaclass=DynamicLocatorMeta\):)"
+    r"(class\s+\w+\()([^)]*?)(,\s*metaclass=DynamicLocatorMeta\s*,?\s*\):)",
+    re.DOTALL,
 )
 
 
@@ -81,6 +82,11 @@ def _reorder_bases(
     for base in bases:
         if base not in reordered:
             reordered.append(base)
+
+    if "\n" in bases_str:
+        indent_match = re.search(r"\n([ \t]+)\w", bases_str)
+        indent = indent_match.group(1) if indent_match else "    "
+        return "\n" + indent + f",\n{indent}".join(reordered)
 
     return ", ".join(reordered)
 

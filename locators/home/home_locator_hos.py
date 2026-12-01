@@ -37,17 +37,23 @@ class _HomeLocatorHos:
     # 2. 搜索交互体系 (Search Bar & Overlay)
     # --------------------------------------------------------------------------
 
-    # 主页全局搜索栏入口 (原生 Search 组件直查)
-    SEARCH = HosBy.type_only("Search")
+    # 主页全局搜索栏入口按钮（Search 组件内置搜索图标原生 id 直查）
+    SEARCH = HosBy.id_only("__SearchField__Image__")
 
-    # 搜索输入框 (获取焦点后的编辑组件)
-    SEARCH_INPUT = (AppiumBy.XPATH, "//*[@id='__SearchField__'] | //TextInput | //Search")
+    # 搜索输入框（Search 组件内置 SearchField 原生 id 直查，直接返回原生 UiComponent 供输入）
+    SEARCH_INPUT = HosBy.id_only("__SearchField__")
 
-    # 搜索输入框内容一键清空按钮
-    SEARCH_CLEAR = (AppiumBy.XPATH, "//Button[@id='clear' or contains(@text, '清除')]")
+    # 搜索输入框内容一键清空按钮（仅在 __SearchField__ 有输入内容时才渲染的同级 Row/Image 清除图标）
+    SEARCH_CLEAR = (
+        AppiumBy.XPATH,
+        "//Stack[Search/SearchField[@id='__SearchField__' and @text!='']]/Row/Image",
+    )
 
-    # 搜索取消/退出按钮 (关闭搜索覆盖层回到主会话列表)
-    SEARCH_CANCEL = HosBy.text("取消")
+    # 搜索取消/退出按钮 (主页搜索覆盖层右下角圆形 × 按钮，仅在存在同级搜索 Column 覆盖层时匹配，兼容子页文字"取消")
+    SEARCH_CANCEL = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//RelativeContainer/Stack[__Common__ and Column]/Row/Stack[Search]/following-sibling::Stack"
+    )
 
 
 
@@ -57,6 +63,13 @@ class _HomeLocatorHos:
 
     # 底部主导航栏容器 (原生 Search 组件直查)
     BOTTOM = HosBy.type_only("Search")
+
+    # 主页双特征合并锚点（单次 XPath 探测左上角抽屉菜单或底部 Search 栏，并严格排除同级搜索覆盖层 Column 防止误判）
+    MAIN_PAGE_ANCHOR = (
+        AppiumBy.XPATH,
+        "(//NavDestinationContent//RelativeContainer/Stack[__Common__ and not(Column)]/__Common__//Row[2]/Column/Row/Stack/Image)[1]"
+        " | //NavDestinationContent//RelativeContainer/Stack[__Common__ and not(Column)]/Row/Stack/Search",
+    )
 
     # 底部展开分类菜单按钮 (未展开时跟在 Search 后的 Stack 节点)
     EXPAND_MENU = (

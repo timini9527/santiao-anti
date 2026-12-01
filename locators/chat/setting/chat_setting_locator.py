@@ -125,9 +125,9 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatSettingLocator(
-    _ChatSettingLocatorIos,
-    _ChatSettingLocatorAndroid,
     _ChatSettingLocatorHos,
+    _ChatSettingLocatorAndroid,
+    _ChatSettingLocatorIos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端单聊设置页面（聊天信息）定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""

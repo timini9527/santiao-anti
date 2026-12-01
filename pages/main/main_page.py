@@ -2,6 +2,7 @@ import time
 from common.base_page import BasePage
 from core.driver_factory import activate_driver_app, is_driver_app_in_foreground
 from core.logger_utils import logger, LogIcon
+from locators.common.common_locator import CommonLocator
 from locators.home.home_locator import HomeLocator
 from locators.home.side_slip_locator import SideSlipLocator
 
@@ -41,7 +42,8 @@ class MainPage(BasePage):
         """
         判断当前是否已处于主页面：
         双特征精准识别（左上角抽屉按钮 或 底部主导航栏），确保 100% 不漏判、不误判；
-        iOS 端优先走合并锚点 MAIN_PAGE_ANCHOR 单次查询，避免非主页时串行两次超时。
+        iOS / HarmonyOS 优先走合并锚点 MAIN_PAGE_ANCHOR 单次查询，避免非主页时串行两次超时
+        （HarmonyOS 使用 find_elements 走单次 dumpLayout 快路径，避开 find_element 5s 内部轮询）。
         """
         if self._platform_name == "ios":
             return (
@@ -52,6 +54,15 @@ class MainPage(BasePage):
                     expect_missing=True,
                 )
                 is not None
+            )
+        if self._platform_name == "harmonyos":
+            return bool(
+                self.find_elements(
+                    HomeLocator.MAIN_PAGE_ANCHOR,
+                    timeout=timeout,
+                    raise_exception=raise_exception,
+                    expect_missing=True,
+                )
             )
         if bool(self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)):
             return True
@@ -94,6 +105,43 @@ class MainPage(BasePage):
             return False
         return True
 
+    def _step_back_harmonyos(self, timeout: float = 0.2) -> None:
+        """
+        鸿蒙单步归位回退：
+        1. 用 find_elements 单次快查顶部返回按钮（避开 find_element 5s XPath 内部轮询），命中直接点击；
+        2. 无顶部返回按钮时检测搜索覆盖层右下角 × / 取消按钮，直接点击关闭搜索覆盖层；
+        3. 仍未命中时回落系统返回。
+        """
+        back_els = self.find_elements(
+            CommonLocator.TOP_IV_BACK_BTN,
+            condition="visibility",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if back_els:
+            self.click_element(back_els[0], desc="顶部 UI 返回按钮")
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 通过顶部 UI 返回按钮安全回退")
+            if timeout > 0:
+                time.sleep(timeout)
+            return
+
+        cancel_els = self.find_elements(
+            HomeLocator.SEARCH_CANCEL,
+            condition="visibility",
+            timeout=0.1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if cancel_els:
+            self.click_element(cancel_els[0], desc="搜索覆盖层关闭按钮")
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到搜索覆盖层，已点击关闭按钮退出搜索")
+            if timeout > 0:
+                time.sleep(timeout)
+            return
+
+        self.back(prefer_ui=False, timeout=timeout)
+
     def go_to_main_page(self, timeout: float = 0.8, raise_exception: bool = False, max_retries: int = 5) -> bool:
         """
         [工业级完美] 全局主页无损直达引擎 (平滑微回退优先 + 栈恢复兜底)：
@@ -119,7 +167,10 @@ class MainPage(BasePage):
                         logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑收起侧滑抽屉后已归位主页面 (零闪烁)")
                         return True
                     continue
-                self.back(timeout=0.2)
+                if self._platform_name == "harmonyos":
+                    self._step_back_harmonyos(timeout=0.2)
+                else:
+                    self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑第 {step + 1} 次退回已成功归位主页面 (零闪烁)")
                     return True

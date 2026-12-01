@@ -10,6 +10,15 @@
     },
     "commentTranslate.hover.enabled": true,
     "workbench.auxiliaryActivityBar.location": "top",
+    "runOnSave.commands": [
+        {
+            "match": "config[/\\\\]devices\\.yaml$",
+            "command": "python \"${workspaceFolder}/scripts/sync_ide_platform.py\"",
+            "runIn": "backend",
+            "runningStatusMessage": "正在同步跨端定位器跳转平台...",
+            "finishStatusMessage": "跨端定位器跳转平台已同步"
+        }
+    ],
     "emeraldwalk.runonsave": {
         "commands": [
             {

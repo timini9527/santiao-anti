@@ -918,13 +918,28 @@ class SearchElementDialog(QDialog):
         try:
             if strategy == "id":
                 for c in self.flat_components:
-                    cid = c.get("id", "")
+                    cid = str(c.get("id", "") or "")
                     raw_attrs = c.get("raw_attributes", {}) or c.get("raw", {})
-                    raw_id = raw_attrs.get("resource-id", "") or raw_attrs.get("name", "") or raw_attrs.get("id", "")
-                    raw_label = raw_attrs.get("label", "") if self.platform == "ios" else ""
-                    raw_ident = raw_attrs.get("identifier", "") if self.platform == "ios" else ""
-                    targets = [t for t in (cid, raw_id, raw_label, raw_ident) if t]
-                    if any(val_lower == t.lower() or val_lower in t.lower() for t in targets):
+                    if self.platform == "android":
+                        raw_id = str(raw_attrs.get("resource-id", "") or raw_attrs.get("id", "") or "")
+                        targets = [t for t in (cid, raw_id) if t]
+                        # Android AppiumBy.ID 支持完整 resource-id 精确匹配或省略包名前缀的 ':id/<short_id>' 精确后缀匹配
+                        is_hit = any(
+                            t == val or (":id/" not in val and t.endswith(f":id/{val}"))
+                            for t in targets
+                        )
+                    elif self.platform == "ios":
+                        raw_id = str(raw_attrs.get("name", "") or raw_attrs.get("id", "") or "")
+                        raw_label = str(raw_attrs.get("label", "") or "")
+                        raw_ident = str(raw_attrs.get("identifier", "") or "")
+                        targets = [t for t in (cid, raw_id, raw_label, raw_ident) if t]
+                        is_hit = any(t == val for t in targets)
+                    else:
+                        # 鸿蒙 By.id / AppiumBy.ID 严格精确匹配组件 id / key，不做子串模糊包含
+                        raw_id = str(raw_attrs.get("id", "") or raw_attrs.get("key", "") or "")
+                        targets = [t for t in (cid, raw_id) if t]
+                        is_hit = any(t == val for t in targets)
+                    if is_hit:
                         matched.append(c)
             elif strategy == "accessibility id":
                 for c in self.flat_components:

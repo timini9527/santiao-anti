@@ -145,9 +145,19 @@ class HomePage(BasePage):
 
     # 主页 - 点击搜索清除
     def click_search_clear(self, timeout: int = 2) -> None:
-        """ 主页 - 点击搜索清除 """
+        """ 主页 - 点击搜索清除（清除按钮仅在输入框有内容时显示，未出现时安全跳过） """
         logger.info(f"{LogIcon.ACTION} 主页 - 点击清理搜索")
-        self.click(HomeLocator.SEARCH_CLEAR, force_wait=True, timeout=timeout)
+        clear_btn = self.find_element(
+            HomeLocator.SEARCH_CLEAR,
+            condition="clickable",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if clear_btn is not None:
+            self.click_element(clear_btn, desc="搜索清除按钮")
+        else:
+            logger.info(f"{LogIcon.STEP} 搜索输入框当前无内容，未显示清除按钮，跳过清理")
 
     # 主页 - 点击搜索取消/关闭
     def click_search_cancel(self, timeout: int = 2) -> None:
