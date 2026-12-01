@@ -454,7 +454,7 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 准备{'极速' if fast else '常规'}发送消息: {message}")
         self.input_text(message, fast=fast)
         self.click_send_button()
-        if self._platform_name == "ios":
+        if self._platform_name in ("ios", "harmonyos"):
             self.hide_keyboard_robust()
         if wait_time > 0:
             time.sleep(wait_time)
@@ -1914,11 +1914,14 @@ class ChatPage(BasePage):
         :param index: 撤回系统提示索引，默认为 -1 (最新一条)
         :return: (withmsg, smsg) -> (撤回提示文本, 上一条正常发送的文本消息内容)
         """
-        cmd_elements = self.find_elements(ChatLocator.CMD_MESSAGE_ITEM, timeout=2)
+        cmd_elements = self._normalize_message_order(
+            self.find_elements(ChatLocator.CMD_MESSAGE_ITEM, timeout=2) or []
+        )
         if not cmd_elements:
             logger.error(f"{LogIcon.FAIL} 未找到撤回等系统通知消息")
             return None
-        withmsg = cmd_elements[index].text if abs(index) <= len(cmd_elements) else cmd_elements[-1].text
+        target_cmd = cmd_elements[index] if abs(index) <= len(cmd_elements) else cmd_elements[-1]
+        withmsg = self.read_element_attr(target_cmd, "text") or target_cmd.text or ""
         normal_text_elements = self.get_message_elements('text', side='sent', expect_missing=True, limit_latest=1)
         smsg = (
             self.read_element_attr(normal_text_elements[-1], "text") or normal_text_elements[-1].text or ""
@@ -1994,8 +1997,10 @@ class ChatPage(BasePage):
     def get_all_cmd_notifications(self, timeout: int = 2) -> list[WebElement]:
         """CMD通知-获取聊天界面所有系统CMD通知消息: 包含撤回、截屏、进群消息、群聊等"""
         logger.info(f"{LogIcon.ACTION} 获取聊天界面所有系统 CMD 通知消息元素列表 (timeout={timeout}s)")
-        cmd_elems = self.find_elements(ChatLocator.CMD_MESSAGE_ITEM, timeout=timeout)
-        if not cmd_elems or len(cmd_elems) == 0:
+        cmd_elems = self._normalize_message_order(
+            self.find_elements(ChatLocator.CMD_MESSAGE_ITEM, timeout=timeout) or []
+        )
+        if not cmd_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到聊天界面中的CMD通知消息")
             return []
         logger.info(f"{LogIcon.FIND} 获取聊天界面所有CMD通知消息成功，数量为: {len(cmd_elems)}")
@@ -2007,7 +2012,7 @@ class ChatPage(BasePage):
         cmd_elems = self.get_all_cmd_notifications(timeout=timeout)
         if not cmd_elems:
             return [] if index is None else ""
-        cmd_texts = [cmd.text for cmd in cmd_elems]
+        cmd_texts = [self.read_element_attr(cmd, "text") or cmd.text or "" for cmd in cmd_elems]
         logger.info(f"{LogIcon.FIND} 获取聊天界面所有CMD通知消息texts内容: {cmd_texts}")
         if index is None:
             return cmd_texts

@@ -1485,12 +1485,12 @@ class SearchElementDialog(QDialog):
         for op, step_str in steps:
             axis_name = ""
             tag_and_pred = step_str
-            if "::" in step_str:
-                axis_parts = step_str.split("::", 1)
-                axis_name = axis_parts[0].strip().lower()
-                tag_and_pred = axis_parts[1].strip()
+            axis_match = re.match(r"^([^[\]('\"/]+)::(.*)$", step_str, re.DOTALL)
+            if axis_match:
+                axis_name = axis_match.group(1).strip().lower()
+                tag_and_pred = axis_match.group(2).strip()
 
-            m = re.match(r"^([a-zA-Z0-9_\-\*]+|\.\.|\.|node\(\)|text\(\))(.*)$", tag_and_pred)
+            m = re.match(r"^([a-zA-Z0-9_\-\*]+|\.\.|\.|node\(\)|text\(\))(.*)$", tag_and_pred, re.DOTALL)
             if not m:
                 raise ValueError(f"步进 '{step_str}' 节点名称格式非法")
             tag_name, predicate_str = m.group(1), m.group(2)
@@ -1606,9 +1606,131 @@ class SearchElementDialog(QDialog):
                             cand_results = [cand_results[-1]] if cand_results else []
                             continue
 
+                        def _strip_outer_parens(expr: str) -> str:
+                            s = expr.strip()
+                            while s.startswith("(") and s.endswith(")"):
+                                depth = 0
+                                in_sq = False
+                                in_dq = False
+                                wraps_all = True
+                                for idx_p, ch_p in enumerate(s):
+                                    if ch_p == "'" and not in_dq:
+                                        in_sq = not in_sq
+                                    elif ch_p == '"' and not in_sq:
+                                        in_dq = not in_dq
+                                    elif not in_sq and not in_dq:
+                                        if ch_p == "(":
+                                            depth += 1
+                                        elif ch_p == ")":
+                                            depth -= 1
+                                            if depth == 0 and idx_p < len(s) - 1:
+                                                wraps_all = False
+                                                break
+                                if wraps_all and depth == 0:
+                                    s = s[1:-1].strip()
+                                else:
+                                    break
+                            return s
+
+                        def _split_top_level_bool(expr: str, kw: str) -> List[str]:
+                            parts: List[str] = []
+                            buf_s: List[str] = []
+                            depth = 0
+                            b_depth = 0
+                            in_sq = False
+                            in_dq = False
+                            i_p = 0
+                            n_p = len(expr)
+                            kw_re = re.compile(rf"^\s+{kw}\s+", re.IGNORECASE)
+                            while i_p < n_p:
+                                ch_p = expr[i_p]
+                                if ch_p == "'" and not in_dq:
+                                    in_sq = not in_sq
+                                    buf_s.append(ch_p)
+                                    i_p += 1
+                                elif ch_p == '"' and not in_sq:
+                                    in_dq = not in_dq
+                                    buf_s.append(ch_p)
+                                    i_p += 1
+                                elif not in_sq and not in_dq:
+                                    if ch_p == "(":
+                                        depth += 1
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                    elif ch_p == ")":
+                                        depth = max(0, depth - 1)
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                    elif ch_p == "[":
+                                        b_depth += 1
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                    elif ch_p == "]":
+                                        b_depth = max(0, b_depth - 1)
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                    elif depth == 0 and b_depth == 0:
+                                        m_kw = kw_re.match(expr[i_p:])
+                                        if m_kw:
+                                            parts.append("".join(buf_s).strip())
+                                            buf_s = []
+                                            i_p += m_kw.end()
+                                            continue
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                    else:
+                                        buf_s.append(ch_p)
+                                        i_p += 1
+                                else:
+                                    buf_s.append(ch_p)
+                                    i_p += 1
+                            parts.append("".join(buf_s).strip())
+                            return parts
+
                         def _eval_atomic(el_node: ET.Element, p_str: str) -> bool:
-                            p_str = p_str.strip()
+                            p_str = _strip_outer_parens(p_str)
                             attrs = el_node.attrib
+
+                            m_not = re.match(r"^not\s*\((.*)\)$", p_str, re.IGNORECASE | re.DOTALL)
+                            if m_not:
+                                return not _eval_predicate(el_node, m_not.group(1))
+
+                            m_self = re.match(r"^self::([a-zA-Z0-9_\-\*]+)$", p_str, re.IGNORECASE)
+                            if m_self:
+                                target_t = m_self.group(1).lower()
+                                if target_t == "*":
+                                    return True
+                                cur_tag = el_node.tag.lower()
+                                cur_full = str(attrs.get("full_type", "")).lower()
+                                cur_short = str(attrs.get("short_type", "")).lower() or cur_tag.replace("xcuielementtype", "").split(".")[-1]
+                                t_short = target_t.replace("xcuielementtype", "").split(".")[-1]
+                                return cur_tag == target_t or cur_full == target_t or cur_short == t_short
+
+                            m_strlen = re.match(
+                                r"^string-length\s*\(\s*(@[a-zA-Z0-9_\-]+|text\(\))\s*\)\s*(=|!=|<=|>=|<|>)\s*(\d+)$",
+                                p_str,
+                                re.IGNORECASE,
+                            )
+                            if m_strlen:
+                                target_k, cmp_op, num_s = m_strlen.group(1), m_strlen.group(2), int(m_strlen.group(3))
+                                actual_val = (
+                                    (attrs.get("text", "") or attrs.get("label", "") or (el_node.text or ""))
+                                    if target_k == "text()"
+                                    else attrs.get(target_k[1:], "")
+                                )
+                                actual_len = len(str(actual_val))
+                                if cmp_op == "=":
+                                    return actual_len == num_s
+                                if cmp_op == "!=":
+                                    return actual_len != num_s
+                                if cmp_op == "<=":
+                                    return actual_len <= num_s
+                                if cmp_op == ">=":
+                                    return actual_len >= num_s
+                                if cmp_op == "<":
+                                    return actual_len < num_s
+                                return actual_len > num_s
+
                             m_contains = re.match(
                                 r"^contains\s*\(\s*(@[a-zA-Z0-9_\-]+|text\(\))\s*,\s*['\"](.*?)['\"]\s*\)$",
                                 p_str,
@@ -1641,15 +1763,16 @@ class SearchElementDialog(QDialog):
                                 except Exception:
                                     return False
 
-                            m_eq = re.match(r"^@([a-zA-Z0-9_\-]+)\s*=\s*['\"](.*?)['\"]$", p_str)
+                            m_eq = re.match(r"^@([a-zA-Z0-9_\-]+)\s*(=|!=)\s*['\"](.*?)['\"]$", p_str)
                             if m_eq:
-                                attr_k, attr_v = m_eq.group(1), m_eq.group(2)
+                                attr_k, cmp_op, attr_v = m_eq.group(1), m_eq.group(2), m_eq.group(3)
                                 actual_v = attrs.get(attr_k, "")
                                 if not actual_v and attr_k in ("id", "resource-id", "name"):
                                     actual_v = attrs.get("id") or attrs.get("resource-id") or attrs.get("name") or ""
                                 elif not actual_v and attr_k in ("text", "label", "value"):
                                     actual_v = attrs.get("text") or attrs.get("label") or attrs.get("value") or ""
-                                return str(actual_v) == attr_v
+                                is_eq = str(actual_v) == attr_v
+                                return is_eq if cmp_op == "=" else not is_eq
 
                             if p_str.startswith("@"):
                                 return bool(p_str[1:] in attrs and attrs[p_str[1:]])
@@ -1663,11 +1786,13 @@ class SearchElementDialog(QDialog):
                             return any(sub.tag.lower() == p_str.lower() for sub in el_node.iter() if sub is not el_node)
 
                         def _eval_predicate(el_node: ET.Element, p_str: str) -> bool:
-                            p_str = p_str.strip()
-                            if " or " in p_str:
-                                return any(_eval_predicate(el_node, b) for b in re.split(r"\s+or\s+", p_str))
-                            if " and " in p_str:
-                                return all(_eval_predicate(el_node, b) for b in re.split(r"\s+and\s+", p_str))
+                            p_str = _strip_outer_parens(p_str)
+                            or_parts = _split_top_level_bool(p_str, "or")
+                            if len(or_parts) > 1:
+                                return any(_eval_predicate(el_node, b) for b in or_parts)
+                            and_parts = _split_top_level_bool(p_str, "and")
+                            if len(and_parts) > 1:
+                                return all(_eval_predicate(el_node, b) for b in and_parts)
                             return _eval_atomic(el_node, p_str)
 
                         cand_results = [el for el in cand_results if _eval_predicate(el, pred)]

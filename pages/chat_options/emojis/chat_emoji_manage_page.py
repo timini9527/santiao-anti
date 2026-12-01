@@ -3,7 +3,7 @@ import random
 from typing import Tuple, List, Optional
 from core.logger_utils import logger, LogIcon
 from selenium.webdriver.remote.webelement import WebElement
-from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
+from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
 
 
@@ -15,42 +15,42 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
     def click_back_btn(self) -> None:
         """ 点击返回按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击返回按钮...")
-        self.click(ChatEmojiLocator.TOP_IV_BACK_BTN)
+        self.click(_ChatEmojiLocator.TOP_IV_BACK_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击返回按钮完成")
     
     # 点击右上角 整理/取消 按钮
     def click_right_btn(self) -> None:
         """ 点击右上角 整理/取消 按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击右上角 整理/取消 按钮...")
-        self.click(ChatEmojiLocator.COLLECT_RIGHT_BTN)
+        self.click(_ChatEmojiLocator.COLLECT_RIGHT_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击右上角 整理/取消 按钮完成")
     
     # 点击移动按钮
     def click_move_btn(self) -> None:
         """ 点击移动按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击移动按钮...")
-        self.click(ChatEmojiLocator.COLLECT_MOVE_BTN)
+        self.click(_ChatEmojiLocator.COLLECT_MOVE_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击移动按钮完成")
     
     # 点击删除按钮
     def click_del_btn(self) -> None:
         """ 点击删除按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击删除按钮...")
-        self.click(ChatEmojiLocator.COLLECT_DEL_BTN)
+        self.click(_ChatEmojiLocator.COLLECT_DEL_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击删除按钮完成")
     
     # 点击二次删除确认按钮
     def click_del_confirm_btn(self) -> None:
         """ 点击二次删除确认按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击二次删除确认按钮...")
-        self.click(ChatEmojiLocator.COLLECT_DEL_CONFIRM_BTN)
+        self.click(_ChatEmojiLocator.COLLECT_DEL_CONFIRM_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击二次删除确认按钮完成")
     
     # 点击二次删除取消按钮
     def click_del_cancel_btn(self) -> None:
         """ 点击二次删除取消按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击二次删除取消按钮...")
-        self.click(ChatEmojiLocator.COLLECT_DEL_CANCEL_BTN)
+        self.click(_ChatEmojiLocator.COLLECT_DEL_CANCEL_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击二次删除取消按钮完成")
 
     # 【内部方法】 获取管理页面所有已添加的表情包数量
@@ -63,8 +63,8 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
         logger.info(f"{LogIcon.FIND} 获取管理页面所有已添加的表情包数量...")
         # 1. 获取布局度量数据
         metrics = self.get_grid_layout_metrics(
-            ChatEmojiLocator.COLLECT_LIST_CONTAINER, 
-            ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM
+            _ChatEmojiLocator.COLLECT_LIST_CONTAINER, 
+            _ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM
         )
         if not metrics:
             return [], 0
@@ -75,7 +75,7 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
         item_height = metrics['item_height']
         logger.info(f"{LogIcon.FIND} 计算屏幕可显示表情包数量: {pkg_count}")
 
-        added_pkg_items = self.find_elements(ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM)
+        added_pkg_items = self.find_elements(_ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM)
 
         if len(added_pkg_items) < pkg_count:
             logger.info(f"{LogIcon.FIND} 计算出的表情包数量: {len(added_pkg_items)}")
@@ -96,7 +96,7 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
                 logger.debug(f"{LogIcon.FIND} Step {step+1}: 向上步进滑动 {stride_y}px")
                 self.swipe_by_offset(rect=list_container_rect, x_offset=0, y_offset=-stride_y, duration=600)
                 time.sleep(0.5)
-                added_pkg_items_news = self.find_elements(ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM)
+                added_pkg_items_news = self.find_elements(_ChatEmojiLocator.COLLECT_EMOJI_PKG_ITEM)
                 swipe_count += len(added_pkg_items_news)
             self.swipe_page_quickly(slid_type='up')
             final_total = swipe_count + len(added_pkg_items) - 1

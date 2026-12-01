@@ -1,7 +1,7 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class GroupCreateLocator(CommonLocator):
+class _GroupCreateLocator(CommonLocator):
     """发起群聊页面定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

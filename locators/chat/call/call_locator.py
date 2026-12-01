@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class CallLocator(CommonLocator):
+class _CallLocator(CommonLocator):
     """
     音视频通话全屏页面元素定位器 (AVChat / Video & Voice Call Activity)
     覆盖主叫呼叫、被叫振铃、接听通话中的控制项与状态提示

@@ -3,7 +3,7 @@ import time
 from typing import Any, List
 
 from core.logger_utils import logger, LogIcon
-from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
+from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
 from common.toast_enums import ToastMsg
 
@@ -16,7 +16,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
     # 获取添加成功弹窗
     def get_add_success_toast(self) -> str:
         """  获取添加成功弹窗   """
-        toast = self.get_attribute(ChatEmojiLocator.ADD_SUCCESS_TOAST, 'text')
+        toast = self.get_attribute(_ChatEmojiLocator.ADD_SUCCESS_TOAST, 'text')
         logger.info(f"{LogIcon.SUCCESS} 添加成功弹窗: {toast}")
         return toast
 
@@ -32,7 +32,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
         # 1. 视条件获取名字元素及拼装基础字典
         names_data = []
         if query_type in ["name", "both"]:
-            name_elems = self.find_elements(ChatEmojiLocator.EMOJI_PACKAGE_NOT_ADDED_NAME, 'visibility', timeout=2)
+            name_elems = self.find_elements(_ChatEmojiLocator.EMOJI_PACKAGE_NOT_ADDED_NAME, 'visibility', timeout=2)
             if not name_elems:
                 logger.warning(f"{LogIcon.WARN} 未找到表情包名称")
                 return []
@@ -51,7 +51,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
         # 3. 视条件获取按钮元素
         btns_data = []
         if query_type in ["btn", "both"]:
-            btn_elems = self.find_elements(ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN, 'visibility', timeout=3)
+            btn_elems = self.find_elements(_ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN, 'visibility', timeout=3)
             if not btn_elems:
                 logger.warning(f"{LogIcon.WARN} 未找到表情包相关按钮")
                 return []
@@ -161,7 +161,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 time.sleep(0.5)
                 
                 # 进入详情后，点击详情页上的添加按钮
-                self.click(ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN)
+                self.click(_ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN)
                 added_pkg_names.append(pkg_name)
 
                 # 获取 toast 消息并记录状态
@@ -225,7 +225,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
             attempts += 1
 
             # 越界判定，如果此时要求点击的相对索引已经越出现有屏幕上的图标数量，向反方向滑动
-            icons = self.find_elements(ChatEmojiLocator.EMOJI_TOP_MENU_ITEM)
+            icons = self.find_elements(_ChatEmojiLocator.EMOJI_TOP_MENU_ITEM)
             if not icons:
                 logger.warning(f"{LogIcon.WARN} 当前屏幕未识别到任何表情包图标。")
                 break

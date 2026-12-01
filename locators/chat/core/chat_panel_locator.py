@@ -1,8 +1,8 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
-from locators.chat.call.call_locator import CallLocator
+from locators.chat.call.call_locator import _CallLocator
 
-class ChatPanelLocator(CommonLocator):
+class _ChatPanelLocator(CommonLocator):
     """聊天页面“+”号扩展面板的元素定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 
@@ -40,8 +40,8 @@ class ChatPanelLocator(CommonLocator):
     POP_DIALOG_MORE_ONE_BTN2 = (AppiumBy.ID, f'{PACKAGE_ID}/pop_dialog_more_one_btn2')          # 视频通话按钮
     BTN_CANCEL = (AppiumBy.ID, f'{PACKAGE_ID}/btn_cancel')                                      # 弹窗取消按钮
 
-    # 兼容性别名（全屏通话定位已解耦至 CallLocator）
-    IV_HANGUP = CallLocator.IV_HANGUP
+    # 兼容性别名（全屏通话定位已解耦至 _CallLocator）
+    IV_HANGUP = _CallLocator.IV_HANGUP
 
     @classmethod
     def get_panel_item_by_text(cls, text: str) -> tuple:

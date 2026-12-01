@@ -719,8 +719,8 @@ class BasePage:
         2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
         3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
         """
-        # 1. 软键盘若开启则先轻量收起（iOS 数字/密码键盘无默认收起键，hide_keyboard 易空等 6s+ 超时，直接跳过）
-        if self._platform_name != "ios":
+        # 1. 软键盘若开启则先轻量收起（仅 Android 支持标准 is_keyboard_shown/hide_keyboard；iOS/鸿蒙跳过避免超时或不支持报错）
+        if self._platform_name == "android":
             try:
                 if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
                     self.driver.hide_keyboard()
@@ -1499,20 +1499,49 @@ class BasePage:
             slid_type=slid_type,
         )
     
+    def _is_harmony_keyboard_shown(self) -> bool:
+        """通过鸿蒙 WindowManagerService 精准检测输入法软键盘窗口（Type=2105 / softKeyboard）是否处于可见态。"""
+        from core.driver_recovery import parse_harmony_visible_windows
+
+        wms_out = str(
+            self.driver.execute_script(
+                "mobile: shell",
+                {"command": "hidumper -s WindowManagerService -a '-a'"},
+            )
+            or ""
+        )
+        for win_name, _, win_type, _ in parse_harmony_visible_windows(wms_out):
+            if win_type == 2105 or win_name.lower().startswith("softkeyboard"):
+                return True
+        return False
+
     @allure.step("软键盘管理: 安全稳健收起软键盘")
     def hide_keyboard_robust(self, max_retries: int = 2) -> bool:
         """
-        [工业级稳健] 安全收起移动端软键盘 (支持 Android & iOS)：
-        1. 优先使用 Appium driver.hide_keyboard()；
-        2. 若抛出 UnknownError ("The software keyboard cannot be hidden")，在 Android 平台立即启用
-           系统返回键 KEYCODE_BACK (Keycode 4) 执行物理收起；
-        3. 循环轮询确认软键盘是否真正关闭，确保不会遗留键盘遮挡，同时严格避免无键盘时误触返回键退出页面。
+        [工业级稳健] 安全收起移动端软键盘 (支持 Android / iOS / HarmonyOS)：
+        1. HarmonyOS：appium-harmonyos-driver 未实现 is_keyboard_shown/hide_keyboard，先通过 WMS 窗口状态确认软键盘
+           确凿处于可见态，再调用 driver.back() 安全收起并复查确认，严格避免无键盘时误触返回退出页面；
+        2. Android / iOS：优先使用 Appium driver.hide_keyboard()，Android 失败时启用 KEYCODE_BACK (Keycode 4) 兜底；
+        3. 循环轮询确认软键盘是否真正关闭，确保不会遗留键盘遮挡。
         :return: 软键盘是否已成功收起 (若一开始就没有软键盘也返回 True)
         """
         if not hasattr(self, "driver") or not self.driver:
             return True
 
         try:
+            if self._platform_name == "harmonyos":
+                if not self._is_harmony_keyboard_shown():
+                    return True
+                logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到软键盘处于打开状态，正在安全收起...")
+                for attempt in range(max(1, int(max_retries))):
+                    self.driver.back()
+                    time.sleep(0.25)
+                    if not self._is_harmony_keyboard_shown():
+                        logger.info(f"{LogIcon.SUCCESS} [harmonyos] 软键盘已成功收起 (第 {attempt + 1} 次)")
+                        return True
+                logger.warning(f"{LogIcon.WARN} [harmonyos] 尝试多次收起软键盘后，软键盘状态依然为打开")
+                return False
+
             if not (hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown()):
                 return True
 
@@ -1524,7 +1553,7 @@ class BasePage:
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} driver.hide_keyboard() 执行受限: {e}")
 
-            # 方式 2: 仅 Android 启用系统 Keycode 4 (KEYCODE_BACK) 物理收起，防止 iOS/鸿蒙误触发页面返回
+            # 方式 2: 仅 Android 启用系统 Keycode 4 (KEYCODE_BACK) 物理收起，防止 iOS 误触发页面返回
             retries = 0
             while (
                 self._platform_name == "android"

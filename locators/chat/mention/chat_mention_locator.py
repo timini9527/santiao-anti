@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class ChatMentionLocator(CommonLocator):
+class _ChatMentionLocator(CommonLocator):
     """
     群聊@强提醒选人列表组件定位器 (Mention / At Member Picker)
     在群聊输入框输入 @ 符号后弹出的独立选人界面

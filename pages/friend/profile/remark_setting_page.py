@@ -1,6 +1,6 @@
 from typing import Union, List, Optional
 from common.base_page import BasePage
-from locators.friend.profile.contact_detail_locator import ContactDetailLocator
+from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
@@ -19,7 +19,7 @@ class RemarkSettingPage(BasePage):
         """ 好友详情页面 - 在一定时间内轮询获取标题，直到获取成功 """
         titles = [expected_title] if expected_title else ["好友资料"]
         logger.info(f"{LogIcon.WAIT} 🧐 [Action - ContactDetail] 等待好友详情页面加载 (预期标题: {titles}, 超时: {timeout}s)")
-        wait_finish = self.wait_for_element_text(ContactDetailLocator.TOP_TV_TITLE, expected_text=titles, timeout=timeout)
+        wait_finish = self.wait_for_element_text(_ContactDetailLocator.TOP_TV_TITLE, expected_text=titles, timeout=timeout)
         if wait_finish:
             logger.info(f"{LogIcon.SUCCESS} 🧐 [Action - ContactDetail] 好友详情页面 - 加载完成")
         else:
@@ -31,28 +31,28 @@ class RemarkSettingPage(BasePage):
     def click_tv_cancel(self) -> None:
         """ 资料页 - 点击取消按钮 """
         logger.info(f"{LogIcon.SETUP} 资料详情页 - 点击取消按钮")
-        self.click(ContactDetailLocator.TV_CANCEL)
+        self.click(_ContactDetailLocator.TV_CANCEL)
 
     # 好友资料页- 点击备注名
     def click_remark_name(self) -> None:
         """ 好友资料页 - 点击备注名 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击备注名")
-        self.click(ContactDetailLocator.REMARK_NAME_ITEM)
+        self.click(_ContactDetailLocator.REMARK_NAME_ITEM)
 
     # 好友资料页- 输入备注名
     def input_remark_name(self, remark_name: str) -> None:
         """ 好友资料页 - 输入备注名 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 输入备注名: {remark_name}")
-        self.send_keys(ContactDetailLocator.ET_REMARK, remark_name)
+        self.send_keys(_ContactDetailLocator.ET_REMARK, remark_name)
 
     # 好友资料页 - 清空备注名
     def clear_remark_name(self) -> None:
         """ 好友资料页 - 清空备注名 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 清空备注名")
         try:
-            self.click(ContactDetailLocator.IV_REMARK_CLEAR)
+            self.click(_ContactDetailLocator.IV_REMARK_CLEAR)
         except Exception:
-            elem = self.find_element(ContactDetailLocator.ET_REMARK, timeout=2, raise_exception=False)
+            elem = self.find_element(_ContactDetailLocator.ET_REMARK, timeout=2, raise_exception=False)
             if elem is not None:
                 self.clear_input_element(elem)
 
@@ -60,7 +60,7 @@ class RemarkSettingPage(BasePage):
     def get_remark_name(self) -> str:
         """ 好友资料页 - 获取备注名 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取备注名")
-        txt = self.get_attribute(ContactDetailLocator.ET_REMARK, "text")
+        txt = self.get_attribute(_ContactDetailLocator.ET_REMARK, "text")
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 好友资料页 - 获取备注名: {txt}")
         return txt or ""
         
@@ -68,7 +68,7 @@ class RemarkSettingPage(BasePage):
     def click_save(self) -> None:
         """ 好友资料页 - 点击保存 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击保存")
-        self.click(ContactDetailLocator.FB_DONE)
+        self.click(_ContactDetailLocator.FB_DONE)
         time.sleep(0.5)
     
     # =========================================================================
@@ -78,13 +78,13 @@ class RemarkSettingPage(BasePage):
     def click_phone_item(self) -> None:
         """ 好友资料页 - 点击电话 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击电话")
-        self.click(ContactDetailLocator.ITEM_PHONE)
+        self.click(_ContactDetailLocator.ITEM_PHONE)
 
     # 好友资料页 - 获取已添加的手机号码列表
     def get_phone_numbers(self) -> list[str]:
         """ 好友资料页 - 获取已添加的手机号码列表 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取已添加的手机号码列表")
-        str_phone_numbers = self.get_attribute(ContactDetailLocator.TV_PHONE_VALUE, "text")
+        str_phone_numbers = self.get_attribute(_ContactDetailLocator.TV_PHONE_VALUE, "text")
         if str_phone_numbers:
             phone_numbers = str_phone_numbers.split("，")
             logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 好友资料页 - 获取已添加的手机号码列表: {phone_numbers}")
@@ -96,7 +96,7 @@ class RemarkSettingPage(BasePage):
         """ 好友资料页 - 点击添加电话 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击添加电话")
         try:
-            self.click(ContactDetailLocator.IV_ADD_PHONE)
+            self.click(_ContactDetailLocator.IV_ADD_PHONE)
             return True
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友资料页 - 点击添加电话失败: {e}")
@@ -112,7 +112,7 @@ class RemarkSettingPage(BasePage):
         """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 输入电话[{index}]: {phone}")
         try:
-            elems = self.find_elements(ContactDetailLocator.ET_PHONE_VALUE)
+            elems = self.find_elements(_ContactDetailLocator.ET_PHONE_VALUE)
             if index < len(elems):
                 elem = elems[index]
                 self.click_element(elem)
@@ -134,9 +134,9 @@ class RemarkSettingPage(BasePage):
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取已输入的所有电话号码列表")
         phones = []
         try:
-            elems = self.find_elements(ContactDetailLocator.ET_PHONE_VALUE, timeout=2, raise_exception=raise_exception)
+            elems = self.find_elements(_ContactDetailLocator.ET_PHONE_VALUE, timeout=2, raise_exception=raise_exception)
             if not elems:
-                elems = self.find_elements(ContactDetailLocator.TV_PHONE_VALUE, timeout=2, raise_exception=raise_exception)
+                elems = self.find_elements(_ContactDetailLocator.TV_PHONE_VALUE, timeout=2, raise_exception=raise_exception)
             
             for el in elems:
                 val = el.text
@@ -153,12 +153,12 @@ class RemarkSettingPage(BasePage):
         """ 好友资料页 - 清除指定索引的电话号码 """
         logger.info(f"{LogIcon.SETUP} 准备清除第 {index} 个电话号码")
         try:
-            icons = self.find_elements(ContactDetailLocator.IV_PHONE_LEFT, raise_exception=False)
+            icons = self.find_elements(_ContactDetailLocator.IV_PHONE_LEFT, raise_exception=False)
             if index < len(icons):
                 icons[index].click()
                 logger.info(f"{LogIcon.SETUP} 点击第 {index} 个电话左侧删除图标")
                 time.sleep(0.3)
-                self.click(ContactDetailLocator.BTN_DELETE_PHONE, force_wait=True)
+                self.click(_ContactDetailLocator.BTN_DELETE_PHONE, force_wait=True)
                 logger.info(f"{LogIcon.SETUP} 点击电话删除确认按钮")
                 return True
             logger.error(f"{LogIcon.FAIL} 电话清除索引溢出: {index}")
@@ -172,11 +172,11 @@ class RemarkSettingPage(BasePage):
         """ 好友资料页 - 删除已添加的所有电话号码 """
         logger.info(f"{LogIcon.SETUP} 准备删除所有电话号码")
         try:
-            icons = self.find_elements(ContactDetailLocator.IV_PHONE_LEFT, raise_exception=False)
+            icons = self.find_elements(_ContactDetailLocator.IV_PHONE_LEFT, raise_exception=False)
             count = len(icons)
             for i in range(count):
-                self.click(ContactDetailLocator.IV_PHONE_LEFT, force_wait=True)
-                self.click(ContactDetailLocator.BTN_DELETE_PHONE, force_wait=True)
+                self.click(_ContactDetailLocator.IV_PHONE_LEFT, force_wait=True)
+                self.click(_ContactDetailLocator.BTN_DELETE_PHONE, force_wait=True)
                 time.sleep(0.5)
                 logger.info(f"{LogIcon.SETUP} 已删除第 {i+1} 个电话")
             logger.info(f"{LogIcon.SETUP} 已删除所有电话号码")
@@ -190,7 +190,7 @@ class RemarkSettingPage(BasePage):
         """ 好友资料页 - 检查添加电话按钮是否可见 """
         logger.info(f"{LogIcon.FIND} 检查添加电话按钮是否可见")
         try:
-            elem = self.find_element(ContactDetailLocator.IV_ADD_PHONE, timeout=2, raise_exception=raise_exception)
+            elem = self.find_element(_ContactDetailLocator.IV_ADD_PHONE, timeout=2, raise_exception=raise_exception)
             return elem.is_displayed()
         except Exception:
             return False
@@ -202,13 +202,13 @@ class RemarkSettingPage(BasePage):
     def click_tag_container(self) -> None:
         """ 好友资料页 - 点击标签容器 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击标签容器")
-        self.click(ContactDetailLocator.ITEM_TAG, timeout=2)
+        self.click(_ContactDetailLocator.ITEM_TAG, timeout=2)
 
     # 好友资料页 - 获取标签的值
     def get_tag_values(self) -> list[str]:
         """ 好友资料页 - 获取标签的值 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取好友资料页标签值")
-        tag_values = self.get_attribute(ContactDetailLocator.TV_TAG_VALUE, "text")
+        tag_values = self.get_attribute(_ContactDetailLocator.TV_TAG_VALUE, "text")
         if tag_values:
             tag_list = tag_values.split('，')
             logger.info(f"{LogIcon.SETUP} 好友资料页 - 获取标签的值: {tag_list}")
@@ -221,13 +221,13 @@ class RemarkSettingPage(BasePage):
     def click_tags(self) -> None:
         """ 好友资料页 - 点击标签入口 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击标签入口")
-        self.click(ContactDetailLocator.ITEM_TAG)
+        self.click(_ContactDetailLocator.ITEM_TAG)
     
     # 标签 - 等待标签页加载完成
     def wait_for_tag_page_load(self, timeout: int = 10) -> bool:
         """ 标签 - 等待标签选择页加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待标签选择页加载 (超时: {timeout}s)")
-        is_exist = self.is_element_exist(ContactDetailLocator.CHIP_GROUP, timeout=timeout)
+        is_exist = self.is_element_exist(_ContactDetailLocator.CHIP_GROUP, timeout=timeout)
         if is_exist:
             logger.info(f"{LogIcon.SUCCESS} 标签选择页加载完成")
         else:
@@ -239,11 +239,11 @@ class RemarkSettingPage(BasePage):
         """ 标签 - 获取标签页面的标签值 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取标签页面的标签值 (tag_type: {tag_type}, split_type: {split_type})")
         if tag_type == 0:
-            locator = ContactDetailLocator.TV_TAG_VALUE
+            locator = _ContactDetailLocator.TV_TAG_VALUE
         elif tag_type == 1:
-            locator = ContactDetailLocator.TV_PROFILE_TAG_VALUE
+            locator = _ContactDetailLocator.TV_PROFILE_TAG_VALUE
         elif tag_type == 2:
-            locator = ContactDetailLocator.TV_ADD_TAG
+            locator = _ContactDetailLocator.TV_ADD_TAG
         else:
             raise ValueError(f"❌ [Action - RemarkSetting] 标签类型不合法: {tag_type}")
         tags = self.get_attribute(locator, "text")
@@ -265,7 +265,7 @@ class RemarkSettingPage(BasePage):
         logger.info(f"{LogIcon.FIND} 获取标签元素 (tag_type: {tag_type}, tag_name: '{tag_name}')")
         if tag_type == 0:
             elems = self.find_elements(
-                ContactDetailLocator.CHIP_GROUP_TAG_TEXTVIEWS,
+                _ContactDetailLocator.CHIP_GROUP_TAG_TEXTVIEWS,
                 timeout=timeout,
                 raise_exception=raise_exception,
             )
@@ -275,7 +275,7 @@ class RemarkSettingPage(BasePage):
                 logger.warning(f"{LogIcon.WARN} 标签 - 未找到标签列表")
             return elems
 
-        locator = ContactDetailLocator.get_tag_element(tag_name)
+        locator = _ContactDetailLocator.get_tag_element(tag_name)
         elems = self.find_element(locator, timeout=timeout, raise_exception=raise_exception)
         if elems:
             logger.info(f"{LogIcon.SUCCESS} 标签 - 获取到 [{tag_name}] 标签的 WebElement")
@@ -401,31 +401,31 @@ class RemarkSettingPage(BasePage):
     def click_card_tag(self) -> None:
         """ 标签 - 点击标签资料卡 """
         logger.info(f"{LogIcon.SETUP} 标签 - 点击标签资料卡")
-        self.click(ContactDetailLocator.CARD_TAG)
+        self.click(_ContactDetailLocator.CARD_TAG)
                 
     # 标签 - 搜索框输入标签
     def input_search_tag(self, keyword: str) -> None:
         """ 标签 - 搜索框输入标签 """
         logger.info(f"{LogIcon.SETUP} 标签 - 搜索框输入标签: {keyword}")
-        self.send_keys(ContactDetailLocator.ET_SEARCH, keyword)
+        self.send_keys(_ContactDetailLocator.ET_SEARCH, keyword)
 
     # 标签 - 点击新建标签
     def click_add_new_tag(self) -> None:
         """ 标签 - 点击新建标签 """
         logger.info(f"{LogIcon.SETUP} 标签 - 点击新建标签")
-        self.click(ContactDetailLocator.LL_CREATE_TAG)
+        self.click(_ContactDetailLocator.LL_CREATE_TAG)
 
     # 标签 - 输入标签名称
     def input_tag_name(self, keyword: str) -> None:
         """ 标签 - 输入标签名称 """
         logger.info(f"{LogIcon.SETUP} 标签 - 输入标签名称: {keyword}")
-        self.send_keys(ContactDetailLocator.ET_TAG_NAME, keyword)
+        self.send_keys(_ContactDetailLocator.ET_TAG_NAME, keyword)
 
     # 标签 - 确认创建标签
     def click_create_done(self) -> None:
         """ 标签 - 确认创建标签 """
         logger.info(f"{LogIcon.SETUP} 标签 - 确认创建标签")
-        self.click(ContactDetailLocator.FB_CREATE_DONE)
+        self.click(_ContactDetailLocator.FB_CREATE_DONE)
 
     
     # =========================================================================
@@ -435,27 +435,27 @@ class RemarkSettingPage(BasePage):
     def click_memo(self) -> None:
         """ 好友资料页 - 点击备忘入口 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 点击备忘入口")
-        self.click(ContactDetailLocator.ITEM_MEMO)
+        self.click(_ContactDetailLocator.ITEM_MEMO)
     
     # 好友资料页 - 输入备忘描述
     def input_note(self, note: str) -> None:
         """ 好友资料页 - 输入备忘描述 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 输入备忘描述: {note}")
-        self.send_keys(ContactDetailLocator.ET_MEMO, note)
+        self.send_keys(_ContactDetailLocator.ET_MEMO, note)
 
     # 好友资料页 - 清空备忘描述
     def clear_note(self) -> None:
         """ 好友资料页 - 清空备忘描述 """
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 清空备忘描述")
-        self.click(ContactDetailLocator.IV_MEMO_CLEAR)
+        self.click(_ContactDetailLocator.IV_MEMO_CLEAR)
 
     # 好友资料页/设置备注页 - 获取备忘描述内容
     def get_note(self, raise_exception: bool = False) -> str:
         """ 设置备注页 - 获取备忘描述内容 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取备忘描述内容")
-        txt = self.get_attribute(ContactDetailLocator.TV_MEMO_VALUE, "text", raise_exception=raise_exception)
+        txt = self.get_attribute(_ContactDetailLocator.TV_MEMO_VALUE, "text", raise_exception=raise_exception)
         if not txt:
-            txt = self.get_attribute(ContactDetailLocator.ET_MEMO, "text", raise_exception=raise_exception)
+            txt = self.get_attribute(_ContactDetailLocator.ET_MEMO, "text", raise_exception=raise_exception)
         if not txt:
             logger.warning(f"{LogIcon.WARN} 设置备注页 - 未设置备忘描述")
             return ""
@@ -466,7 +466,7 @@ class RemarkSettingPage(BasePage):
     def get_profile_memo_value(self, raise_exception: bool = False) -> str:
         """ 好友资料卡 - 获取资料卡页面展示的备忘描述文本 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取资料卡页面展示的备忘描述文本")
-        txt = self.get_attribute(ContactDetailLocator.TV_PROFILE_MEMO_VALUE, "text", raise_exception=raise_exception)
+        txt = self.get_attribute(_ContactDetailLocator.TV_PROFILE_MEMO_VALUE, "text", raise_exception=raise_exception)
         if not txt:
             logger.warning(f"{LogIcon.WARN} 资料卡 - 未展示备忘描述")
             return ""
@@ -481,7 +481,7 @@ class RemarkSettingPage(BasePage):
         """ 共同群聊 - 获取共同群聊展示的数量 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取共同群聊展示的数量")
         try:
-            txt = self.get_attribute(ContactDetailLocator.TV_COMMON_GROUPS_VALUE, "text")
+            txt = self.get_attribute(_ContactDetailLocator.TV_COMMON_GROUPS_VALUE, "text")
             logger.info(f"{LogIcon.ACTION} 🧐 [Action - RemarkSetting] 共同群聊数量文本: {txt}")
             import re
             nums = re.findall(r'\d+', txt or "")
@@ -494,13 +494,13 @@ class RemarkSettingPage(BasePage):
     def click_common_groups(self) -> None:
         """ 共同群聊 - 点击共同群聊入口 """
         logger.info(f"{LogIcon.SETUP} 共同群聊 - 点击共同群聊入口")
-        self.click(ContactDetailLocator.ITEM_COMMON_GROUPS)
+        self.click(_ContactDetailLocator.ITEM_COMMON_GROUPS)
 
     # 共同群聊 - 等待共同群聊详情页加载完成
     def wait_for_common_groups_page_load(self, timeout: int = 10) -> bool:
         """ 共同群聊 - 等待共同群聊详情页加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待共同群聊详情页加载 (超时: {timeout}s)")
-        res = self.wait_for_element_text(ContactDetailLocator.TOP_TV_TITLE, "我们的共同群聊", timeout=timeout)
+        res = self.wait_for_element_text(_ContactDetailLocator.TOP_TV_TITLE, "我们的共同群聊", timeout=timeout)
         if res:
             logger.info(f"{LogIcon.SUCCESS} 共同群聊页加载完成")
         else:
@@ -511,13 +511,13 @@ class RemarkSettingPage(BasePage):
     def search_common_group(self, keyword: str) -> None:
         """ 共同群聊 - 输入关键字过滤共同群聊 """
         logger.info(f"{LogIcon.SETUP} 搜索共同群聊: '{keyword}'")
-        self.send_keys(ContactDetailLocator.ET_SEARCH, keyword)
+        self.send_keys(_ContactDetailLocator.ET_SEARCH, keyword)
 
     # 共同群聊 - 点击指定名称的共同群聊
     def click_common_group_by_name(self, group_name: str) -> bool:
         """ 共同群聊 - 点击指定名称的共同群聊 """
         logger.info(f"{LogIcon.SETUP} 准备点击共同群聊: '{group_name}'")
-        locator = ContactDetailLocator.get_common_group_by_name(group_name)
+        locator = _ContactDetailLocator.get_common_group_by_name(group_name)
         if self.is_element_exist(locator, timeout=2):
             self.click(locator)
             logger.info(f"{LogIcon.SETUP} 共同群聊 - 成功点击共同群聊: '{group_name}'")
@@ -529,7 +529,7 @@ class RemarkSettingPage(BasePage):
     def get_common_group_items(self) -> list[WebElement]:
         """ 共同群聊 - 获取共同群聊群聊列表Item """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取共同群聊列表Item")
-        elems = self.find_elements(ContactDetailLocator.COMMON_GROUP_ITEM_NAME, timeout=3, raise_exception=False)
+        elems = self.find_elements(_ContactDetailLocator.COMMON_GROUP_ITEM_NAME, timeout=3, raise_exception=False)
         if not elems:
             logger.warning(f"{LogIcon.WARN} 共同群聊列表为空")
             return []

@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class MomentsLocator:
+class _MomentsLocator:
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 
     # 顶部元素

@@ -7,6 +7,7 @@ import allure
 import pytest
 import pytest_check as check
 
+from common.cmd_msg_enums import CmdMsg
 from core.logger_utils import LogIcon, logger
 from pages.chat.core.chat_long_press_page import ChatLongPressPage
 from pages.chat.core.chat_page import ChatPage
@@ -389,6 +390,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
                 self.mainPage.go_to_main_page()
                 self.homePage.open_left_menu()
                 self.sideSlipPage.click_my_collection()
+                assert self.chatCollectionPage.wait_for_collection_page_load(), "❌ 我的收藏页面加载失败"
                 coll_text = self.chatCollectionPage.get_collection_text_content()
                 check.equal(coll_text, payload, f"❌ 收藏夹文本不一致，实际: '{coll_text}'，预期: '{payload}'")
             with allure.step("4. 删除本次测试产生的收藏内容"):
@@ -403,7 +405,10 @@ class TestSmokeChatLongPress(BaseSmokeChat):
                         self.mainPage.go_to_main_page()
                         self.homePage.open_left_menu()
                         self.sideSlipPage.click_my_collection()
-                        if self.chatCollectionPage.get_collection_text_content() == payload:
+                        if (
+                            self.chatCollectionPage.wait_for_collection_page_load(timeout=5)
+                            and self.chatCollectionPage.get_collection_text_content() == payload
+                        ):
                             self.collectionPage.del_collection_item(del_type="text", index=0)
                     except Exception as err:
                         logger.warning(f"{LogIcon.WARN} 后置清理删除收藏项失败: {err}")
@@ -457,7 +462,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             if withdraw_result is not None:
                 notice_msg, _ = withdraw_result
                 check.is_in(
-                    "撤回了一条消息",
+                    CmdMsg.RECALL_MESSAGE,
                     notice_msg,
-                    f"❌ 聊天流中未发现'撤回了一条消息'提示，实际获取: '{notice_msg}'",
+                    f"❌ 聊天流中未发现'{CmdMsg.RECALL_MESSAGE}'提示，实际获取: '{notice_msg}'",
                 )

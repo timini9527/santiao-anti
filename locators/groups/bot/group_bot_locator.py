@@ -1,7 +1,7 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class GroupBotLocator:
+class _GroupBotLocator:
     """群助手功能定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

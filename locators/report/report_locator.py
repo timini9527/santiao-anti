@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class ReportLocator(CommonLocator):
+class _ReportLocator(CommonLocator):
     PACKAGE_ID = 'com.santiaotalk.im:id'
 
     TV_REPORT_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{CommonLocator.TOP_TV_TITLE_ID}" and @text="投诉"]')

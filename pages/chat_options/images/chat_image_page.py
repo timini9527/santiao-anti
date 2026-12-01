@@ -7,7 +7,7 @@ from core.logger_utils import logger, LogIcon
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
 from locators.chat.core.chat_locator import ChatLocator
-from locators.chat_options.images.chat_image_locator import ChatImageLocator
+from locators.chat_options.images.chat_image_locator import _ChatImageLocator
 from pages.chat.core.chat_page import ChatPage
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, CropRect
 
@@ -19,7 +19,7 @@ class ChatImagePage(ChatPage):
     def wait_for_image_page_load(self, timeout: int = 10) -> bool:
         """等待图片选择页面加载"""
         logger.info(f"{LogIcon.WAIT} 正在等待图片选择页面加载...")
-        container = self.find_elements(ChatImageLocator.PHOTO_CONTAINER, timeout=timeout)
+        container = self.find_elements(_ChatImageLocator.PHOTO_CONTAINER, timeout=timeout)
         if not container:
             logger.warning(f"{LogIcon.FAIL} 图片选择页面加载失败")
             return False
@@ -30,34 +30,34 @@ class ChatImagePage(ChatPage):
     def click_image_button(self) -> None:
         """点击图片按钮进入图片选择页面"""
         logger.info(f"{LogIcon.ACTION} 准备点击图片按钮进入图片选择页面...")
-        self.click(ChatImageLocator.IMAGE_SELECT_ROOT)
+        self.click(_ChatImageLocator.IMAGE_SELECT_ROOT)
         logger.info(f"{LogIcon.ACTION} 点击图片按钮已完成")
     
     # 返回按钮
     def click_back_button(self) -> None:
         """点击返回按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击返回按钮...")
-        self.click(ChatImageLocator.TOP_IV_BACK_BTN)
+        self.click(_ChatImageLocator.TOP_IV_BACK_BTN)
         logger.info(f"{LogIcon.ACTION} 点击返回按钮已完成")
     
     # 标题文本
     def get_title_text(self) -> str:
         """获取标题文本"""
         logger.info(f"{LogIcon.FIND} 获取相册标题文本...")
-        return self.get_attribute(ChatImageLocator.TOP_TV_TITLE, 'text')
+        return self.get_attribute(_ChatImageLocator.TOP_TV_TITLE, 'text')
     
     # 点击标题切换相册分类
     def click_title_to_switch_category(self) -> None:
         """点击标题切换相册分类"""
         logger.info(f"{LogIcon.ACTION} 准备点击标题切换相册分类...")
-        self.click(ChatImageLocator.TOP_TV_TITLE)
+        self.click(_ChatImageLocator.TOP_TV_TITLE)
         logger.info(f"{LogIcon.ACTION} 点击标题切换相册分类已完成")
     
     # 展开后的相册分类展示
     def open_category_list(self) -> list[WebElement]:
         """展开相册分类列表"""
         logger.info(f"{LogIcon.FIND} 检索展开后的相册分类列表...")
-        category_list = self.find_elements(ChatImageLocator.TOP_CATEGORY_TEXT)
+        category_list = self.find_elements(_ChatImageLocator.TOP_CATEGORY_TEXT)
         if not category_list or len(category_list) == 0:
             logger.error(f"{LogIcon.FAIL} 没有找到相册分类列表")
             raise NoSuchElementException("没有找到相册分类列表")
@@ -67,14 +67,14 @@ class ChatImagePage(ChatPage):
     def get_photo_container(self) -> WebElement:
         """获取 PHOTO_CONTAINER 整个相册 的容器"""
         logger.info(f"{LogIcon.FIND} 获取 PHOTO_CONTAINER 整个相册容器...")
-        container = self.find_element(ChatImageLocator.PHOTO_CONTAINER, timeout=3)
+        container = self.find_element(_ChatImageLocator.PHOTO_CONTAINER, timeout=3)
         return container
         
     # 获取所有图片
     def get_all_image_items(self) -> list[WebElement]:
         """获取所有图片"""
         logger.info(f"{LogIcon.FIND} 获取相册中所有图片元素...")
-        items = self.find_elements(ChatImageLocator.PHOTO_ITEM, timeout=3)
+        items = self.find_elements(_ChatImageLocator.PHOTO_ITEM, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取所有图片，共{len(items)}张")
         return items
     
@@ -82,7 +82,7 @@ class ChatImagePage(ChatPage):
     def get_all_image_check_button(self) -> list[WebElement]:
         """获取所有图片的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取所有图片的勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON, timeout=3)
+        buttons = self.find_elements(_ChatImageLocator.PHOTO_CHECK_BUTTON, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取所有图片的勾选按钮，共{len(buttons)}个")
         return buttons
     
@@ -90,7 +90,7 @@ class ChatImagePage(ChatPage):
     def get_only_image_items(self) -> list[WebElement]:
         """获取仅纯图片(png/jpg) 不包含其他格式图片"""
         logger.info(f"{LogIcon.FIND} 获取仅纯图片(png/jpg)列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_ONLY_IMAGE_ITEM, timeout=3)
+        items = self.find_elements(_ChatImageLocator.PHOTO_ONLY_IMAGE_ITEM, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅纯图片(png/jpg) 不包含其他格式图片，共{len(items)}张")
         return items
     
@@ -98,7 +98,7 @@ class ChatImagePage(ChatPage):
     def get_not_video_items(self) -> list[WebElement]:
         """获取仅不包含视频的元素"""
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的元素列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_NOT_VIDEO_ITEM, timeout=3)
+        items = self.find_elements(_ChatImageLocator.PHOTO_NOT_VIDEO_ITEM, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的元素，共{len(items)}张")
         return items
 
@@ -106,7 +106,7 @@ class ChatImagePage(ChatPage):
     def get_not_video_check_button(self) -> list[WebElement]:
         """获取仅不包含视频的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, timeout=3)
+        buttons = self.find_elements(_ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的勾选按钮，共{len(buttons)}个")
         return buttons
     
@@ -114,7 +114,7 @@ class ChatImagePage(ChatPage):
     def get_not_media_check_button(self) -> list[WebElement]:
         """获取不包含视频、长图、webp、gif等媒体文件的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取不包含特殊媒体文件的纯图片勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, timeout=3)
+        buttons = self.find_elements(_ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取不包含视频、长图、webp、gif等媒体文件的勾选按钮，共{len(buttons)}个")
         return buttons
 
@@ -122,7 +122,7 @@ class ChatImagePage(ChatPage):
     def get_only_long_image_items(self) -> list[WebElement]:
         """获取仅长图、webp、gif"""
         logger.info(f"{LogIcon.FIND} 获取仅长图、webp、gif元素列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_IMAGE_LONG_WEBP_GIF_ITEM, timeout=3)
+        items = self.find_elements(_ChatImageLocator.PHOTO_IMAGE_LONG_WEBP_GIF_ITEM, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅长图、webp、gif，共{len(items)}张")
         return items
 
@@ -130,7 +130,7 @@ class ChatImagePage(ChatPage):
     def get_only_long_image_check_button(self) -> list[WebElement]:
         """获取仅长图的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取仅长图/动图的勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_LONG_WEBP_GIF, timeout=3)
+        buttons = self.find_elements(_ChatImageLocator.PHOTO_CHECK_BUTTON_LONG_WEBP_GIF, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅长图、webp、gif的勾选按钮，共{len(buttons)}个")
         return buttons
 
@@ -138,7 +138,7 @@ class ChatImagePage(ChatPage):
     def get_only_video_items(self) -> list[WebElement]:
         """获取仅视频"""
         logger.info(f"{LogIcon.FIND} 获取仅视频元素列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_ONLY_VIDEO_ITEM, timeout=3)
+        items = self.find_elements(_ChatImageLocator.PHOTO_ONLY_VIDEO_ITEM, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅视频，共{len(items)}张")
         return items
 
@@ -146,7 +146,7 @@ class ChatImagePage(ChatPage):
     def get_only_video_check_button(self, raise_exception: bool = True) -> list[WebElement]:
         """获取仅视频的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取仅视频的勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_VIDEO, timeout=3, raise_exception=raise_exception)
+        buttons = self.find_elements(_ChatImageLocator.PHOTO_CHECK_BUTTON_VIDEO, timeout=3, raise_exception=raise_exception)
         logger.info(f"{LogIcon.FIND} 获取仅视频的勾选按钮，共{len(buttons)}个")
         return buttons
     
@@ -154,7 +154,7 @@ class ChatImagePage(ChatPage):
     def click_preview_button(self) -> None:
         """点击预览按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击左下角【预览】按钮...")
-        self.click(ChatImageLocator.PHOTO_PREVIEW_TEXT)
+        self.click(_ChatImageLocator.PHOTO_PREVIEW_TEXT)
         logger.info(f"{LogIcon.ACTION} 已点击左下角【预览】按钮，跳转至大图预览全屏页")
         time.sleep(0.5)
     
@@ -162,14 +162,14 @@ class ChatImagePage(ChatPage):
     def click_original_image_button(self) -> None:
         """点击原图按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击相片底部的【原图】按钮...")
-        self.click(ChatImageLocator.PHOTO_ORIGINAL_TEXT)
+        self.click(_ChatImageLocator.PHOTO_ORIGINAL_TEXT)
         logger.info(f"{LogIcon.ACTION} 点击相片底部的【原图】字样完成")
     
     # 获取原图按钮状态
     def get_original_image_button_status(self) -> str:
         """获取原图按钮状态"""
         logger.info(f"{LogIcon.FIND} 获取原图按钮状态...")
-        status = self.get_attribute(ChatImageLocator.PHOTO_ORIGINAL_TEXT, 'checked')
+        status = self.get_attribute(_ChatImageLocator.PHOTO_ORIGINAL_TEXT, 'checked')
         logger.info(f"{LogIcon.ACTION} 原图按钮状态: {status}")
         return status
     
@@ -177,7 +177,7 @@ class ChatImagePage(ChatPage):
     def get_selected_image_count(self, raise_exception: bool = True) -> int:
         """获取发送前所勾选的图片数量"""
         logger.info(f"{LogIcon.FIND} 获取已勾选图片数量...")
-        selected_text = self.get_attribute(ChatImageLocator.PHOTO_SELECTED_COUNT_TEXT, 'text', timeout=1, raise_exception=raise_exception)
+        selected_text = self.get_attribute(_ChatImageLocator.PHOTO_SELECTED_COUNT_TEXT, 'text', timeout=1, raise_exception=raise_exception)
         if selected_text and str(selected_text).isdigit():
             logger.info(f"{LogIcon.SUCCESS} 已勾选 {selected_text} 张图片")
             return int(selected_text)
@@ -188,7 +188,7 @@ class ChatImagePage(ChatPage):
     def click_send_button(self) -> None:
         """点击发送按钮"""
         logger.info(f"{LogIcon.SUCCESS} 准备点击【确定发送】按钮...")
-        self.click(ChatImageLocator.PHOTO_SEND_TEXT)
+        self.click(_ChatImageLocator.PHOTO_SEND_TEXT)
         logger.info(f"{LogIcon.SUCCESS} 已点击【确定发送】按钮，正在将位图切片推入聊天流...")
         time.sleep(0.5)
         
@@ -196,14 +196,14 @@ class ChatImagePage(ChatPage):
     def click_preview_check_button(self) -> None:
         """点击预览界面勾选大图按钮"""
         logger.info(f"{LogIcon.SUCCESS} 准备点击预览界面勾选大图按钮...")
-        self.click(ChatImageLocator.PHOTO_PREVIEW_CHECK_BOX)
+        self.click(_ChatImageLocator.PHOTO_PREVIEW_CHECK_BOX)
         logger.info(f"{LogIcon.SUCCESS} 点击预览界面勾选大图按钮完成")
     
     # 点击底部原图复选框
     def click_original_image_checkbox(self) -> None:
         """点击底部原图复选框，确保照片原画质高精度传输"""
         logger.info(f"{LogIcon.SUCCESS} 准备点击相片底部的【原图】字样...")
-        self.click(ChatImageLocator.PHOTO_ORIGINAL_TEXT)
+        self.click(_ChatImageLocator.PHOTO_ORIGINAL_TEXT)
         logger.info(f"{LogIcon.SUCCESS} 点击相片底部的【原图】字样完成，勾选无损发送选项")
 
     # 点击发送按钮（有角标）
@@ -211,7 +211,7 @@ class ChatImagePage(ChatPage):
         """点击相册界面或预览界面最右下角的『发送』大按钮"""
         logger.info(f"{LogIcon.FIND} 检查发送按钮前置角标状态...")
         # 发送前防御性校验：只有勾选了图片，右上角有角标时发送按钮才有效亮起
-        check_boxs = self.find_elements(ChatImageLocator.PHOTO_SELECTED_COUNT_TEXT, timeout=2)
+        check_boxs = self.find_elements(_ChatImageLocator.PHOTO_SELECTED_COUNT_TEXT, timeout=2)
         if not check_boxs:
             logger.error(f"{LogIcon.FAIL} 发送键呈灰色阻断，因为没有检测到任何已选中的角标数字 (可能刚选的图片太小被你拦截了或者是空窗)")
             raise NoSuchElementException("未选中图片时发送按钮物理不可点")
@@ -223,13 +223,13 @@ class ChatImagePage(ChatPage):
     def get_toast_content(self) -> str:
         """获取Toast内容"""
         logger.info(f"{LogIcon.FIND} 获取弹窗Toast内容...")
-        return self.get_attribute(ChatImageLocator.TV_CONTENT, 'text')
+        return self.get_attribute(_ChatImageLocator.TV_CONTENT, 'text')
 
     # 选中超过10张的弹窗 - 点击确认按钮
     def click_ok_button(self) -> None:
         """点击确认按钮"""
         logger.info(f"{LogIcon.SUCCESS} 准备点击确认按钮...")
-        self.click(ChatImageLocator.BTN_OK, force_wait=True)
+        self.click(_ChatImageLocator.BTN_OK, force_wait=True)
         logger.info(f"{LogIcon.SUCCESS} 选中超过10张的弹窗 - 点击确认按钮完成")
 
     # 打开面板-进入相册
@@ -436,7 +436,7 @@ class ChatImagePage(ChatPage):
     def is_in_preview_mode(self) -> bool:
         """判断当前是否已进入预览页"""
         logger.info(f"{LogIcon.FIND} 判断当前是否已进入预览页...")
-        is_preview = self.find_element(ChatImageLocator.PHOTO_PREVIEW_CHECK_BOX, timeout=2, raise_exception=False) is not None
+        is_preview = self.find_element(_ChatImageLocator.PHOTO_PREVIEW_CHECK_BOX, timeout=2, raise_exception=False) is not None
         logger.info(f"{LogIcon.SUCCESS} 判断预览页状态: {'进入成功' if is_preview else '未进入'}")
         return is_preview
 

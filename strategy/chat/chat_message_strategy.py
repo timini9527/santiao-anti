@@ -282,7 +282,7 @@ class MenuActionConfig:
     
     STRATEGIES = {
         "复制": MenuActionStrategy("click_copy", "toast", ToastMsg.COPIED_TO_CLIPBOARD),
-        "收藏": MenuActionStrategy("click_favorite", "toast", ToastMsg.ADD_SUCCESS),
+        "收藏": MenuActionStrategy("click_favorite", "toast", ToastMsg.COLLECT_SUCCESS),
         "转发": MenuActionStrategy("click_forward", "page_change", "选择"),
         "多选": MenuActionStrategy("click_multi_select", "ui_state", "multi_select_bar"),
         "回复": MenuActionStrategy("click_reply", "ui_state", "reply_layout"),

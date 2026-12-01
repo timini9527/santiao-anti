@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class CommonAlbumLocator:
+class _CommonAlbumLocator:
     """系统相册、拍照、图片裁剪通用 UI 定位器"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID

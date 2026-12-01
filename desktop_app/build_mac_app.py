@@ -383,6 +383,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=selenium",
         "--hidden-import=hmnextauto",
         "--hidden-import=lxml",
+        "--hidden-import=lxml.etree",
         "--hidden-import=pandas",
         "--hidden-import=pypinyin",
         "--hidden-import=dateutil",

@@ -2,7 +2,7 @@ import time
 from typing import List, Optional
 from appium.webdriver.webelement import WebElement
 from common.base_page import BasePage
-from locators.friend.tag_group.contact_tag_group_locator import ContactTagGroupLocator
+from locators.friend.tag_group.contact_tag_group_locator import _ContactTagGroupLocator
 from core.logger_utils import logger, LogIcon
 
 
@@ -24,7 +24,7 @@ class ContactTagGroupPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 无效的页面标题参数: {page_title}")
             return False
         logger.info(f"{LogIcon.WAIT} 等待好友分组/标签列表页加载 (标题: '{title}', 超时: {timeout}s)")
-        is_loaded = self.wait_for_element_text(ContactTagGroupLocator.TOP_TV_TITLE, expected_text=title, timeout=timeout, raise_exception=raise_exception)
+        is_loaded = self.wait_for_element_text(_ContactTagGroupLocator.TOP_TV_TITLE, expected_text=title, timeout=timeout, raise_exception=raise_exception)
         if is_loaded:
             logger.info(f"{LogIcon.WAIT} 好友分组/标签列表页加载完成 - 页面标题: '{title}'")
         else:
@@ -35,13 +35,13 @@ class ContactTagGroupPage(BasePage):
     def click_iv_back(self) -> None:
         """ 分组页面 - 点击顶部返回按钮 """
         logger.info(f"{LogIcon.ACTION} 点击顶部【返回】按钮")
-        self.click(ContactTagGroupLocator.TOP_IV_BACK_BTN)
+        self.click(_ContactTagGroupLocator.TOP_IV_BACK_BTN)
 
     # 分组页面 - 点击右上角保存按钮
     def click_save_group(self) -> None:
         """ 分组页面 - 点击右上角保存/完成按钮 """
         logger.info(f"{LogIcon.SETUP} 点击右上角【保存/完成】按钮")
-        self.click(ContactTagGroupLocator.TOP_IV_ACTION_BTN)
+        self.click(_ContactTagGroupLocator.TOP_IV_ACTION_BTN)
 
     # =========================================================================
     # 2. 首页分组列表交互
@@ -50,13 +50,13 @@ class ContactTagGroupPage(BasePage):
     def click_add_subgroup(self) -> None:
         """ 管理分组页面 - 点击【添加分组】按钮 """
         logger.info(f"{LogIcon.SETUP} 点击【添加分组】按钮")
-        self.click(ContactTagGroupLocator.ADD_SUBGROUP)
+        self.click(_ContactTagGroupLocator.ADD_SUBGROUP)
 
     # 管理分组页面 - 获取列表展现的所有分组/标签名称
     def get_group_names(self, timeout: int = 5) -> list[str]:
         """ 管理分组页面 - 获取列表展现的所有分组/标签名称 """
         logger.info(f"{LogIcon.FIND} 获取分组名称列表 (超时: {timeout}s)")
-        elems = self.find_elements(ContactTagGroupLocator.GROUP_ITEM_TV, timeout=timeout)
+        elems = self.find_elements(_ContactTagGroupLocator.GROUP_ITEM_TV, timeout=timeout)
         if not elems:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到任何分组或标签")
             return []
@@ -68,7 +68,7 @@ class ContactTagGroupPage(BasePage):
     def get_group_tag_names(self, timeout: int = 2, raise_exception: bool = True) -> list[str]:
         """ 管理分组页面 - 获取分组标签名称 """
         logger.info(f"{LogIcon.FIND} 获取分组标签名称 (超时: {timeout}s)")
-        elems = self.find_elements(ContactTagGroupLocator.GROUP_ITEM_TV, timeout=timeout, raise_exception=raise_exception)
+        elems = self.find_elements(_ContactTagGroupLocator.GROUP_ITEM_TV, timeout=timeout, raise_exception=raise_exception)
         if not elems:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到任何分组或标签")
             return []
@@ -80,14 +80,14 @@ class ContactTagGroupPage(BasePage):
     def click_group_by_name(self, group_name: str) -> None:
         """ 管理分组页面 - 根据名称点击对应分组条目 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 点击分组: '{group_name}'")
-        locator = ContactTagGroupLocator.get_group_item_by_name(group_name)
+        locator = _ContactTagGroupLocator.get_group_item_by_name(group_name)
         self.click(locator)
 
     # 管理分组页面 - 获取分组编辑按钮
     def get_group_edit_buttons(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
         """ 管理分组页面 - 获取分组编辑按钮 """
         logger.info(f"{LogIcon.FIND} 获取分组编辑按钮列表 (超时: {timeout}s)")
-        elems = self.find_elements(ContactTagGroupLocator.GROUP_ITEM_EDIT, timeout=timeout, raise_exception=raise_exception)
+        elems = self.find_elements(_ContactTagGroupLocator.GROUP_ITEM_EDIT, timeout=timeout, raise_exception=raise_exception)
         if not elems:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到任何分组编辑按钮")
             return []
@@ -113,7 +113,7 @@ class ContactTagGroupPage(BasePage):
     def click_group_edit_by_name(self, group_name: str) -> bool:
         """ 管理分组页面 - 根据分组名称点击其右侧的【编辑】按钮 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试点击分组 '{group_name}' 的【编辑】按钮")
-        locator = ContactTagGroupLocator.get_group_item_edit_by_name(group_name)
+        locator = _ContactTagGroupLocator.get_group_item_edit_by_name(group_name)
         if self.is_element_exist(locator, timeout=3):
             self.click(locator)
             logger.info(f"{LogIcon.SUCCESS} 成功点击分组 '{group_name}' 的【编辑】按钮")
@@ -125,8 +125,8 @@ class ContactTagGroupPage(BasePage):
     def click_confirm_dialog(self) -> bool:
         """ 管理分组页面 - 二次确认删除分组 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试确认删除分组")
-        if self.is_element_exist(ContactTagGroupLocator.DIALOG_CONFIRM_BTN, timeout=3):
-            self.click(ContactTagGroupLocator.DIALOG_CONFIRM_BTN)
+        if self.is_element_exist(_ContactTagGroupLocator.DIALOG_CONFIRM_BTN, timeout=3):
+            self.click(_ContactTagGroupLocator.DIALOG_CONFIRM_BTN)
             logger.info(f"{LogIcon.SUCCESS} 确认删除分组")
             return True
         logger.error(f"{LogIcon.FAIL} 未找到删除二次确认弹窗")
@@ -136,8 +136,8 @@ class ContactTagGroupPage(BasePage):
     def click_cancel_dialog(self) -> bool:
         """ 管理分组页面 - 二次取消删除分组 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试取消删除分组")
-        if self.is_element_exist(ContactTagGroupLocator.DIALOG_CANCEL_BTN, timeout=3):
-            self.click(ContactTagGroupLocator.DIALOG_CANCEL_BTN)
+        if self.is_element_exist(_ContactTagGroupLocator.DIALOG_CANCEL_BTN, timeout=3):
+            self.click(_ContactTagGroupLocator.DIALOG_CANCEL_BTN)
             logger.info(f"{LogIcon.SUCCESS} 取消删除分组")
             return True
         logger.error(f"{LogIcon.FAIL} 未找到取消二次确认弹窗")
@@ -150,13 +150,13 @@ class ContactTagGroupPage(BasePage):
     def input_subgroup_name(self, name: str) -> None:
         """ 管理分组页面 - 新建分组 - 在分组名称编辑框中输入文本 """
         logger.info(f"{LogIcon.ACTION} 管理分组页面 - 新建分组 - 输入分组名称: '{name}'")
-        self.send_keys(ContactTagGroupLocator.CREATE_SUBGROUP_EDIT, name)
+        self.send_keys(_ContactTagGroupLocator.CREATE_SUBGROUP_EDIT, name)
 
     # 管理分组页面 - 获取分组名称编辑框当前的输入内容
     def get_subgroup_name_input_text(self) -> str:
         """ 管理分组页面 - 新建分组 - 获取分组名称编辑框当前的输入内容 """
         logger.info(f"{LogIcon.FIND} 获取分组名称编辑框文本")
-        text = self.get_attribute(ContactTagGroupLocator.CREATE_SUBGROUP_EDIT, "text")
+        text = self.get_attribute(_ContactTagGroupLocator.CREATE_SUBGROUP_EDIT, "text")
         logger.info(f"{LogIcon.FIND} 管理分组页面 - 新建分组 - 获取分组名称编辑框文本: '{text}'")
         return text if text else ""
 
@@ -164,19 +164,19 @@ class ContactTagGroupPage(BasePage):
     def click_delete_group_name(self) -> None:
         """ 管理分组页面 - 新建分组 - 删除分组名称 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 新建分组 - 点击【删除分组名称】按钮")
-        self.click(ContactTagGroupLocator.IV_DELETE)
+        self.click(_ContactTagGroupLocator.IV_DELETE)
 
     # 管理分组页面 - 添加成员
     def click_add_member(self) -> None:
         """ 管理分组页面 - 新建分组 - 点击【添加成员】按钮 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 新建分组 - 点击【添加成员】按钮")
-        self.click(ContactTagGroupLocator.CREATE_SUBGROUP_ADD_MEMBER)
+        self.click(_ContactTagGroupLocator.CREATE_SUBGROUP_ADD_MEMBER)
 
     # 管理分组页面 - 获取分组成员列表中的好友昵称集合
     def get_member_names(self, timeout: int = 5) -> list[str]:
         """ 管理分组页面 - 新建分组 - 获取分组成员列表中的好友昵称集合 """
         logger.info(f"{LogIcon.FIND} 获取组内成员昵称 (超时: {timeout}s)")
-        elems = self.find_elements(ContactTagGroupLocator.FRIEND_NAME_XPATH, timeout=timeout)
+        elems = self.find_elements(_ContactTagGroupLocator.FRIEND_NAME_XPATH, timeout=timeout)
         names = [e.text for e in elems if e.text]
         logger.info(f"{LogIcon.FIND} 管理分组页面 - 新建分组 - 获取到组内成员昵称: {names}")
         return names
@@ -185,8 +185,8 @@ class ContactTagGroupPage(BasePage):
     def click_delete_subgroup(self) -> None:
         """ 管理分组页面 - 新建分组 - 点击【删除分组】按钮 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 新建分组 - 点击【删除分组】按钮")
-        if self.is_element_exist(ContactTagGroupLocator.FB_DELETE, timeout=3):
-            self.click(ContactTagGroupLocator.FB_DELETE)
+        if self.is_element_exist(_ContactTagGroupLocator.FB_DELETE, timeout=3):
+            self.click(_ContactTagGroupLocator.FB_DELETE)
             logger.info(f"{LogIcon.SUCCESS} 成功点击【删除分组】按钮")
         else:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到【删除分组】按钮，请检查分组是否已删除")

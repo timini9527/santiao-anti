@@ -3,8 +3,8 @@ import time
 from selenium.common.exceptions import NoSuchElementException
 from locators.common.common_locator import CommonLocator
 from pages.personal.personal_page import PersonalPage
-from locators.personal.personal_locator import PersonalLocator
-from locators.personal.other_locator import OtherLocator
+from locators.personal.personal_locator import _PersonalLocator
+from locators.personal.other_locator import _OtherLocator
 from core.logger_utils import logger, LogIcon
 from pages.common.common_page import CommonPage
 from business_helpers.verify_color import VerifyColor
@@ -20,14 +20,14 @@ class OtherPage(PersonalPage, CommonPage):
     def change_nickname(self, nickname: str) -> None:
         """修改昵称"""
         logger.info(f"{LogIcon.ACTION} 修改昵称为: {nickname}")
-        self.send_keys(OtherLocator.EDIT_NICKNAME, nickname)
+        self.send_keys(_OtherLocator.EDIT_NICKNAME, nickname)
         self.hide_keyboard_robust()
 
     # 获取昵称
     def get_nickname(self) -> str:
         """获取昵称"""
         logger.info(f"{LogIcon.ACTION} 获取个人资料昵称")
-        nickname = self.get_attribute(PersonalLocator.ME_NICKNAME, 'text')
+        nickname = self.get_attribute(_PersonalLocator.ME_NICKNAME, 'text')
         logger.info(f"{LogIcon.ACTION} 昵称: {nickname}")
         return nickname
 
@@ -68,14 +68,14 @@ class OtherPage(PersonalPage, CommonPage):
     def change_st_id(self, new_id: str) -> None:
         """修改三条ID"""
         logger.info(f"{LogIcon.ACTION} 修改三条ID为: {new_id}")
-        self.click(OtherLocator.CHANGE_ST_ID)
-        self.send_keys(OtherLocator.EDIT_ST_ID, new_id)
+        self.click(_OtherLocator.CHANGE_ST_ID)
+        self.send_keys(_OtherLocator.EDIT_ST_ID, new_id)
         self.hide_keyboard_robust()
     
     def get_texts(self) -> list[str]:
         """获取所有文本"""
         logger.info(f"{LogIcon.ACTION} 获取所有文本")
-        elements = self.find_elements(OtherLocator.ME_TEXTS)
+        elements = self.find_elements(_OtherLocator.ME_TEXTS)
         texts = [self.read_element_attr(e, 'text') for e in elements]
         logger.info(f"{LogIcon.SUCCESS} 所有文本: {texts}")
         return texts
@@ -84,8 +84,8 @@ class OtherPage(PersonalPage, CommonPage):
     def get_qrcode_nickname(self) -> str:
         """获取二维码页面显示的昵称"""
         logger.info(f"{LogIcon.ACTION} 获取二维码昵称")
-        if self.is_element_exist(OtherLocator.ME_QRCODE_NAME, timeout=2):
-            text = self.get_attribute(OtherLocator.ME_QRCODE_NAME, 'text')
+        if self.is_element_exist(_OtherLocator.ME_QRCODE_NAME, timeout=2):
+            text = self.get_attribute(_OtherLocator.ME_QRCODE_NAME, 'text')
             if text:
                 logger.info(f"{LogIcon.SUCCESS} 获取二维码昵称成功: {text}")
                 return text
@@ -96,7 +96,7 @@ class OtherPage(PersonalPage, CommonPage):
     def get_qrcode_sex(self) -> str:
         """获取二维码性别（新版 UI 已移除性别展示，增加防御性探测）"""
         logger.info(f"{LogIcon.ACTION} 尝试获取二维码性别")
-        loc_sex = getattr(OtherLocator, 'ME_QRCODE_SEX', None)
+        loc_sex = getattr(_OtherLocator, 'ME_QRCODE_SEX', None)
         if not loc_sex or not self.is_element_exist(loc_sex, timeout=1, raise_exception=False):
             logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未包含性别图标（新版 UI），返回空值")
             return ""
@@ -107,19 +107,19 @@ class OtherPage(PersonalPage, CommonPage):
     def click_save_qrcode(self) -> None:
         """点击保存二维码"""
         logger.info(f"{LogIcon.ACTION} 点击保存二维码")
-        self.click(OtherLocator.TOP_IV_ACTION_BTN)
+        self.click(_OtherLocator.TOP_IV_ACTION_BTN)
 
     # 点击二维码页面左上角返回
     def click_qrcode_back(self) -> None:
         """点击二维码页面左上角返回按钮回到个人信息主页"""
         logger.info(f"{LogIcon.ACTION} 点击二维码页面返回按钮")
-        self.click(OtherLocator.TOP_IV_BACK_BTN, force_wait=True)
+        self.click(_OtherLocator.TOP_IV_BACK_BTN, force_wait=True)
 
     # 获取二维码保存成功弹窗提示
     def get_qrcode_toast(self) -> str:
         """获取二维码保存成功弹窗提示"""
         logger.info(f"{LogIcon.ACTION} 获取二维码保存提示")
-        return self.get_attribute(OtherLocator.TOASE_SAVE_QRCODE, 'text')
+        return self.get_attribute(_OtherLocator.TOASE_SAVE_QRCODE, 'text')
 
     # 二维码页面获取所有元素是否存在
     def find_all_qrcode_attr(self) -> bool:
@@ -129,13 +129,13 @@ class OtherPage(PersonalPage, CommonPage):
         使用 raise_exception=False 静默探测，避免元素缺失触发误报截图与错误日志
         """
         logger.info(f"{LogIcon.ACTION} 检查二维码页面核心元素是否存在")
-        title_elem = self.find_element(OtherLocator.TOP_TV_TITLE, timeout=2, raise_exception=False)
+        title_elem = self.find_element(_OtherLocator.TOP_TV_TITLE, timeout=2, raise_exception=False)
         if not title_elem:
-            title_elem = self.find_element(OtherLocator.ME_QRCODE_TITLE, timeout=1, raise_exception=False)
+            title_elem = self.find_element(_OtherLocator.ME_QRCODE_TITLE, timeout=1, raise_exception=False)
 
-        save_elem = self.find_element(OtherLocator.TOP_IV_ACTION_BTN, timeout=2, raise_exception=False)
-        tip_elem = self.find_element(OtherLocator.ME_QRCODE_TIP, timeout=1, raise_exception=False)
-        nickname_elem = self.find_element(OtherLocator.ME_QRCODE_NAME, timeout=1, raise_exception=False)
+        save_elem = self.find_element(_OtherLocator.TOP_IV_ACTION_BTN, timeout=2, raise_exception=False)
+        tip_elem = self.find_element(_OtherLocator.ME_QRCODE_TIP, timeout=1, raise_exception=False)
+        nickname_elem = self.find_element(_OtherLocator.ME_QRCODE_NAME, timeout=1, raise_exception=False)
 
         core_exists = title_elem is not None
         detail_exists = any(e is not None for e in [save_elem, tip_elem, nickname_elem])
@@ -159,13 +159,13 @@ class OtherPage(PersonalPage, CommonPage):
     def click_sex_b(self) -> None:
         """点击性别男"""
         logger.info(f"{LogIcon.ACTION} 点击性别【男】")
-        self.click(OtherLocator.MALE, force_wait=True)
+        self.click(_OtherLocator.MALE, force_wait=True)
 
     # 点击性别女
     def click_sex_g(self) -> None:
         """点击性别女"""
         logger.info(f"{LogIcon.ACTION} 点击性别【女】")
-        self.click(OtherLocator.FEMALE, force_wait=True)
+        self.click(_OtherLocator.FEMALE, force_wait=True)
 
     # 点击性别取消
     def click_sex_c(self) -> None:
@@ -189,7 +189,7 @@ class OtherPage(PersonalPage, CommonPage):
     def change_email(self, email: str) -> None:
         """修改邮箱"""
         logger.info(f"{LogIcon.ACTION} 修改邮箱为: {email}")
-        self.send_keys(OtherLocator.EDIT_EMAIL, email)
+        self.send_keys(_OtherLocator.EDIT_EMAIL, email)
         self.hide_keyboard_robust()
 
     # 选择地区

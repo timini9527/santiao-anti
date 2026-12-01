@@ -1,7 +1,7 @@
 import time
 from common.base_page import BasePage
 from core.locator_manager import LocatorNotAdaptedError
-from locators.report.report_locator import ReportLocator
+from locators.report.report_locator import _ReportLocator
 from core.logger_utils import logger, LogIcon
 
 
@@ -13,7 +13,7 @@ class ReportPage(BasePage):
         """ 等待投诉首屏加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待投诉首屏加载完成")
         try:
-            sta = self.is_element_exist(ReportLocator.TV_REPORT_XPATH, timeout=timeout)
+            sta = self.is_element_exist(_ReportLocator.TV_REPORT_XPATH, timeout=timeout)
             if sta:
                 logger.info(f"{LogIcon.SUCCESS} 投诉首屏加载完成")
                 return True
@@ -26,7 +26,7 @@ class ReportPage(BasePage):
     def is_category_visible(self, category: str, timeout: int = 3) -> bool:
         """ 校验指定的投诉分类项文本是否展示 """
         logger.info(f"{LogIcon.FIND} 检查分类项是否存在: {category}")
-        locator = ReportLocator.get_option_by_text(category)
+        locator = _ReportLocator.get_option_by_text(category)
         element = self.find_element(locator, timeout=timeout)
         if element:
             logger.info(f"{LogIcon.SUCCESS} 分类项存在: {category}")
@@ -43,7 +43,7 @@ class ReportPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 准备选择投诉路径: {category_path}")
         for category in category_path:
             logger.info(f"{LogIcon.ACTION} 正在点击投诉选项: {category}")
-            locator = ReportLocator.get_option_by_text(category)
+            locator = _ReportLocator.get_option_by_text(category)
             self.click(locator)
             if self.find_elements(locator, timeout=2, raise_exception=False):
                 logger.info(f"{LogIcon.ACTION} 第一次点击失效, 正在点击投诉选项: {category} 第二次")
@@ -53,13 +53,13 @@ class ReportPage(BasePage):
     def click_back(self) -> None:
         """ 点击返回按钮 """
         logger.info(f"{LogIcon.ACTION} ↩️ [Action-Report] 点击投诉页返回按钮")
-        self.click(ReportLocator.TOP_IV_BACK_BTN)
+        self.click(_ReportLocator.TOP_IV_BACK_BTN)
 
     # 投诉页 - 输入金额
     def input_amount(self, amount: str = "13800138000") -> None:
         """ 输入金额（如果存在金额输入框） """
         logger.info(f"{LogIcon.SETUP} 准备输入金额: {amount}")
-        edit_texts = self.find_elements(ReportLocator.REPORT_DESC_INPUT, timeout=2, raise_exception=False)
+        edit_texts = self.find_elements(_ReportLocator.REPORT_DESC_INPUT, timeout=2, raise_exception=False)
         if len(edit_texts) > 1:
             for edit in edit_texts[:-1]:
                 logger.info(f"{LogIcon.ACTION} 发现输入框，输入金额: {amount}")
@@ -71,31 +71,31 @@ class ReportPage(BasePage):
     # 投诉页 - 上传图片
     def click_upload_image(self) -> None:
         """ 点击上传图片 """
-        if ReportLocator.REPORT_UPLOAD_IMAGE is None:
+        if _ReportLocator.REPORT_UPLOAD_IMAGE is None:
             raise LocatorNotAdaptedError(
-                "ReportLocator.REPORT_UPLOAD_IMAGE 尚未采录真机 DOM 定位器，请补齐后再执行上传图片操作"
+                "_ReportLocator.REPORT_UPLOAD_IMAGE 尚未采录真机 DOM 定位器，请补齐后再执行上传图片操作"
             )
         logger.info(f"{LogIcon.ACTION} 📎 [Action-Report] 点击上传图片")
-        self.click(ReportLocator.REPORT_UPLOAD_IMAGE)
+        self.click(_ReportLocator.REPORT_UPLOAD_IMAGE)
         time.sleep(0.5)
 
     # 投诉页 - 点击从相册选择
     def click_album(self) -> None:
         """ 点击从相册选择 """
         logger.info(f"{LogIcon.ACTION} 📎 [Action-Report] 点击从相册选择")
-        self.click(ReportLocator.REPORT_UPLOAD_IMAGE_FROM_ALBUM)
+        self.click(_ReportLocator.REPORT_UPLOAD_IMAGE_FROM_ALBUM)
     
     # 投诉页 - 拍照
     def click_take_photo(self) -> None:
         """ 点击拍照 """
         logger.info(f"{LogIcon.CAMERA} 点击拍照")
-        self.click(ReportLocator.REPORT_UPLOAD_IMAGE_TAKE_PHOTO)    
+        self.click(_ReportLocator.REPORT_UPLOAD_IMAGE_TAKE_PHOTO)    
     
     # 投诉页 - 取消上传图片
     def click_cancel_upload(self) -> None:
         """ 点击取消上传图片 """
         logger.info(f"{LogIcon.FAIL} 点击取消上传图片")
-        self.click(ReportLocator.REPORT_UPLOAD_IMAGE_CANCEL)    
+        self.click(_ReportLocator.REPORT_UPLOAD_IMAGE_CANCEL)    
     
     # 投诉页 - 选择一张照片上传
     def click_upload_image_from_album(self) -> None:
@@ -111,7 +111,7 @@ class ReportPage(BasePage):
     def input_question_description(self, desc: str = "012345678909876543210") -> None:
         """ 输入问题描述 """
         logger.info(f"{LogIcon.SETUP} 准备输入问题描述: {desc}")
-        edit_texts = self.find_elements(ReportLocator.REPORT_DESC_INPUT, timeout=2)
+        edit_texts = self.find_elements(_ReportLocator.REPORT_DESC_INPUT, timeout=2)
         if len(edit_texts) >= 2:
             logger.info(f"{LogIcon.ACTION} 检测到两个输入框，向第二个输入问题描述: {desc}")
             self.clear_input_element(edit_texts[-1])
@@ -130,7 +130,7 @@ class ReportPage(BasePage):
         :return: 捕获到的 Toast 文本
         """
         logger.info(f"{LogIcon.ACTION} 📤 [Action-Report] 点击提交投诉按钮")
-        self.click(ReportLocator.REPORT_SUBMIT_BTN)
+        self.click(_ReportLocator.REPORT_SUBMIT_BTN)
         toast_msg = self.get_toast()
         logger.info(f"{LogIcon.SUCCESS} 捕获到提交反馈 Toast: {toast_msg}")
         return toast_msg

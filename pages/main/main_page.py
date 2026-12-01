@@ -3,6 +3,7 @@ from common.base_page import BasePage
 from core.driver_factory import activate_driver_app, is_driver_app_in_foreground
 from core.logger_utils import logger, LogIcon
 from locators.home.home_locator import HomeLocator
+from locators.home.side_slip_locator import SideSlipLocator
 
 
 class MainPage(BasePage):
@@ -11,6 +12,30 @@ class MainPage(BasePage):
     def is_in_search_page(self, timeout: float = 0.1) -> bool:
         """检测当前是否正处于搜索覆盖层页面（基于右下角取消按钮精准探查，静默零异常）"""
         return bool(self.find_elements(HomeLocator.SEARCH_CANCEL, timeout=timeout, raise_exception=False, expect_missing=True))
+
+    def is_in_side_slip_drawer(self, timeout: float = 0.15) -> bool:
+        """检测当前是否处于左侧侧滑抽屉展开态（静默零异常）"""
+        return (
+            self.find_element(
+                SideSlipLocator.NAV_ITEM_SETTINGS,
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            is not None
+        )
+
+    def _close_ios_side_slip_drawer(self) -> bool:
+        """iOS 平滑收起左侧侧滑抽屉：优先轻点右侧遮罩区，未收起时补一次向左滑动手势"""
+        win = self.get_window_size_cached()
+        mid_y = int(win["height"] * 0.5)
+        self.tap_point(x=int(win["width"] * 0.92), y=mid_y, duration=60)
+        time.sleep(0.25)
+        if self.is_in_main_page(timeout=0.3):
+            return True
+        self.swipe(int(win["width"] * 0.85), mid_y, int(win["width"] * 0.15), mid_y, duration=220, toptime=10)
+        time.sleep(0.25)
+        return self.is_in_main_page(timeout=0.3)
 
     def is_in_main_page(self, timeout: float = 0.5, raise_exception: bool = False) -> bool:
         """
@@ -88,6 +113,12 @@ class MainPage(BasePage):
                 logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入应用唤醒恢复...")
                 break
             try:
+                if self._platform_name == "ios" and step > 0 and self.is_in_side_slip_drawer(timeout=0.15):
+                    logger.info(f"{LogIcon.SETUP} [StateHealer] 检测到 iOS 左侧侧滑抽屉展开，执行平滑收起...")
+                    if self._close_ios_side_slip_drawer():
+                        logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑收起侧滑抽屉后已归位主页面 (零闪烁)")
+                        return True
+                    continue
                 self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑第 {step + 1} 次退回已成功归位主页面 (零闪烁)")

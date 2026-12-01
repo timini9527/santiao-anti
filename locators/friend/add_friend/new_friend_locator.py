@@ -1,8 +1,8 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
-from locators.friend.profile.contact_detail_locator import ContactDetailLocator
+from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
 
-class NewFriendLocator(ContactDetailLocator):
+class _NewFriendLocator(_ContactDetailLocator):
     """新的朋友申请列表页面定位器 (基于 0.4 添加好友模块 - 申请列表 UI)"""
     
     PACKAGE_ID = CommonLocator.PACKAGE_ID

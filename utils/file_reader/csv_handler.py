@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
-from locators.personal.other_locator import OtherLocator
+from locators.personal.other_locator import _OtherLocator
 
 
 class RegionCrawler(BasePage):
@@ -109,9 +109,9 @@ class RegionCrawler(BasePage):
         self.current_id += 1
 
     def get_elements_safe(self) -> List[str]:
-        """获取当前可视列表项的地区文本（统一经 OtherLocator.AREA_NAME 读取）"""
+        """获取当前可视列表项的地区文本（统一经 _OtherLocator.AREA_NAME 读取）"""
         elements = self.find_elements(
-            OtherLocator.AREA_NAME,
+            _OtherLocator.AREA_NAME,
             timeout=2,
             raise_exception=False
         )

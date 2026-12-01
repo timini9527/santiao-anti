@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class PrivacyProtectionLocator(CommonLocator):
+class _PrivacyProtectionLocator(CommonLocator):
     """
     隐私防护页面元素定位器
     入口路径：首页侧边栏 -> 设置中心 (SettingsCenterPage) -> 隐私防护 (item_privacy_protection)

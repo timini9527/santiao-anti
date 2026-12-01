@@ -295,17 +295,19 @@ def validate_xpath_syntax(xpath_str: str) -> Optional[str]:
 
     for step in steps:
         tag_and_pred = step
-        if "::" in step:
-            parts = step.split("::", 1)
-            axis = parts[0].strip().lower()
-            rest = parts[1].strip()
+        # 仅当 '::' 位于方括号/圆括号/引号之前时，才视为当前步进的轴前缀（不误切谓词内部的 self:: 等）
+        axis_match = re.match(r"^([^[\]('\"/]+)::(.*)$", step, re.DOTALL)
+        if axis_match:
+            raw_axis = axis_match.group(1)
+            axis = raw_axis.strip().lower()
+            rest = axis_match.group(2).strip()
             if axis not in valid_axes:
-                return f"未知的 XPath 轴名称 '{parts[0]}'，标准轴包括: following-sibling, preceding-sibling, parent, ancestor 等"
+                return f"未知的 XPath 轴名称 '{raw_axis.strip()}'，标准轴包括: following-sibling, preceding-sibling, parent, ancestor 等"
             if not rest:
-                return f"轴 '{parts[0]}::' 后面缺少节点测试（如组件标签名或 '*'）"
+                return f"轴 '{raw_axis.strip()}::' 后面缺少节点测试（如组件标签名或 '*'）"
             tag_and_pred = rest
 
-        m = re.match(r"^([a-zA-Z0-9_\-\*]+|\.\.|\.|node\(\)|text\(\))(.*)$", tag_and_pred)
+        m = re.match(r"^([a-zA-Z0-9_\-\*]+|\.\.|\.|node\(\)|text\(\))(.*)$", tag_and_pred, re.DOTALL)
         if not m:
             return f"步进 '{step}' 的节点名格式非法，组件标签名只能包含字母、数字、下划线、中划线或通配符 '*'"
 
@@ -373,7 +375,10 @@ def validate_xpath_syntax(xpath_str: str) -> Optional[str]:
                 if (
                     "=" in p_content
                     and not is_compound_expr
-                    and not any(p_content.startswith(fn) for fn in ["contains", "starts-with", "not", "count"])
+                    and not any(
+                        p_content.startswith(fn)
+                        for fn in ["contains", "starts-with", "ends-with", "not", "count", "string-length", "normalize-space", "lower-case", "upper-case"]
+                    )
                 ):
                     eq_parts = p_content.split("=", 1)
                     left = eq_parts[0].strip()

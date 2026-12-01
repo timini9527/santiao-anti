@@ -316,12 +316,26 @@ def resolve_driver_app_package(driver: Any) -> str:
 
 
 def resolve_driver_app_activity(driver: Any) -> str:
-    """解析 Android 主入口 Activity（优先级：_factory_app_activity → capabilities → config/devices.yaml）。"""
+    """解析主入口 Activity / HarmonyOS Ability（优先级：_factory_app_activity → capabilities → config/devices.yaml）。"""
     bound_act = getattr(driver, "_factory_app_activity", None)
     if bound_act:
         return str(bound_act)
 
+    platform = _get_driver_platform(driver)
     caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None) or {}
+
+    if platform == "harmonyos":
+        act = (
+            caps.get("appium:abilityName")
+            or caps.get("abilityName")
+            or caps.get("appium:appActivity")
+            or caps.get("appActivity")
+        )
+        if act:
+            return str(act)
+        hos_cfg = load_yaml_data("devices.yaml").get("harmony_app", {})
+        return str(hos_cfg.get("appium:appActivity") or hos_cfg.get("abilityName") or "")
+
     act = caps.get("appium:appActivity") or caps.get("appActivity")
     if act:
         return str(act)
@@ -330,12 +344,61 @@ def resolve_driver_app_activity(driver: Any) -> str:
     return str(android_cfg.get("appium:appActivity") or android_cfg.get("appActivity") or "")
 
 
+def parse_harmony_visible_windows(wms_output: str) -> list[tuple[str, int, int, int]]:
+    """
+    解析鸿蒙 `hidumper -s WindowManagerService -a '-a'` 输出中的可见窗口列表。
+    返回 `(window_name, pid, window_type, z_order)` 元组列表，仅保留 `z_order >= 0` 的前台可见窗口。
+    """
+    visible: list[tuple[str, int, int, int]] = []
+    for raw_line in (wms_output or "").splitlines():
+        line = raw_line.strip()
+        if not line or "[" not in line:
+            continue
+        cols = line.split("[", 1)[0].split()
+        if len(cols) < 8:
+            continue
+        try:
+            pid = int(cols[2])
+            win_type = int(cols[4])
+            z_ord = int(cols[7])
+        except ValueError:
+            continue
+        if z_ord >= 0:
+            visible.append((cols[0], pid, win_type, z_ord))
+    return visible
+
+
 def is_driver_app_in_foreground(driver: Any, package: str | None = None) -> bool:
     """检查目标被测应用是否处于前台运行状态（自适应 Android / iOS / HarmonyOS）。"""
     platform = _get_driver_platform(driver)
     target_pkg = package or resolve_driver_app_package(driver)
     if not target_pkg:
         return False
+
+    if platform == "harmonyos":
+        # HarmonyOS NEXT 商用系统屏蔽 `aa dump -a` 输出，导致驱动内置 queryAppState/current_package 必然失真；
+        # 改为单次 shell 联合校验进程 PID 与 WindowManagerService 可见窗口（ZOrd >= 0）。
+        try:
+            shell_out = str(
+                driver.execute_script(
+                    "mobile: shell",
+                    {"command": f"pidof {target_pkg} && echo __WMS__ && hidumper -s WindowManagerService -a '-a'"},
+                )
+                or ""
+            )
+            if "__WMS__" not in shell_out:
+                return False
+            pid_part, wms_part = shell_out.split("__WMS__", 1)
+            target_pids = {int(tok) for tok in pid_part.split() if tok.isdigit()}
+            if not target_pids:
+                return False
+            visible_windows = parse_harmony_visible_windows(wms_part)
+            return any(pid in target_pids for _, pid, _, _ in visible_windows)
+        except UiAutomator2RecoveryError:
+            raise
+        except Exception as e:
+            logger.debug(f"{LogIcon.WARN} [AppLifecycle] [harmonyos] WMS 前台检测异常，回退默认判定: {e}")
+
     try:
         # Appium 标准应用状态码：4 表示 RUNNING_IN_FOREGROUND
         return driver.query_app_state(target_pkg) == 4
@@ -359,13 +422,31 @@ def activate_driver_app(driver: Any, package: str | None = None, clear_top: bool
     将目标被测应用唤醒至前台（三端统一底层原语）：
     - Android 且 clear_top=True：优先使用 mobile: startActivity (FLAG_ACTIVITY_CLEAR_TOP | SINGLE_TOP) 无损清空栈顶，失败回退 activate_app；
     - iOS 且 clear_top=True：无 Activity 清栈机制，先 terminate_app 再 activate_app（noReset 保留登录态）以归位根主页；
-    - HarmonyOS 及普通唤醒：统一调用 driver.activate_app(target_pkg)。
+    - HarmonyOS：显式传入 `abilityId` 调用 `mobile: activateApp`，避免驱动自动匹配 `bm dump` 失败报错；
+    - 其他普通唤醒：统一调用 driver.activate_app(target_pkg)。
     """
     platform = _get_driver_platform(driver)
     target_pkg = package or resolve_driver_app_package(driver)
     if not target_pkg:
         logger.warning(f"{LogIcon.WARN} [AppLifecycle] 未解析到 [{platform}] 目标应用包名，跳过唤醒")
         return False
+
+    if platform == "harmonyos":
+        ability = resolve_driver_app_activity(driver)
+        if ability:
+            try:
+                driver.execute_script(
+                    "mobile: activateApp",
+                    {"bundleId": target_pkg, "abilityId": ability},
+                )
+                return True
+            except UiAutomator2RecoveryError:
+                raise
+            except Exception as e:
+                logger.warning(
+                    f"{LogIcon.WARN} [AppLifecycle] [harmonyos] mobile: activateApp({target_pkg}/{ability}) 失败: {e}"
+                )
+                return False
 
     if clear_top and platform == "android":
         activity = resolve_driver_app_activity(driver)

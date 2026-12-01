@@ -316,8 +316,8 @@ class ChatCollectionPage(ChatPage):
                 nickname = ""
                 ctime = ""
                 try:
-                    nick_el = self.find_child_elements(item, CollectionLocator.COLL_META)
-                    time_el = self.find_child_elements(item, CollectionLocator.COLL_TIME)
+                    nick_el = self.find_child_elements(item, CollectionLocator.ROW_COLL_META)
+                    time_el = self.find_child_elements(item, CollectionLocator.ROW_COLL_TIME)
                     nickname = self.read_element_attr(nick_el[0], "text") if nick_el else ""
                     ctime = self.read_element_attr(time_el[0], "text") if time_el else ""
                 except Exception:
@@ -325,11 +325,11 @@ class ChatCollectionPage(ChatPage):
 
                 target_content = None
                 if col_type == "text":
-                    res = self.find_child_elements(item, CollectionLocator.COLL_CONTENT_TEXT)
+                    res = self.find_child_elements(item, CollectionLocator.ROW_COLL_CONTENT_TEXT)
                     if res:
                         target_content = self.read_element_attr(res[0], "text")
                 elif col_type == "image":
-                    res = self.find_child_elements(item, CollectionLocator.COLL_CONTENT_IMAGE)
+                    res = self.find_child_elements(item, CollectionLocator.ROW_COLL_CONTENT_IMAGE)
                     if res:
                         target_content = ScreenshotUtils.dhash_auto(element=res[0])
                 

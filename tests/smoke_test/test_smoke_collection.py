@@ -67,7 +67,7 @@ class BaseSmokeCollectionSingle:
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
         toast = self.collectionPage.get_toast()
-        if toast != ToastMsg.ADD_SUCCESS:
+        if toast != ToastMsg.COLLECT_SUCCESS:
             pytest.fail(f'❌ 收藏失败，实际 Toast：{toast}')
 
     def _send_image_and_collect(self):
@@ -82,7 +82,7 @@ class BaseSmokeCollectionSingle:
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
         toast = self.collectionPage.get_toast()
-        if toast != ToastMsg.ADD_SUCCESS:
+        if toast != ToastMsg.COLLECT_SUCCESS:
             pytest.fail(f'❌ 收藏图片失败，实际 Toast：{toast}')
 
     def _assert_latest_text_collection(self, expected_text: str) -> str:

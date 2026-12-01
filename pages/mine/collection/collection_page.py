@@ -38,8 +38,8 @@ class CollectionPage(ChatCollectionPage):
     def get_collection_details_data(self, item_type: str = 'text', index: int = 0, max_scrolls: int = 10) -> list[dict] | dict | None:
         """ 获取收藏页面最新 collect_details() 数据 """
         locator_map = {
-            'text': CollectionLocator.COLL_CONTENT_TEXT,
-            'image': CollectionLocator.COLL_CONTENT_IMAGE,
+            'text': CollectionLocator.ROW_COLL_CONTENT_TEXT,
+            'image': CollectionLocator.ROW_COLL_CONTENT_IMAGE,
             'all': CollectionLocator.COLL_CONTENT_CONTAINER
         }
         search_locator = locator_map.get(item_type)
@@ -61,7 +61,7 @@ class CollectionPage(ChatCollectionPage):
                 elem_count = self.find_child_elements(swipe_elem, search_locator)
                 if elem_count and len(elem_count) > 0:
                     try:
-                        detail_elems = self.find_child_elements(swipe_elem, CollectionLocator.COLL_META)
+                        detail_elems = self.find_child_elements(swipe_elem, CollectionLocator.ROW_COLL_META)
                         if not detail_elems:
                             logger.warning(f"{LogIcon.WARN} 未找到收藏详情元数据元素")
                             continue
@@ -119,7 +119,7 @@ class CollectionPage(ChatCollectionPage):
     def get_collection_text_data(self, index: int = 0) -> list[str]:
         """ 获取收藏当前页面所有 text 数据 """
         elems = self.get_collection_texts()
-        texts = [elem.text for elem in elems]
+        texts = [self.read_element_attr(elem, "text") for elem in elems]
         if index == 0:
             logger.info(f"{LogIcon.FIND} 获取收藏页面的数据: {texts}")
             return texts
@@ -157,7 +157,7 @@ class CollectionPage(ChatCollectionPage):
         for i in range(max_scrolls):
             # 重用 get_collection_texts() 封装
             elems = self.get_collection_texts()
-            curr_page_texts = [elem.text for elem in elems]
+            curr_page_texts = [self.read_element_attr(elem, "text") for elem in elems]
             logger.info(f"{LogIcon.ACTION} 第 {i + 1} 次扫描，当前屏数据: {curr_page_texts}")
 
             if i == 0:
@@ -215,7 +215,7 @@ class CollectionPage(ChatCollectionPage):
         if not items or index >= len(items) or index < -len(items):
             logger.warning(f"{LogIcon.WARN} 未找到索引为 {index} 的收藏条目")
             return ""
-        meta_elems = self.find_child_elements(items[index], CollectionLocator.COLL_META)
+        meta_elems = self.find_child_elements(items[index], CollectionLocator.ROW_COLL_META)
         content = self.read_element_attr(meta_elems[0], "text") if meta_elems else ""
         logger.info(f"{LogIcon.WAIT} 获取收藏的用户+时间: {content}")
         return content
@@ -267,14 +267,15 @@ class CollectionPage(ChatCollectionPage):
 
     # 辅助函数 - 将特定的收藏卡片项向左侧滑
     def _swipe_item_left(self, elem: WebElement) -> bool:
-        """ 辅助函数：将特定的收藏卡片项向左侧滑 """
+        """ 辅助函数：将特定的收藏卡片项向左侧滑（按屏幕宽度固定比例滑行，兼容极短/极长文本条目） """
         try:
-            self.swipe_by_offset(
-                elem.rect, 
-                start_x_offset=int(elem.rect['width'] * 0.8), 
-                x_offset=-int(elem.rect['width']), 
-                duration=400
-            )
+            rect = getattr(elem, "_ios_cached_rect", None) or elem.rect
+            win = self.get_window_size_cached()
+            y = int(rect["y"] + rect["height"] * 0.5)
+            start_x = int(win["width"] * 0.82)
+            end_x = int(win["width"] * 0.20)
+            self.swipe(start_x, y, end_x, y, duration=400)
+            time.sleep(0.2)
             return True
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 卡片向左侧滑执行失败: {e}")
@@ -303,6 +304,14 @@ class CollectionPage(ChatCollectionPage):
             logger.error(f"{LogIcon.FAIL} 第 {index} 条 {share_type} 收藏数据分享失败: {e}")
             return False
 
+    # 辅助函数 - iOS 删除收藏二次确认弹窗点击【确定】
+    def _confirm_delete_dialog_if_ios(self) -> None:
+        """iOS 点击左滑删除后会弹出“删除该收藏”二次确认框，需点击【确定】完成删除。"""
+        if self._platform_name != "ios":
+            return
+        logger.info(f"{LogIcon.ACTION} [ios] 点击“删除该收藏”二次确认弹窗【确定】按钮")
+        self.click(CollectionLocator.DIALOG_CONFIRM_BTN, timeout=3)
+
     # 删除收藏-删除指定索引的文本/图片条目
     def del_collection_item(self, del_type: str = "text", index: int = 0) -> bool:
         """ 删除收藏页面中指定索引的条目 """
@@ -317,6 +326,7 @@ class CollectionPage(ChatCollectionPage):
                 return False
             logger.info(f"{LogIcon.SETUP} 点击右滑删除按钮")
             self.click(CollectionLocator.SWIPE_RIGHT_DELETE_ITEM)
+            self._confirm_delete_dialog_if_ios()
             logger.info(f"{LogIcon.SUCCESS} 第 {index} 条 {del_type} 收藏删除成功")
             return True
         except StaleElementReferenceException as e:
@@ -347,6 +357,7 @@ class CollectionPage(ChatCollectionPage):
                         logger.warning(f"{LogIcon.WARN} 滑动第一个元素失败，尝试重新扫描...")
                         continue
                     self.click(CollectionLocator.SWIPE_RIGHT_DELETE_ITEM)
+                    self._confirm_delete_dialog_if_ios()
                     index += 1
                     max_items -= 1
                     logger.info(f"{LogIcon.SUCCESS} 第 {index} 条数据 删除成功")

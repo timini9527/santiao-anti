@@ -1992,7 +1992,7 @@ if __name__ == "__main__":
         LOOP_INTERVAL_SECONDS = 5.0  # 每轮结束后的缓冲休眠时间（秒）
 
         # 每台设备对各自会话（专属群聊+公共单聊）单轮发送的消息数量（如设为 20 条）
-        COUNT_PER_TARGET = 10000
+        COUNT_PER_TARGET = 100
         # COUNT_PER_TARGET = 28572
 
         async def _run_with_loop(create_fn, start_fn, send_fn, stop_fn) -> None:

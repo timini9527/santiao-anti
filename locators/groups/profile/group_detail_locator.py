@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class GroupDetailLocator(CommonLocator):
+class _GroupDetailLocator(CommonLocator):
     """群资料页面定位器 (严格基于真实 Android XML 节点树)"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID

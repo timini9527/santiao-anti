@@ -4,7 +4,7 @@ from locators.chat.core.chat_locator import ChatLocator
 from locators.common.common_locator import CommonLocator
 
 
-class ChatEmojiLocator(ChatLocator):
+class _ChatEmojiLocator(ChatLocator):
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 
     # 顶部菜单

@@ -2,7 +2,7 @@ from typing import Optional
 from core.logger_utils import logger, LogIcon
 from common.base_page import BasePage
 from selenium.webdriver.remote.webelement import WebElement
-from locators.groups.bot.group_bot_locator import GroupBotLocator
+from locators.groups.bot.group_bot_locator import _GroupBotLocator
 import time
 
 
@@ -19,13 +19,13 @@ class GroupBotPage(BasePage):
     def enter_group_bot(self, timeout: int = 10) -> bool:
         """从群详情/群管理页点击【群助手】入口并等待群助手页面加载完成"""
         logger.info(f"{LogIcon.WAIT} 点击进入【群助手】页面")
-        self.click(GroupBotLocator.GROUP_BOT_ENTRY)
+        self.click(_GroupBotLocator.GROUP_BOT_ENTRY)
         return self.wait_for_group_bot_page_load(timeout=timeout)
 
     # 等待群助手页面加载完成
     def wait_for_group_bot_page_load(self, timeout=10) -> bool:
         """从群详情/群管理页进入群助手页面"""
-        bot_list = self.find_elements(GroupBotLocator.GROUP_BOT_RECYCLER_VIEW, timeout=timeout)
+        bot_list = self.find_elements(_GroupBotLocator.GROUP_BOT_RECYCLER_VIEW, timeout=timeout)
         if not bot_list:
             logger.warning(f"{LogIcon.WARN} 未找到群助手功能页面,等待超时 {timeout} 秒")
             raise Exception("未找到群助手功能页面")
@@ -35,7 +35,7 @@ class GroupBotPage(BasePage):
     # 校验是否具有群助手权限
     def has_group_assistant_permission(self) -> bool:
         """校验是否具有群助手权限"""
-        res = self.is_element_exist(GroupBotLocator.HAS_GROUP_BOT_PERMISSION, timeout=2, raise_exception=False)
+        res = self.is_element_exist(_GroupBotLocator.HAS_GROUP_BOT_PERMISSION, timeout=2, raise_exception=False)
         if res:
             logger.info(f"{LogIcon.SUCCESS} 具有群助手权限")
         else:
@@ -46,25 +46,25 @@ class GroupBotPage(BasePage):
     def enter_keyword_block(self) -> None:
         """进入【禁发关键词检测】设置页面"""
         logger.info(f"{LogIcon.WAIT} 进入【禁发关键词检测】设置页")
-        self.click(GroupBotLocator.KEYWORD_BLOCK_ENTRY)
+        self.click(_GroupBotLocator.KEYWORD_BLOCK_ENTRY)
 
     # 进入【发言管理】设置页面
     def enter_speech_manage(self) -> None:
         """进入【发言管理】设置页面"""
         logger.info(f"{LogIcon.WAIT} 进入【发言管理】设置页")
-        self.click(GroupBotLocator.SPEECH_MANAGE_ENTRY)
+        self.click(_GroupBotLocator.SPEECH_MANAGE_ENTRY)
 
     # 进入【自动清理成员】设置页面
     def enter_auto_clean(self) -> None:
         """进入【自动清理成员】页面"""
         logger.info(f"{LogIcon.WAIT} 进入【自动清理成员】页")
-        self.click(GroupBotLocator.AUTO_CLEAN_ENTRY)
+        self.click(_GroupBotLocator.AUTO_CLEAN_ENTRY)
 
     # 进入【入群验证】设置页面
     def enter_join_verify(self) -> None:
         """进入【入群验证】设置页面"""
         logger.info(f"{LogIcon.WAIT} 进入【入群验证】设置页")
-        self.click(GroupBotLocator.JOIN_VERIFY_ENTRY)
+        self.click(_GroupBotLocator.JOIN_VERIFY_ENTRY)
 
     # =============================================================================
     # 通用开关与保存/确认操作
@@ -72,7 +72,7 @@ class GroupBotPage(BasePage):
     # 获取当前页面主功能的 Switch 开关状态
     def get_switch_state(self) -> bool:
         """获取当前页面主功能的 Switch 开关状态"""
-        checked = self.get_attribute(GroupBotLocator.SWITCH_BTN, "checked")
+        checked = self.get_attribute(_GroupBotLocator.SWITCH_BTN, "checked")
         state = str(checked).lower() == 'true'
         logger.info(f"{LogIcon.SETUP} 获取 Switch 开关状态: {state}")
         return state
@@ -91,43 +91,43 @@ class GroupBotPage(BasePage):
 
     # 切换当前页面主 Switch 开关状态
     def toggle_switch(self, enable: bool) -> None:
-        """切换当前页面主 Switch 开关状态（默认使用 GroupBotLocator.SWITCH_BTN）"""
+        """切换当前页面主 Switch 开关状态（默认使用 _GroupBotLocator.SWITCH_BTN）"""
         logger.info(f"{LogIcon.SETUP} 切换当前页面主 Switch 开关状态 -> {enable}")
-        self.toggle_main_switch(enable, GroupBotLocator.SWITCH_BTN)
+        self.toggle_main_switch(enable, _GroupBotLocator.SWITCH_BTN)
 
     # 点击左上角返回图标
     def click_back(self) -> None:
         """点击左上角返回图标"""
         logger.info(f"{LogIcon.SETUP} 点击【返回】")
-        self.click(GroupBotLocator.TOP_IV_BACK_BTN)
+        self.click(_GroupBotLocator.TOP_IV_BACK_BTN)
 
     # 点击右上角保存
     def click_save(self) -> None:
         """点击右上角保存"""
         logger.info(f"{LogIcon.SETUP} 点击【保存】")
-        self.click(GroupBotLocator.TOP_IV_ACTION_BTN)
+        self.click(_GroupBotLocator.TOP_IV_ACTION_BTN)
 
     # 点击弹窗确认按钮
     def click_confirm(self) -> None:
         """点击弹窗确认按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【确认】")
-        self.click(GroupBotLocator.CONFIRM_BTN)
+        self.click(_GroupBotLocator.CONFIRM_BTN)
 
     # 点击弹窗取消按钮
     def click_cancel(self) -> None:
         """点击弹窗取消按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【取消】")
-        self.click(GroupBotLocator.CANCEL_BTN)
+        self.click(_GroupBotLocator.CANCEL_BTN)
     
     def click_confirm_btn(self) -> None:
         """点击弹窗确认按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【确认】")
-        self.click(GroupBotLocator.BTN_CONFIRM)
+        self.click(_GroupBotLocator.BTN_CONFIRM)
     
     def click_cancel_btn(self) -> None:
         """点击弹窗取消按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【取消】")
-        self.click(GroupBotLocator.BTN_CANCEL)
+        self.click(_GroupBotLocator.BTN_CANCEL)
 
 
     # =============================================================================
@@ -137,29 +137,29 @@ class GroupBotPage(BasePage):
     def toggle_keyword_detection_switch(self, enable: bool) -> None:
         """切换禁发关键词检测功能 Switch 开关状态"""
         logger.info(f"{LogIcon.SETUP} 切换禁发关键词检测功能 Switch 开关状态 -> {enable}")
-        self.toggle_main_switch(enable, GroupBotLocator.SWITCH_BTN)
+        self.toggle_main_switch(enable, _GroupBotLocator.SWITCH_BTN)
     
     # 关键词-点击关键词行进入关键词列表配置页
     def click_keyword_row(self) -> None:
         """关键词-点击关键词行进入关键词列表配置页"""
         logger.info(f"{LogIcon.SETUP} 点击进入【关键词】配置列表")
-        self.click(GroupBotLocator.KEYWORD_ENTRY)
+        self.click(_GroupBotLocator.KEYWORD_ENTRY)
     
     # 关键词-检查当前是否处于关键词列表页
     def is_in_keyword_list_page(self, timeout: float = 2) -> bool:
         """检查当前是否处于关键词配置列表页（存在新增关键词布局）"""
-        return self.is_element_exist(GroupBotLocator.LAYOUT_ADD_KEYWORD, timeout=timeout, raise_exception=False)
+        return self.is_element_exist(_GroupBotLocator.LAYOUT_ADD_KEYWORD, timeout=timeout, raise_exception=False)
 
     # 关键词-检查当前是否处于群助手禁发关键词配置页
     def is_in_keyword_config_page(self, timeout: float = 2) -> bool:
         """检查当前是否处于禁发关键词功能配置页（存在关键词入口行）"""
-        return self.is_element_exist(GroupBotLocator.KEYWORD_ENTRY, timeout=timeout, raise_exception=False)
+        return self.is_element_exist(_GroupBotLocator.KEYWORD_ENTRY, timeout=timeout, raise_exception=False)
 
     # 关键词-获取关键词列表配置状态
     def get_keyword_summary(self) -> str:
         """关键词-获取关键词列表配置状态"""
         logger.info(f"{LogIcon.SETUP} 正在获取关键词配置状态...")
-        text = self.get_attribute(GroupBotLocator.KEYWORD_SUMMARY, 'text')
+        text = self.get_attribute(_GroupBotLocator.KEYWORD_SUMMARY, 'text')
         logger.info(f"{LogIcon.SETUP} 获取关键词配置状态: {text}")
         return text
 
@@ -167,7 +167,7 @@ class GroupBotPage(BasePage):
     def get_keywords_element(self, timeout: int = 2) -> WebElement:
         """关键词-获取当前关键词输入框的元素（优先匹配ID，兜底匹配EditText通用控件）"""
         logger.info(f"{LogIcon.SETUP} 正在获取关键词输入框元素...")
-        element = self.find_element(GroupBotLocator.ET_KEYWORDS, timeout=timeout, raise_exception=False)
+        element = self.find_element(_GroupBotLocator.ET_KEYWORDS, timeout=timeout, raise_exception=False)
         if not element:
             raise Exception("未找到新增关键词弹窗中的输入框")   
         logger.info(f"{LogIcon.SETUP} 获取关键词输入框成功: {element}")
@@ -182,7 +182,7 @@ class GroupBotPage(BasePage):
     # 关键词-若弹窗处于显示状态则取消关闭
     def cancel_keyword_dialog_if_displayed(self) -> None:
         """关键词-如果新增关键词弹窗仍处于显示状态，则点击取消关闭弹窗"""
-        if self.is_element_exist(GroupBotLocator.ET_KEYWORDS, timeout=1, raise_exception=False):
+        if self.is_element_exist(_GroupBotLocator.ET_KEYWORDS, timeout=1, raise_exception=False):
             logger.info(f"{LogIcon.SETUP} 检测到新增关键词弹窗未关闭，执行取消关闭")
             self.click_cancel_btn()
 
@@ -190,7 +190,7 @@ class GroupBotPage(BasePage):
     def click_keyword_add_btn(self) -> None:
         """关键词-点击新增关键词按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【新增】关键词")
-        self.click(GroupBotLocator.LAYOUT_ADD_KEYWORD)
+        self.click(_GroupBotLocator.LAYOUT_ADD_KEYWORD)
 
     # 关键词-获取关键词输入框中的文本
     def get_keywords_text(self) -> str:
@@ -213,7 +213,7 @@ class GroupBotPage(BasePage):
     def get_keyword_row_element(self, timeout: float | int = 2, raise_exception: bool = True) -> list[WebElement]:
         """关键词-获取所有关键词所在的行（包含删除图标）的WebElement列表"""
         logger.info(f"{LogIcon.SETUP} 正在获取所有关键词所在的行元素列表...")
-        tv_keyword_list = self.find_elements(GroupBotLocator.TV_KEYWORD_NUMBER, timeout=timeout, raise_exception=raise_exception)
+        tv_keyword_list = self.find_elements(_GroupBotLocator.TV_KEYWORD_NUMBER, timeout=timeout, raise_exception=raise_exception)
         if not tv_keyword_list:
             logger.warning(f"{LogIcon.SETUP} 未找到关键词")
             return []
@@ -242,13 +242,13 @@ class GroupBotPage(BasePage):
     def save_keywords_config(self) -> None:
         """关键词-保存关键词配置"""
         logger.info(f"{LogIcon.SETUP} 点击保存非空关键词配置")
-        self.click(GroupBotLocator.TV_SAVE)
+        self.click(_GroupBotLocator.TV_SAVE)
 
     # 关键词-获取删除图标元素
     def get_keyword_delete_icon_list(self, timeout: int | float = 2, raise_exception: bool = True) -> list[WebElement]:
         """关键词-获取关键词删除图标元素列表"""
         logger.info(f"{LogIcon.SETUP} 正在获取关键词删除图标列表...")
-        icons = self.find_elements(GroupBotLocator.DELETE_KEYWORD_ICON, timeout=timeout, raise_exception=raise_exception)
+        icons = self.find_elements(_GroupBotLocator.DELETE_KEYWORD_ICON, timeout=timeout, raise_exception=raise_exception)
         if not icons:
             logger.warning(f"{LogIcon.SETUP} 未找到关键词")
             return []
@@ -273,7 +273,7 @@ class GroupBotPage(BasePage):
     def get_confirm_dialog(self) -> bool:
         """关键词-获取二次确认框中的元素"""
         logger.info(f"{LogIcon.SETUP} 正在检测删除二次确认框...")
-        dialog = self.find_element(GroupBotLocator.MESSAGE_BOX, timeout=5)
+        dialog = self.find_element(_GroupBotLocator.MESSAGE_BOX, timeout=5)
         if not dialog:
             logger.warning(f"{LogIcon.SETUP} 未找到二次确认框")
             return False
@@ -284,13 +284,13 @@ class GroupBotPage(BasePage):
     def click_keyword_delete_confirm_btn(self) -> None:
         """关键词-点击删除关键词二次确认框中的【确认】按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【确认】删除关键词")
-        self.click(GroupBotLocator.POSITIVE_BUTTON)
+        self.click(_GroupBotLocator.POSITIVE_BUTTON)
     
     # 关键词-点击删除关键词二次确认框中的取消按钮
     def click_keyword_delete_cancel_btn(self) -> None:
         """关键词-点击删除关键词二次确认框中的【取消】按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【取消】删除关键词")
-        self.click(GroupBotLocator.NEGATIVE_BUTTON)
+        self.click(_GroupBotLocator.NEGATIVE_BUTTON)
 
     # 关键词-清空已配置的关键词
     def clear_all_keywords(self, count: Optional[int] = None, timeout: float = 1.0) -> int:
@@ -301,12 +301,12 @@ class GroupBotPage(BasePage):
         msg = "全部" if count is None else f"{count} 个"
         logger.info(f"{LogIcon.SETUP} 开始动态删除关键词，目标数量: {msg}")
         deleted = 0
-        while self.is_element_exist(GroupBotLocator.DELETE_KEYWORD_ICON, timeout=timeout, raise_exception=False):
+        while self.is_element_exist(_GroupBotLocator.DELETE_KEYWORD_ICON, timeout=timeout, raise_exception=False):
             if count is not None and deleted >= count:
                 logger.info(f"{LogIcon.SETUP} 已达到指定删除数量 {count}，停止删除")
                 break
             logger.info(f"{LogIcon.SETUP} 动态获取删除图标并点击删除 (已删 {deleted} 个)")
-            self.click(GroupBotLocator.DELETE_KEYWORD_ICON)
+            self.click(_GroupBotLocator.DELETE_KEYWORD_ICON)
             self.click_keyword_delete_confirm_btn()
             deleted += 1
             time.sleep(0.1)
@@ -355,7 +355,7 @@ class GroupBotPage(BasePage):
             kw_list = [k for k in text.split() if k]
 
         logger.info(f"{LogIcon.SETUP} 准备填入关键词列表: {kw_list}")
-        dialog_input = self.find_element(GroupBotLocator.KEYWORD_DIALOG_INPUT, timeout=1, raise_exception=False)
+        dialog_input = self.find_element(_GroupBotLocator.KEYWORD_DIALOG_INPUT, timeout=1, raise_exception=False)
         if not dialog_input:
             self.click_keyword_add_btn()
 
@@ -370,10 +370,10 @@ class GroupBotPage(BasePage):
         """关键词-选择处置规则: 警告、禁言、移出群聊、仅撤回"""
         logger.info(f"{LogIcon.SETUP} 准备选择处置规则: {rule_name}")
         action_rule_list = {
-            "仅撤回": GroupBotLocator.RULE_REVOKE,
-            "警告": GroupBotLocator.RULE_WARN,
-            "禁言": GroupBotLocator.RULE_MUTE,
-            "移出群聊": GroupBotLocator.RULE_KICK,
+            "仅撤回": _GroupBotLocator.RULE_REVOKE,
+            "警告": _GroupBotLocator.RULE_WARN,
+            "禁言": _GroupBotLocator.RULE_MUTE,
+            "移出群聊": _GroupBotLocator.RULE_KICK,
         }
         if rule_name in action_rule_list:
             logger.info(f"{LogIcon.SETUP} 选择处置规则: {rule_name}")
@@ -386,7 +386,7 @@ class GroupBotPage(BasePage):
     def get_warning_msg_text(self) -> Optional[str]:
         """关键词-获取警告语文本"""
         logger.info(f"{LogIcon.SETUP} 正在获取警告语文本...")
-        warning_msg = self.get_attribute(GroupBotLocator.TV_CONTENT, "text")
+        warning_msg = self.get_attribute(_GroupBotLocator.TV_CONTENT, "text")
         if not warning_msg:
             logger.warning(f"{LogIcon.SETUP} 未获取到警告语文本")
             return None
@@ -396,16 +396,16 @@ class GroupBotPage(BasePage):
     # 关键词-点击警告语设置进入警告语页面
     def click_warning_msg_setting(self) -> None:
         """关键词-点击警告语设置进入警告语页面"""
-        is_exist = self.find_element(GroupBotLocator.TV_CONTENT, timeout=2)
+        is_exist = self.find_element(_GroupBotLocator.TV_CONTENT, timeout=2)
         if not is_exist:
             self.select_action_rule(rule_name="警告")
         logger.info(f"{LogIcon.SETUP} 点击进入【警告语】配置列表")
-        self.click(GroupBotLocator.TV_CONTENT)
+        self.click(_GroupBotLocator.TV_CONTENT)
 
     # 关键词-等待警告语面板加载
     def wait_warning_msg_panel(self, timeout: int = 10) -> WebElement | None:
         """关键词-等待警告语面板加载,并返回面板元素"""
-        element = self.find_element(GroupBotLocator.DESIGN_BOTTOM_SHEET, timeout=timeout)
+        element = self.find_element(_GroupBotLocator.DESIGN_BOTTOM_SHEET, timeout=timeout)
         if not element:
             logger.warning(f"{LogIcon.SETUP} 警告语面板在 {timeout}s 内未加载")
             return None
@@ -432,7 +432,7 @@ class GroupBotPage(BasePage):
     # 关键词-获取当前可见的警告语元素
     def get_visible_warning_msg_elements(self, timeout: int = 2) -> list[WebElement]:
         """关键词-获取当前可见的警告语所在行元素"""
-        elements = self.find_elements(GroupBotLocator.TV_CONTENT, timeout=timeout)
+        elements = self.find_elements(_GroupBotLocator.TV_CONTENT, timeout=timeout)
         if not elements:
             logger.warning(f"{LogIcon.SETUP} 当前屏幕未找到警告语元素 (timeout: {timeout}s)")
             return []
@@ -506,19 +506,19 @@ class GroupBotPage(BasePage):
     def click_custom_warning_msg_btn(self) -> None:
         """关键词-点击自定义按钮"""
         logger.info(f"{LogIcon.SETUP} 点击进入【自定义警告语】配置页面")
-        self.click(GroupBotLocator.TV_CUSTOM)
+        self.click(_GroupBotLocator.TV_CUSTOM)
     
     # 关键词-点击编辑按钮
     def click_custom_warning_msg_edit_btn(self) -> None:
         """关键词-点击编辑按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【编辑】按钮")
-        self.click(GroupBotLocator.TV_EDIT)
+        self.click(_GroupBotLocator.TV_EDIT)
 
     # 关键词-编辑框输入警告语获取
     def get_warning_msg_input_element(self) -> Optional[WebElement]:
         """关键词-获取警告语输入框元素"""
         logger.info(f"{LogIcon.SETUP} 正在获取警告语输入框元素...")
-        element = self.find_element(GroupBotLocator.ET_WARNING_MSG)
+        element = self.find_element(_GroupBotLocator.ET_WARNING_MSG)
         if not element:
             logger.warning(f"{LogIcon.SETUP} 未获取到警告语输入框元素")
             return None
@@ -538,18 +538,18 @@ class GroupBotPage(BasePage):
     def click_custom_warning_msg_confirm_btn(self) -> None:
         """关键词-点击确认按钮"""
         logger.info(f"{LogIcon.SETUP} 点击自定义警告语确认按钮")
-        self.click(GroupBotLocator.BTN_CONFIRM)
+        self.click(_GroupBotLocator.BTN_CONFIRM)
     
     # 关键词-点击取消按钮
     def click_custom_warning_msg_cancel_btn(self) -> None:
         """关键词-点击取消按钮"""
         logger.info(f"{LogIcon.SETUP} 点击自定义警告语取消按钮")
-        self.click(GroupBotLocator.BTN_CANCEL)
+        self.click(_GroupBotLocator.BTN_CANCEL)
 
     # 关键词-若自定义警告语弹窗处于显示状态则取消关闭
     def cancel_warning_msg_dialog_if_displayed(self) -> None:
         """关键词-如果自定义警告语弹窗仍处于显示状态，则点击取消关闭弹窗"""
-        if self.is_element_exist(GroupBotLocator.BTN_CANCEL, timeout=0.5, raise_exception=False):
+        if self.is_element_exist(_GroupBotLocator.BTN_CANCEL, timeout=0.5, raise_exception=False):
             logger.info(f"{LogIcon.SETUP} 检测到自定义警告语弹窗未关闭，执行取消关闭")
             self.click_custom_warning_msg_cancel_btn()
 
@@ -672,10 +672,10 @@ class GroupBotPage(BasePage):
         """关键词-获取设置禁言时长文本"""
         logger.info(f"{LogIcon.SETUP} 正在获取当前设置的禁言时长文本...")
         time.sleep(1)
-        if not self.is_element_exist(GroupBotLocator.TV_SUMMARY, timeout=2):
+        if not self.is_element_exist(_GroupBotLocator.TV_SUMMARY, timeout=2):
             logger.info(f"{LogIcon.SETUP} 未显示禁言时长 summary 元素，可能当前未选择禁言规则")
             return None
-        txt = self.get_attribute(GroupBotLocator.TV_SUMMARY, "text")
+        txt = self.get_attribute(_GroupBotLocator.TV_SUMMARY, "text")
         logger.info(f"{LogIcon.SETUP} 当前设置禁言时长为: {txt}")
         return txt
 
@@ -689,7 +689,7 @@ class GroupBotPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 正在设置禁言时长为: {rule_time} (当前页面旧值: {old_summary})")
 
         # 检查滚轮选择器是否已经显示
-        picker_visible = self.is_element_exist(GroupBotLocator.PICKER_DURATION, timeout=2)
+        picker_visible = self.is_element_exist(_GroupBotLocator.PICKER_DURATION, timeout=2)
 
         if old_summary and rule_time == old_summary:
             if picker_visible:
@@ -702,15 +702,15 @@ class GroupBotPage(BasePage):
         # 如果选择器未显示，点击 TV_SUMMARY 以唤起滚轮选择弹窗
         if not picker_visible:
             logger.info(f"{LogIcon.SETUP} 滚轮选择器未显示，尝试点击 TV_SUMMARY 展开")
-            if self.is_element_exist(GroupBotLocator.TV_SUMMARY, timeout=2):
-                self.click(GroupBotLocator.TV_SUMMARY)
-                picker_visible = self.is_element_exist(GroupBotLocator.PICKER_DURATION, timeout=5)
+            if self.is_element_exist(_GroupBotLocator.TV_SUMMARY, timeout=2):
+                self.click(_GroupBotLocator.TV_SUMMARY)
+                picker_visible = self.is_element_exist(_GroupBotLocator.PICKER_DURATION, timeout=5)
 
         if not picker_visible:
             logger.error(f"{LogIcon.FAIL} 找不到禁言时长选择器 picker_duration")
             return False
 
-        picker_element = self.find_element(GroupBotLocator.PICKER_DURATION)
+        picker_element = self.find_element(_GroupBotLocator.PICKER_DURATION)
         options = self.MUTE_DURATION_OPTIONS
 
         if rule_time not in options:
@@ -756,14 +756,14 @@ class GroupBotPage(BasePage):
     def toggle_speech_manage_switch(self, enable: bool) -> None:
         """发言管理-点击发言管理总开关"""
         logger.info(f"{LogIcon.SETUP} 点击发言管理总开关, 设置状态为 -> {enable}")
-        self.toggle_main_switch(enable, GroupBotLocator.SB_STATUS)
+        self.toggle_main_switch(enable, _GroupBotLocator.SB_STATUS)
     
     # 发言管理-一键全部开启或关闭子菜单开关
     def toggle_all_limit_items(self, origin_enable: bool, target_enable: bool, max_swipes: int = 5) -> None:
         """发言管理-一键全部开启或关闭子控开关（支持滚动扫描与去重）"""
         logger.info(f"{LogIcon.SETUP} 准备一键将所有限制项状态切换为: {target_enable}")
         
-        locator = GroupBotLocator.sb_option_unchecked_by_status(origin_enable)
+        locator = _GroupBotLocator.sb_option_unchecked_by_status(origin_enable)
         for swipe_idx in range(max_swipes):
             switches = self.find_elements(locator, timeout=2, raise_exception=False)
             if switches:
@@ -795,7 +795,7 @@ class GroupBotPage(BasePage):
     def toggle_limit_item(self, item_name: str, enable: bool) -> None:
         """对指定的限制类型或传播限制进行勾选/取消勾选"""
         logger.info(f"{LogIcon.SETUP} 设置限制项【{item_name}】状态为: {enable}")
-        locator = GroupBotLocator.SPEECH_MANAGE_SWITCH(item_name)
+        locator = _GroupBotLocator.SPEECH_MANAGE_SWITCH(item_name)
         self.scroll_to_element(locator, max_swipes=2)
         is_checked = self.get_attribute(locator, "checked")
         state = str(is_checked).lower() == 'true'
@@ -813,23 +813,23 @@ class GroupBotPage(BasePage):
     def toggle_auto_clean_switch(self, enable: bool) -> None:
         """切换自动清理功能 Switch 开关状态"""
         logger.info(f"{LogIcon.SETUP} 切换自动清理功能 Switch 开关状态 -> {enable}")
-        self.toggle_main_switch(enable, GroupBotLocator.SWITCH_BTN)
+        self.toggle_main_switch(enable, _GroupBotLocator.SWITCH_BTN)
 
     # 进入清理规则设置页面
     def enter_clean_rules(self) -> None:
         """进入清理规则设置页面"""
         logger.info(f"{LogIcon.SETUP} 点击进入【清理规则设置】")
-        self.click(GroupBotLocator.CLEAN_RULES_ENTRY)
+        self.click(_GroupBotLocator.CLEAN_RULES_ENTRY)
 
     # 配置清理条件
     def toggle_clean_condition(self, cond_name: str, enable: bool) -> None:
         """配置清理条件"""
         logger.info(f"{LogIcon.SETUP} 设置清理条件【{cond_name}】状态为: {enable}")
         locators_map = {
-            "从未发言": GroupBotLocator.COND_NEVER_SPEAK,
-            "超90天未发言": GroupBotLocator.COND_NO_SPEAK_90,
-            "超60天未查看群消息": GroupBotLocator.COND_NO_VIEW_60,
-            "账号已注销或因违规被封禁": GroupBotLocator.COND_BANNED
+            "从未发言": _GroupBotLocator.COND_NEVER_SPEAK,
+            "超90天未发言": _GroupBotLocator.COND_NO_SPEAK_90,
+            "超60天未查看群消息": _GroupBotLocator.COND_NO_VIEW_60,
+            "账号已注销或因违规被封禁": _GroupBotLocator.COND_BANNED
         }
         if cond_name not in locators_map:
             raise ValueError(f"未知的清理条件: {cond_name}")
@@ -846,8 +846,8 @@ class GroupBotPage(BasePage):
         """配置保护规则"""
         logger.info(f"{LogIcon.SETUP} 设置保护规则【{prot_name}】状态为: {enable}")
         locators_map = {
-            "入群不足90天的成员": GroupBotLocator.PROT_NEW_MEMBER,
-            "自定义成员": GroupBotLocator.PROT_CUSTOM
+            "入群不足90天的成员": _GroupBotLocator.PROT_NEW_MEMBER,
+            "自定义成员": _GroupBotLocator.PROT_CUSTOM
         }
         if prot_name not in locators_map:
             raise ValueError(f"未知的保护规则: {prot_name}")
@@ -864,9 +864,9 @@ class GroupBotPage(BasePage):
         """选择清理模式: 手动确认、自动清理"""
         logger.info(f"{LogIcon.SETUP} 选择清理模式为: {mode_name}")
         if mode_name == "手动确认":
-            self.click(GroupBotLocator.MODE_MANUAL)
+            self.click(_GroupBotLocator.MODE_MANUAL)
         elif mode_name == "自动清理":
-            self.click(GroupBotLocator.MODE_AUTO)
+            self.click(_GroupBotLocator.MODE_AUTO)
         else:
             raise ValueError(f"不支持的清理模式: {mode_name}")
 
@@ -874,20 +874,20 @@ class GroupBotPage(BasePage):
     def click_finish(self) -> None:
         """点击右上角/底部的完成按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【完成】以保存清理规则")
-        self.click(GroupBotLocator.FINISH_BTN)
+        self.click(_GroupBotLocator.FINISH_BTN)
 
     # 在任务记录/通知中确认清理名单
     def confirm_clean_task(self) -> None:
         """在任务记录/通知中确认清理名单"""
         logger.info(f"{LogIcon.SETUP} 点击【确认名单】")
-        self.click(GroupBotLocator.CONFIRM_CLEAN_LIST)
+        self.click(_GroupBotLocator.CONFIRM_CLEAN_LIST)
         self.click_confirm()
 
     # 放弃本次清理
     def cancel_clean_task(self) -> None:
         """放弃本次清理"""
         logger.info(f"{LogIcon.SETUP} 点击【放弃本次清理】")
-        self.click(GroupBotLocator.CANCEL_CLEAN_TASK)
+        self.click(_GroupBotLocator.CANCEL_CLEAN_TASK)
         self.click_confirm()
 
     # ============================================================================
@@ -897,7 +897,7 @@ class GroupBotPage(BasePage):
     def toggle_join_verify_switch(self, enable: bool) -> None:
         """切换入群验证功能 Switch 开关状态"""
         logger.info(f"{LogIcon.SETUP} 切换入群验证功能 Switch 开关状态 -> {enable}")
-        self.toggle_main_switch(enable, GroupBotLocator.SWITCH_BTN)
+        self.toggle_main_switch(enable, _GroupBotLocator.SWITCH_BTN)
 
     # 一键配置入群验证规则
     def configure_join_verify(self, action_type: str = "仅移出群组", verify_time: str = "5min") -> None:
@@ -905,10 +905,10 @@ class GroupBotPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 配置入群验证: 方式=点验, 时间={verify_time}, 处理={action_type}")
         
         # 1. 选择验证方式为点验
-        self.click(GroupBotLocator.VERIFY_MODE_CLICK)
+        self.click(_GroupBotLocator.VERIFY_MODE_CLICK)
         
         # 2. 设置验证时间
-        self.click(GroupBotLocator.VERIFY_TIME_ROW)
+        self.click(_GroupBotLocator.VERIFY_TIME_ROW)
         time_option = self.find_by_text(verify_time, exact=True, timeout=5)
         if not time_option:
             raise RuntimeError(f"❌ 未找到入群验证时间选项: '{verify_time}'")
@@ -916,18 +916,18 @@ class GroupBotPage(BasePage):
         
         # 3. 设置处理方式
         if action_type == "仅移出群组":
-            self.click(GroupBotLocator.VERIFY_ACTION_KICK)
+            self.click(_GroupBotLocator.VERIFY_ACTION_KICK)
         elif action_type == "移除并拉黑":
-            self.click(GroupBotLocator.VERIFY_ACTION_BLOCK)
+            self.click(_GroupBotLocator.VERIFY_ACTION_BLOCK)
         
         # 4. 默认验证所有新成员
-        self.click(GroupBotLocator.VERIFY_SCOPE_ALL)
+        self.click(_GroupBotLocator.VERIFY_SCOPE_ALL)
 
     # 新成员待验证态点击去验证按钮
     def go_verify(self) -> None:
         """新成员待验证态点击去验证按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【去验证】")
-        self.click(GroupBotLocator.GO_VERIFY_BTN)
+        self.click(_GroupBotLocator.GO_VERIFY_BTN)
 
     # =============================================================================
     # 进群欢迎语页面操作
@@ -937,7 +937,7 @@ class GroupBotPage(BasePage):
     def enter_welcome(self) -> None:
         """进入【进群欢迎语】设置页"""
         logger.info(f"{LogIcon.WAIT} 进入【进群欢迎语】设置页")
-        self.click(GroupBotLocator.WELCOME_ENTRY)
+        self.click(_GroupBotLocator.WELCOME_ENTRY)
 
     # 配置并完成进群欢迎语
     def configure_welcome(self, content: str) -> None:
@@ -946,12 +946,12 @@ class GroupBotPage(BasePage):
         
         # 尝试点击“添加欢迎语”或“修改欢迎语”
         try:
-            add_btn = self.find_elements(GroupBotLocator.WELCOME_ADD_BTN, timeout=2)
+            add_btn = self.find_elements(_GroupBotLocator.WELCOME_ADD_BTN, timeout=2)
             if add_btn:
                 logger.info(f"{LogIcon.SETUP} 点击【添加欢迎语】")
                 self.click_element(add_btn[0])
             else:
-                edit_btn = self.find_elements(GroupBotLocator.WELCOME_EDIT_BTN, timeout=2)
+                edit_btn = self.find_elements(_GroupBotLocator.WELCOME_EDIT_BTN, timeout=2)
                 if edit_btn:
                     logger.info(f"{LogIcon.SETUP} 点击【修改欢迎语】")
                     self.click_element(edit_btn[0])
@@ -959,7 +959,7 @@ class GroupBotPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 查找添加/修改按钮异常: {e}")
 
         # 清空并输入欢迎语内容
-        input_field = self.find_element(GroupBotLocator.WELCOME_INPUT)
+        input_field = self.find_element(_GroupBotLocator.WELCOME_INPUT)
         if input_field is not None:
             self.clear_input_element(input_field)
             if content:
@@ -967,11 +967,11 @@ class GroupBotPage(BasePage):
 
         # 点击完成保存
         logger.info(f"{LogIcon.SETUP} 点击【完成】保存欢迎语")
-        self.click(GroupBotLocator.WELCOME_FINISH_BTN)
+        self.click(_GroupBotLocator.WELCOME_FINISH_BTN)
 
     def is_welcome_edit_btn_visible(self, timeout: int = 5) -> bool:
         """检查【修改欢迎语】按钮是否可见"""
-        return bool(self.is_element_exist(GroupBotLocator.WELCOME_EDIT_BTN, timeout=timeout, raise_exception=False))
+        return bool(self.is_element_exist(_GroupBotLocator.WELCOME_EDIT_BTN, timeout=timeout, raise_exception=False))
 
     # ============================================================================
     # 定时消息页面操作
@@ -981,36 +981,36 @@ class GroupBotPage(BasePage):
     def enter_timed_msg(self) -> None:
         """进入【定时消息】页"""
         logger.info(f"{LogIcon.WAIT} 进入【定时消息】页")
-        self.click(GroupBotLocator.TIMED_MSG_ENTRY)
+        self.click(_GroupBotLocator.TIMED_MSG_ENTRY)
 
     # 添加定时消息
     def add_timed_msg(self, content: str) -> None:
         """添加定时消息"""
         logger.info(f"{LogIcon.SETUP} 准备添加定时消息: {content}")
-        self.click(GroupBotLocator.ADD_TIMED_MSG_BTN)
+        self.click(_GroupBotLocator.ADD_TIMED_MSG_BTN)
 
         # 输入文本
-        input_field = self.find_element(GroupBotLocator.TIMED_MSG_INPUT)
+        input_field = self.find_element(_GroupBotLocator.TIMED_MSG_INPUT)
         if input_field is not None:
             self.clear_input_element(input_field)
             input_field.send_keys(content)
 
         # 设置时间
-        self.click(GroupBotLocator.TIMED_MSG_TIME_ROW)
+        self.click(_GroupBotLocator.TIMED_MSG_TIME_ROW)
         self.click_confirm()  # 时间确认弹窗
 
         # 确认添加
-        self.click(GroupBotLocator.TIMED_MSG_CONFIRM_BTN)
+        self.click(_GroupBotLocator.TIMED_MSG_CONFIRM_BTN)
         self.click_confirm()  # 二次确认
 
     # 根据内容模糊匹配删除定时消息任务
     def delete_timed_msg(self, content_pattern: str) -> None:
         """根据内容模糊匹配删除定时消息任务"""
         logger.info(f"{LogIcon.SETUP} 准备删除定时消息，内容匹配: {content_pattern}")
-        # 点击指定条目的修改按钮进入编辑页（定位器已收口至 GroupBotLocator）
+        # 点击指定条目的修改按钮进入编辑页（定位器已收口至 _GroupBotLocator）
         try:
-            self.click(GroupBotLocator.get_timed_msg_modify_btn(content_pattern))
-            self.click(GroupBotLocator.TIMED_MSG_DELETE_BTN)
+            self.click(_GroupBotLocator.get_timed_msg_modify_btn(content_pattern))
+            self.click(_GroupBotLocator.TIMED_MSG_DELETE_BTN)
             self.click_confirm()
             logger.info(f"{LogIcon.SETUP} 成功删除定时消息")
         except Exception as e:

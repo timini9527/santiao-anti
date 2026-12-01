@@ -1,7 +1,7 @@
 import time
 from enum import StrEnum
 from common.base_page import BasePage
-from locators.chat.core.chat_panel_locator import ChatPanelLocator
+from locators.chat.core.chat_panel_locator import _ChatPanelLocator
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
 
@@ -19,7 +19,7 @@ class ChatPanelPage(BasePage):
     def wait_for_panel_load(self, timeout: int = 10) -> bool:
         """等待扩展面板加载完成"""
         logger.info(f"{LogIcon.WAIT} 等待“+”号扩展面板加载，超时时间 {timeout} 秒")
-        is_loaded = self.is_element_exist(ChatPanelLocator.INPUT_MORE_PAGER, timeout=timeout)
+        is_loaded = self.is_element_exist(_ChatPanelLocator.INPUT_MORE_PAGER, timeout=timeout)
         if is_loaded:
             logger.info(f"{LogIcon.SUCCESS} “+”号扩展面板已成功加载")
         else:
@@ -29,7 +29,7 @@ class ChatPanelPage(BasePage):
     # 获取功能面板
     def get_function_panel(self) -> WebElement | None:
         """获取功能面板"""
-        func_panel = self.find_element(ChatPanelLocator.LL_INPUT_MORE)
+        func_panel = self.find_element(_ChatPanelLocator.LL_INPUT_MORE)
         if not func_panel:
             logger.error(f"{LogIcon.FAIL} 功能面板加载失败或超时")
             return None
@@ -40,7 +40,7 @@ class ChatPanelPage(BasePage):
     def click_panel_item(self, item_name: str) -> None:
         """根据名称点击扩展面板中的子功能按钮"""
         logger.info(f"{LogIcon.ACTION} 尝试点击扩展面板按钮: 【{item_name}】")
-        locator = ChatPanelLocator.get_panel_item_by_text(item_name)
+        locator = _ChatPanelLocator.get_panel_item_by_text(item_name)
         self.click(locator)
         time.sleep(0.5)
 
@@ -48,54 +48,54 @@ class ChatPanelPage(BasePage):
     def click_file(self) -> None:
         """点击‘文件’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【文件】")
-        self.click(ChatPanelLocator.BTN_FILE)
+        self.click(_ChatPanelLocator.BTN_FILE)
         time.sleep(0.5)
 
     # 点击‘投票’按钮
     def click_vote(self) -> None:
         """点击‘投票’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【投票】")
-        self.click(ChatPanelLocator.BTN_VOTE)
+        self.click(_ChatPanelLocator.BTN_VOTE)
         time.sleep(0.5)
 
     # 点击‘接龙’按钮
     def click_solitaire(self) -> None:
         """点击‘接龙’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【接龙】")
-        self.click(ChatPanelLocator.BTN_SOLITAIRE)
+        self.click(_ChatPanelLocator.BTN_SOLITAIRE)
         time.sleep(0.5)
 
     # 点击‘名片’按钮
     def click_card(self) -> None:
         """点击‘名片’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【名片】")
-        self.click(ChatPanelLocator.BTN_CARD)
+        self.click(_ChatPanelLocator.BTN_CARD)
         time.sleep(0.5)
 
     # 点击‘位置’按钮
     def click_location(self) -> None:
         """点击‘位置’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【位置】")
-        self.click(ChatPanelLocator.BTN_LOCATION)
+        self.click(_ChatPanelLocator.BTN_LOCATION)
         time.sleep(0.5)
 
     # 点击‘通话’按钮
     def click_video_call(self) -> None:
         """点击‘通话’按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【通话】")
-        self.click(ChatPanelLocator.BTN_VIDEO_CALL)
+        self.click(_ChatPanelLocator.BTN_VIDEO_CALL)
 
     # 点击弹窗中的‘语音通话’按钮
     def click_pop_voice_call(self) -> None:
         """点击底部通话选择弹窗中的【语音通话】按钮"""
         logger.info(f"{LogIcon.ACTION} 点击弹窗中的【语音通话】")
-        self.click(ChatPanelLocator.BTN_POP_DIALOG_MORE_ONE2)
+        self.click(_ChatPanelLocator.BTN_POP_DIALOG_MORE_ONE2)
 
     # 点击弹窗中的‘视频通话’按钮
     def click_pop_video_call(self) -> None:
         """点击底部通话选择弹窗中的【视频通话】按钮"""
         logger.info(f"{LogIcon.ACTION} 点击弹窗中的【视频通话】")
-        self.click(ChatPanelLocator.BTN_POP_DIALOG_MORE_ONE1)
+        self.click(_ChatPanelLocator.BTN_POP_DIALOG_MORE_ONE1)
 
     # 动态发起音视频通话
     def initiate_call_by_type(self, call_type: CallType | str = CallType.VIDEO_CALL) -> None:
@@ -117,14 +117,14 @@ class ChatPanelPage(BasePage):
     def click_album(self) -> None:
         """点击‘图片’（相册）按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【图片】")
-        self.click(ChatPanelLocator.BTN_ALBUM)
+        self.click(_ChatPanelLocator.BTN_ALBUM)
         time.sleep(0.5)
 
     # 点击‘拍摄’按钮
     def click_camera(self) -> None:
         """点击‘拍摄’（相机）按钮"""
         logger.info(f"{LogIcon.ACTION} 点击扩展面板中的【拍摄】")
-        self.click(ChatPanelLocator.BTN_CAMERA)
+        self.click(_ChatPanelLocator.BTN_CAMERA)
         time.sleep(0.5)
 
 
@@ -141,7 +141,7 @@ class ChatPanelPage(BasePage):
             self.swipe_page_quickly(element=pand_elem, slid_type="left")
             time.sleep(0.5)
             
-        locator = ChatPanelLocator.get_panel_item_by_text(tab_name)
+        locator = _ChatPanelLocator.get_panel_item_by_text(tab_name)
         self.click(locator, force_wait=True)
         time.sleep(0.5)
     

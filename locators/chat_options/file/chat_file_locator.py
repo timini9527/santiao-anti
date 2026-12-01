@@ -35,7 +35,7 @@ def _build_doc_xpath(
     return f"{prefix}//{inner}" if prefix else f"//{inner}"
 
 
-class ChatFileLocator:
+class _ChatFileLocator:
     """聊天-文件功能定位器"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID

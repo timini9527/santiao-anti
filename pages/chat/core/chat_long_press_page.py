@@ -60,9 +60,12 @@ class ChatLongPressPage(ChatPage):
 
     # 长按消息-点击删除
     def click_delete(self) -> None:
-        """点击删除"""
+        """点击删除（iOS 会弹出“删除消息”二次确认弹窗，自动点击【确定】完成删除）。"""
         logger.info(f"{LogIcon.ACTION} 正在删除消息...")
         self.click_menu_item("删除")
+        if self._platform_name == "ios":
+            logger.info(f"{LogIcon.ACTION} [ios] 点击“删除消息”二次确认弹窗【确定】按钮")
+            self.click_dialog_confirm()
 
     # 长按消息-点击添加表情
     def click_add_emoji(self) -> None:

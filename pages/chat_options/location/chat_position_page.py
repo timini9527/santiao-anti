@@ -7,7 +7,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
-from locators.chat_options.location.chat_position_locator import ChatPositionLocator
+from locators.chat_options.location.chat_position_locator import _ChatPositionLocator
 from pages.chat.core.chat_panel_page import ChatPanelPage
 
 
@@ -18,14 +18,14 @@ class ChatPositionPage(ChatPage):
     def click_location_button(self) -> None:
         """聊天页面位置 - 点击位置按钮进入位置选择页面"""
         logger.info(f"{LogIcon.ACTION} 准备点击位置按钮进入位置选择页面...")
-        self.click(ChatPositionLocator.LOCATION_SELECT_BTN)
+        self.click(_ChatPositionLocator.LOCATION_SELECT_BTN)
         logger.info(f"{LogIcon.ACTION} 点击位置按钮进入位置选择页面完成")
     
     # 聊天页面位置 - 点击左上角取消按钮
     def click_cancel_button(self) -> None:
         """聊天页面位置 - 点击左上角取消按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击左上角取消按钮...")
-        self.click(ChatPositionLocator.CANCEL_BUTTON)
+        self.click(_ChatPositionLocator.CANCEL_BUTTON)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 点击左上角取消按钮完成")
         time.sleep(1)
     
@@ -33,21 +33,21 @@ class ChatPositionPage(ChatPage):
     def click_send_button(self) -> None:
         """聊天页面位置 - 点击右上角发送按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击右上角发送按钮...")
-        self.click(ChatPositionLocator.SEND_BUTTON)
+        self.click(_ChatPositionLocator.SEND_BUTTON)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 点击右上角发送按钮完成")
 
     # 聊天页面位置 - 点击定位当前所在位置
     def click_current_location_button(self) -> None:
         """聊天页面位置 - 点击定位当前所在位置"""
         logger.info(f"{LogIcon.ACTION} 准备点击定位当前所在位置按钮...")
-        self.click(ChatPositionLocator.LOCATION_BUTTON)
+        self.click(_ChatPositionLocator.LOCATION_BUTTON)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 点击定位当前所在位置完成")
     
     # 聊天页面位置 - 获取地图上定位的图标
     def get_location_icon(self) -> WebElement:
         """聊天页面位置 - 获取地图上定位的图标"""
         logger.info(f"{LogIcon.FIND} 获取地图上定位的图标...")
-        elem = self.find_element(ChatPositionLocator.LOCATION_IVCENTERPIN)
+        elem = self.find_element(_ChatPositionLocator.LOCATION_IVCENTERPIN)
         if not elem:
             logger.error(f"{LogIcon.FAIL} 聊天页面位置 - 未获取到地图上定位的图标")
             raise Exception("聊天页面位置 - 未获取到地图上定位的图标")
@@ -58,7 +58,7 @@ class ChatPositionPage(ChatPage):
     def input_search_content(self, content: str) -> None:
         """聊天页面位置 - 输入搜索内容"""
         logger.info(f"{LogIcon.ACTION} 准备输入搜索内容: {content}...")
-        self.send_keys(ChatPositionLocator.LOCATION_SEARCH_EDITTEXT, content)
+        self.send_keys(_ChatPositionLocator.LOCATION_SEARCH_EDITTEXT, content)
         logger.info(f"{LogIcon.ACTION} 输入搜索内容完成: {content}")
         time.sleep(1)
     
@@ -66,14 +66,14 @@ class ChatPositionPage(ChatPage):
     def click_search_cancel_button(self) -> None:
         """聊天页面位置 - 点击搜索区域的取消按钮"""
         logger.info(f"{LogIcon.ACTION} 准备点击搜索区域的取消按钮...")
-        self.click(ChatPositionLocator.LOCATION_SEARCH_CANCLE)
+        self.click(_ChatPositionLocator.LOCATION_SEARCH_CANCLE)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 点击搜索区域的取消按钮完成")
     
     # 聊天页面位置 - 获取搜索结果后的容器
     def get_search_result_container(self) -> WebElement:
         """聊天页面位置 - 获取搜索结果后的容器"""
         logger.info(f"{LogIcon.FIND} 获取搜索结果后的容器...")
-        container = self.find_element(ChatPositionLocator.LOCATION_SEARCH_AREA)
+        container = self.find_element(_ChatPositionLocator.LOCATION_SEARCH_AREA)
         if not container:
             logger.error(f"{LogIcon.FAIL} 聊天页面位置 - 未获取到搜索结果容器")
             raise Exception("聊天页面位置 - 未获取到搜索结果容器")
@@ -84,33 +84,33 @@ class ChatPositionPage(ChatPage):
     def get_location_title(self) -> str:
         """聊天页面位置 - 获取位置标题"""
         logger.info(f"{LogIcon.FIND} 获取当前选中的位置标题...")
-        return self.get_attribute(ChatPositionLocator.LOCATION_TITLE, attr='text')
+        return self.get_attribute(_ChatPositionLocator.LOCATION_TITLE, attr='text')
     
     # 聊天页面位置 - 获取页面所有位置标题
     def get_all_location_titles(self) -> Tuple[List[WebElement], List[str]]:
         """聊天页面位置 - 获取页面所有位置标题"""
         logger.info(f"{LogIcon.FIND} 获取页面所有位置标题...")
-        elements = self.find_elements(ChatPositionLocator.LOCATION_TITLE, timeout=1)
+        elements = self.find_elements(_ChatPositionLocator.LOCATION_TITLE, timeout=1)
         return elements, [self.read_element_attr(elem, 'text') for elem in elements]
 
     # 聊天页面位置 - 获取位置详细标题
     def get_location_detail_title(self) -> str:
         """聊天页面位置 - 获取位置详细标题"""
         logger.info(f"{LogIcon.FIND} 获取当前选中的位置详细标题...")
-        return self.get_attribute(ChatPositionLocator.LOCATION_DETAIL_TITLE, attr='text')
+        return self.get_attribute(_ChatPositionLocator.LOCATION_DETAIL_TITLE, attr='text')
     
     # 聊天页面位置 - 获取位置详细标题列表
     def get_all_location_detail_titles(self) -> Tuple[List[WebElement], List[str]]:
         """聊天页面位置 - 获取位置详细标题列表"""
         logger.info(f"{LogIcon.FIND} 获取页面所有位置详细标题列表...")
-        elements = self.find_elements(ChatPositionLocator.LOCATION_DETAIL_TITLE, timeout=1)
+        elements = self.find_elements(_ChatPositionLocator.LOCATION_DETAIL_TITLE, timeout=1)
         return elements, [self.read_element_attr(elem, 'text') for elem in elements]
     
     # 聊天页面位置 - 获取被选中后的图标
     def get_selected_location_icon(self) -> int:
         """聊天页面位置 - 获取被选中后的图标"""
         logger.info(f"{LogIcon.FIND} 获取被选中后的图标...")
-        elements = self.find_elements(ChatPositionLocator.LOCATION_SELECTED_ICON, timeout=2)
+        elements = self.find_elements(_ChatPositionLocator.LOCATION_SELECTED_ICON, timeout=2)
         if not elements:
             logger.error(f"{LogIcon.FAIL} 聊天页面位置 - 未获取到被选中后的图标")
             return 0

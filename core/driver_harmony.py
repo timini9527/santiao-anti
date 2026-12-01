@@ -129,5 +129,6 @@ def create_harmony_driver(
     driver._factory_udid = desired_caps.get("udid")
     driver._factory_env = current_env
     driver._factory_app_package = str(pkg or "")
+    driver._factory_app_activity = str(act or "")
     driver._platform_name = "harmonyos"
     return driver

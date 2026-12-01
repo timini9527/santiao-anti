@@ -4,12 +4,12 @@ from typing import Tuple, List, Optional
 from selenium.webdriver.remote.webelement import WebElement
 
 from business_helpers.avatar_comparison import AvatarComparator
-from locators.personal.personal_locator import PersonalLocator
+from locators.personal.personal_locator import _PersonalLocator
 from pages.common.common_page import CommonPage
 from core.logger_utils import logger, LogIcon
 from pages.personal.personal_page import PersonalPage
 from apis.personal_api import PersonalAPI
-from locators.personal.avatar_locator import AvatarLocator
+from locators.personal.avatar_locator import _AvatarLocator
 
 
 # 个人资料
@@ -119,24 +119,24 @@ class AvatarPage(PersonalPage, CommonPage):
     def click_select_images(self) -> None:
         """ 头像 - 点击从相册选择 """
         logger.info(f"{LogIcon.SETUP} 点击从相册选择")
-        self.click(AvatarLocator.PHOTO_ALBUM_ID, force_wait=True)
+        self.click(_AvatarLocator.PHOTO_ALBUM_ID, force_wait=True)
 
     # 头像 - 点击从相册返回
     def click_back_album(self) -> None:
         """ 头像 - 点击从相册返回 """
         logger.info(f"{LogIcon.SETUP} 点击从相册返回")
-        self.click(AvatarLocator.TOP_IV_BACK_BTN)
+        self.click(_AvatarLocator.TOP_IV_BACK_BTN)
 
     # 头像 - 点击从相册取消
     def click_cancel_album(self) -> None:
         """ 头像 - 点击从相册取消 """
         logger.info(f"{LogIcon.SETUP} 点击从相册取消")
-        self.click(AvatarLocator.PS_RIGHT_CANCEL_ID)
+        self.click(_AvatarLocator.PS_RIGHT_CANCEL_ID)
 
     # 头像 - 获取相册标题判断是否显示
     def get_album_title(self) -> bool:
         """ 头像 - 获取相册标题判断是否显示 """
-        title = self.get_attribute(AvatarLocator.TOP_TV_TITLE, 'text')
+        title = self.get_attribute(_AvatarLocator.TOP_TV_TITLE, 'text')
         if title:
             logger.info(f"{LogIcon.CAMERA} 获取相册标题: {title}")
             return True
@@ -146,20 +146,20 @@ class AvatarPage(PersonalPage, CommonPage):
     def click_selected_album_back(self) -> None:
         """ 头像 - 选中照片后点击返回上一级 """
         logger.info(f"{LogIcon.SETUP} 选中照片后点击返回上一级")
-        self.click(AvatarLocator.TOP_IV_BACK_BTN)
+        self.click(_AvatarLocator.TOP_IV_BACK_BTN)
 
     # 头像 - 选中照片后点击剪裁
     def click_selected_crop(self) -> None:
         """ 头像 - 选中照片后点击剪裁 """
         logger.info(f"{LogIcon.SETUP} 选中照片后点击剪裁")
-        self.click(AvatarLocator.RIGHT_CROP)
+        self.click(_AvatarLocator.RIGHT_CROP)
         time.sleep(1)
 
     # 头像 - 点击保存图片
     def click_save_image(self) -> None:
         """ 头像 - 点击保存图片 """
         logger.info(f"{LogIcon.SETUP} 点击保存图片")
-        self.click(AvatarLocator.SAVE_IMAGE_ID)
+        self.click(_AvatarLocator.SAVE_IMAGE_ID)
 
     # 头像 - 保存图片并获取 Toast 提示
     def click_save_image_toast(self) -> str:
@@ -182,7 +182,7 @@ class AvatarPage(PersonalPage, CommonPage):
             tuple[list[WebElement], int]: (图片元素列表, 图片数量)
             如果未找到图片，返回空列表和 0
         """
-        images = self.find_elements(AvatarLocator.IMAGE_ID)
+        images = self.find_elements(_AvatarLocator.IMAGE_ID)
         if images:
             logger.info(f"{LogIcon.CAMERA} 获取图片列表: {len(images)}")
             return images, len(images)
@@ -200,7 +200,7 @@ class AvatarPage(PersonalPage, CommonPage):
     # 头像 - 获取头像数据返回头像的哈希值
     def get_avatar_data(self) -> str:
         """ 头像 - 获取头像数据返回头像的哈希值 """
-        avatar_elem = self.find_element(PersonalLocator.ME_INFO)
+        avatar_elem = self.find_element(_PersonalLocator.ME_INFO)
         avatar_hash = AvatarComparator.get_element_image_hash(avatar_elem)
         logger.info(f"{LogIcon.CAMERA} 获取头像数据, Hash: {avatar_hash}")
         return avatar_hash

@@ -1,6 +1,6 @@
 import time
 from common.base_page import BasePage
-from locators.friend.add_friend.add_friend_locator import AddFriendLocator
+from locators.friend.add_friend.add_friend_locator import _AddFriendLocator
 from core.logger_utils import logger, LogIcon
 from selenium.webdriver.remote.webelement import WebElement
 
@@ -13,7 +13,7 @@ class AddFriendPage(BasePage):
     # 添加朋友 - 等待添加朋友页面出现
     def wait_for_add_friend_page(self, timeout: int = 10, raise_exception: bool = False) -> bool:
         """ 添加朋友 - 等待添加朋友页面出现 """
-        isExit = self.wait_for_element_text(AddFriendLocator.TOP_TV_TITLE, expected_text="添加朋友", timeout=timeout, raise_exception=raise_exception)
+        isExit = self.wait_for_element_text(_AddFriendLocator.TOP_TV_TITLE, expected_text="添加朋友", timeout=timeout, raise_exception=raise_exception)
         if isExit:
             logger.info(f"{LogIcon.WAIT} 等待添加朋友页面")
         else:
@@ -24,13 +24,13 @@ class AddFriendPage(BasePage):
     def click_back(self) -> None:
         """ 添加朋友 - 点击返回 """
         logger.info(f"{LogIcon.ACTION} 添加朋友页 - 点击返回")
-        self.click(AddFriendLocator.TOP_IV_BACK_BTN)
+        self.click(_AddFriendLocator.TOP_IV_BACK_BTN)
     
     # 添加朋友 - 点击完成按钮
     def click_finish(self) -> None:
         """ 添加朋友 - 点击完成按钮 """
         logger.info(f"{LogIcon.ACTION} 添加朋友页 - 点击完成按钮")
-        self.click(AddFriendLocator.TOP_IV_ACTION_BTN)
+        self.click(_AddFriendLocator.TOP_IV_ACTION_BTN)
 
 
     # =================================================================================
@@ -40,7 +40,7 @@ class AddFriendPage(BasePage):
     def get_search_input_text(self) -> str:
         """ 添加朋友 - 获取搜索框内部文本 """
         logger.info(f"{LogIcon.FIND} 获取搜索框内部文本")
-        text = self.get_attribute(AddFriendLocator.SEARCH_ENTRY_XPATH, "text")
+        text = self.get_attribute(_AddFriendLocator.SEARCH_ENTRY_XPATH, "text")
         if text:
             logger.info(f"{LogIcon.FIND} 添加朋友页 - 搜索框内部文本: {text}")
         else:
@@ -51,7 +51,7 @@ class AddFriendPage(BasePage):
     def click_search_input(self) -> None:
         """ 添加朋友 - 点击搜索框 """
         logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击搜索框")
-        self.click(AddFriendLocator.SEARCH_ENTRY_XPATH)
+        self.click(_AddFriendLocator.SEARCH_ENTRY_XPATH)
     
     # 添加朋友 - 搜索框输入内容，并搜索好友
     def search_friend_by_content(self, friend_content: str) -> None:
@@ -63,7 +63,7 @@ class AddFriendPage(BasePage):
         logger.info(f"{LogIcon.FIND} 添加朋友页 - 准备搜索内容: {friend_content}")
         self.click_search_input()
         if friend_content:
-            self.send_keys(AddFriendLocator.ET_SEARCH, friend_content)
+            self.send_keys(_AddFriendLocator.ET_SEARCH, friend_content)
 
     # 添加朋友 - 搜索好友并点击进入详情页
     def search_friend(self, friend_content: str) -> None:
@@ -77,19 +77,19 @@ class AddFriendPage(BasePage):
     def click_cancel(self) -> None:
         """ 添加朋友 - 点击取消 """
         logger.info(f"{LogIcon.ACTION} 添加朋友页 - 点击取消")
-        self.click(AddFriendLocator.TV_CANCEL)
+        self.click(_AddFriendLocator.TV_CANCEL)
 
     # 添加朋友 - 点击确认搜索
     def click_confirm_search(self) -> None:
         """ 添加朋友 - 点击确认搜索 """
         logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击确认搜索")
-        self.click(AddFriendLocator.TV_SEARCH_KEY_MARK)
+        self.click(_AddFriendLocator.TV_SEARCH_KEY_MARK)
 
     # 添加朋友 - 判断确认搜索项是否可见
     def is_confirm_search_visible(self, timeout: int = 1) -> bool:
         """添加朋友 - 判断确认搜索项是否可见"""
         logger.info(f"{LogIcon.FIND} 检查确认搜索项是否可见 (超时: {timeout}s)")
-        visible = self.is_element_exist(AddFriendLocator.TV_SEARCH_KEY_MARK, timeout=timeout, raise_exception=False)
+        visible = self.is_element_exist(_AddFriendLocator.TV_SEARCH_KEY_MARK, timeout=timeout, raise_exception=False)
         if visible:
             logger.info(f"{LogIcon.SUCCESS} 添加朋友页 - 确认搜索项可见")
         else:
@@ -100,7 +100,7 @@ class AddFriendPage(BasePage):
     def get_search_result_item(self, raise_exception: bool = True) -> WebElement | None:
         """ 添加朋友 - 获取搜索结果item """
         logger.info(f"{LogIcon.FIND} 获取搜索结果item")
-        item = self.find_element(AddFriendLocator.RESULT_ITEM_TV_NAME, timeout=2, raise_exception=raise_exception)
+        item = self.find_element(_AddFriendLocator.RESULT_ITEM_TV_NAME, timeout=2, raise_exception=raise_exception)
         if item:
             logger.info(f"{LogIcon.FIND} 搜索结果item获取成功")
         else:
@@ -140,7 +140,7 @@ class AddFriendPage(BasePage):
     def input_remark(self, remark: str) -> None:
         """ 添加朋友 - 输入备注 """
         logger.info(f"{LogIcon.ACTION} 添加朋友页 - 输入备注: {remark}")
-        self.send_keys(AddFriendLocator.INPUT_REMARK, remark)
+        self.send_keys(_AddFriendLocator.INPUT_REMARK, remark)
 
     # 添加朋友 - 发送申请
     def click_send_apply(self, remark: str) -> None:
@@ -153,7 +153,7 @@ class AddFriendPage(BasePage):
     def get_search_result_item_message(self) -> str:
         """ 添加朋友 - 获取搜索结果item中的消息 """
         logger.info(f"{LogIcon.FIND} 获取搜索结果item中的消息")
-        message = self.get_attribute(AddFriendLocator.RESULT_ITEM_TV_MESSAGE, "text")
+        message = self.get_attribute(_AddFriendLocator.RESULT_ITEM_TV_MESSAGE, "text")
         if message:
             logger.info(f"{LogIcon.FIND} 搜索结果item中的消息: {message}")
         else:
@@ -167,7 +167,7 @@ class AddFriendPage(BasePage):
     def wait_for_send_friend_verify_page(self, timeout: int = 10) -> bool:
         """ 添加朋友 - 等待发送朋友验证页面出现 """
         logger.info(f"{LogIcon.WAIT} 等待发送朋友验证页面出现 (超时: {timeout}s)")
-        isExit = self.get_attribute(AddFriendLocator.TOP_TV_TITLE, "text", timeout=timeout) == "朋友验证"
+        isExit = self.get_attribute(_AddFriendLocator.TOP_TV_TITLE, "text", timeout=timeout) == "朋友验证"
         if isExit:
             logger.info(f"{LogIcon.WAIT} 等待发送朋友验证页面成功")
         else:
@@ -180,10 +180,10 @@ class AddFriendPage(BasePage):
     def click_title_qrcode(self) -> None:
         """添加朋友页 - 点击顶部二维码图标"""
         logger.info(f"{LogIcon.SETUP} 点击顶部二维码图标")
-        self.click(AddFriendLocator.IV_TITLE_QRCODE)
+        self.click(_AddFriendLocator.IV_TITLE_QRCODE)
 
     def click_title_scan(self) -> None:
         """添加朋友页 - 点击顶部扫一扫图标"""
         logger.info(f"{LogIcon.SETUP} 点击顶部扫一扫图标")
-        self.click(AddFriendLocator.IV_TITLE_SCAN)
+        self.click(_AddFriendLocator.IV_TITLE_SCAN)
 

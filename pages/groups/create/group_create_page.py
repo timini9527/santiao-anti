@@ -2,7 +2,7 @@ import time
 import re
 from core.logger_utils import logger, LogIcon
 from common.base_page import BasePage
-from locators.groups.create.group_create_locator import GroupCreateLocator
+from locators.groups.create.group_create_locator import _GroupCreateLocator
 from appium.webdriver.webelement import WebElement
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 
@@ -17,13 +17,13 @@ class GroupCreatePage(GroupSettingPage):
     def click_edit_to_next(self) -> None:
         """点击进入好友选择页-下一步"""
         logger.info(f"{LogIcon.ACTION} GroupCreatePage 群详情页 - 点击【进入好友选择页-下一步】")
-        self.click(GroupCreateLocator.EDIT_TO_IV)
+        self.click(_GroupCreateLocator.EDIT_TO_IV)
         time.sleep(0.5)
     
     # 获取未勾选的好友
     def get_unselected_friends(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
         """获取未勾选的好友"""
-        elements = self.find_elements(GroupCreateLocator.UNSELECTED_CHECKBOX_SYSTEM_USER, timeout=timeout, raise_exception=raise_exception)
+        elements = self.find_elements(_GroupCreateLocator.UNSELECTED_CHECKBOX_SYSTEM_USER, timeout=timeout, raise_exception=raise_exception)
         if not elements:
             logger.warning(f"{LogIcon.WARN} GroupCreatePage 群详情页 - 未获取到未勾选的好友")
             return []
@@ -33,7 +33,7 @@ class GroupCreatePage(GroupSettingPage):
     # 获取已勾选的好友
     def get_selected_friends(self) -> list[WebElement]:
         """获取已勾选的好友"""
-        elements = self.find_elements(GroupCreateLocator.SELECTED_CHECKBOX, timeout=2)
+        elements = self.find_elements(_GroupCreateLocator.SELECTED_CHECKBOX, timeout=2)
         if not elements:
             logger.warning(f"{LogIcon.WARN} GroupCreatePage 群详情页 - 未获取到已勾选的好友")
             return []
@@ -43,7 +43,7 @@ class GroupCreatePage(GroupSettingPage):
     # 获取 MESSAGE_TEXT 消息文本
     def get_message_text_elements(self) -> list[str]:
         """获取群聊页面消息文本"""
-        elements = self.find_elements(GroupCreateLocator.MESSAGE_TEXT, condition='presence', raise_exception=False)
+        elements = self.find_elements(_GroupCreateLocator.MESSAGE_TEXT, condition='presence', raise_exception=False)
         if not elements:
             logger.warning(f"{LogIcon.WARN} GroupCreatePage 群详情页 - 未获取到消息文本")
             return []
@@ -107,7 +107,7 @@ class GroupCreatePage(GroupSettingPage):
         clicked_names = []
 
         logger.info(f"{LogIcon.ACTION} 好友选择页 - 点击字母索引栏: {initial}")
-        self.click(GroupCreateLocator.get_index_bar_text(initial))
+        self.click(_GroupCreateLocator.get_index_bar_text(initial))
         for i in range(loop_max):
             elements = self.get_unselected_friends(timeout=1, raise_exception=False)
             initial_letter = self.get_first_contact_initial([self.read_element_attr(elem, "text") for elem in elements])

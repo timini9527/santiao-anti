@@ -1,7 +1,7 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class ChatContactCardLocator(CommonLocator):
+class _ChatContactCardLocator(CommonLocator):
     """名片模块特有定位器 (仅保留名片入口及消息气泡相关)"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

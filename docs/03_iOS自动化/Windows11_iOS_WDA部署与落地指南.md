@@ -16,6 +16,7 @@
 7. [步骤六：Win11 端拉起 WDA 守护进程与端口映射（适配 iOS 17+）](#步骤六win11-端拉起-wda-守护进程与端口映射适配-ios-17)
 8. [步骤七：服务验证与自动化框架对接](#步骤七服务验证与自动化框架对接)
 9. [全流程排错与高频故障索引表](#全流程排错与高频故障索引表)
+10. [附录：macOS + Xcode 签名与远程 Mac 代理方案（备选）](#附录macos--xcode-签名与远程-mac-代理方案备选)
 
 ---
 
@@ -35,9 +36,18 @@ flowchart LR
 - **iOS 签名红线**：由于 iOS 沙盒与代码签名限制，任何在物理真机上运行的程序必须经过 Apple 证书签名（绑定真机 UDID）。利用个人免费 Apple ID 即可获取 7 天有效期的官方免费调试证书。
 - **Windows 基础前置依赖**：
   1. **Apple USB 驱动 (`usbmuxd`)**：电脑需安装 iTunes（非微软商店版）或 Apple Devices 驱动组件，确保 Windows 服务中的 `Apple Mobile Device Service` 处于正在运行状态。
-  2. **Python 通信工具库**：在项目 Python 环境中安装核心依赖：
+  2. **Appium 2.x/3.x 与 XCUITest 驱动**（需先安装 Node.js LTS）：
      ```powershell
-     pip install -U pymobiledevice3 tidevice psutil
+     npm install -g appium
+     appium -v
+     appium driver install xcuitest
+     appium driver list --installed
+     # 启动 Appium Server（Appium 2/3 默认 Remote Path 为 /，切勿填 /wd/hub）
+     appium -a 0.0.0.0 -p 4723 --use-drivers xcuitest
+     ```
+  3. **Python 通信与自动化客户端依赖**：在项目 Python 环境中安装核心依赖：
+     ```powershell
+     pip install -U Appium-Python-Client pymobiledevice3 tidevice psutil
      ```
 
 ---
@@ -247,4 +257,36 @@ ios_app:
 | **6** | 拉起 WDA 报 `Failed to launch process with bundle identifier` | 1. 手机上尚未在设置中信任该开发者的签名证书；<br>2. 个人免费 Apple ID 签名已满 **7 天有效期** | 1. 进入手机 **【设置】 $\rightarrow$ 【通用】 $\rightarrow$ 【VPN 与设备管理】**，找到对应 Apple ID 点击 **【信任】**；<br>2. 若已满 7 天证书过期，打开 Sideloadly 使用相同 Apple ID 与相同 Bundle ID 重新覆盖签名安装一次即可。 |
 | **7** | WDA 运行 1 分钟后自动断开退出 | iPhone 触发了自动息屏锁定，iOS 挂起了前台测试进程 | 进入手机 **【设置】 $\rightarrow$ 【显示与亮度】 $\rightarrow$ 【自动锁定】** 设为 **【永不】**。 |
 | **8** | UI 审查器顶部按钮显示橙色 **【重启服务】** | `8100` 端口转发与 `XCUITest` 两个子服务中仅有一项存活（如拔插了数据线或单进程意外退出） | 直接点击橙色 **【重启服务】** 按钮（或运行 `scripts/start_ios_wda.bat`），系统会自动清理残留进程并重新拉起双服务恢复至绿色的 **【正在运行】**。 |
+| **9** | Windows 启动报 `xcodebuild` 找不到，或 Inspector 连接 404 | 1. 未传 `appium:webDriverAgentUrl` 导致 Appium 尝试本地编译 WDA；<br>2. Appium 2.x/3.x 误填了旧版 Path `/wd/hub` | 1. Capabilities 中务必指定 `"appium:webDriverAgentUrl": "http://127.0.0.1:8100"`；<br>2. Appium Inspector 的 `Remote Path` 改为 `/`。 |
+
+---
+
+## 附录：macOS + Xcode 签名与远程 Mac 代理方案（备选）
+
+如果团队后续具备 **macOS 执行机**（长期 CI/CD 或运行 iOS 模拟器场景），可采用 **“Windows 写脚本 $\rightarrow$ 远程 Mac 执行”** 架构：
+
+### 1. macOS 端 WDA 编译与签名核心步骤
+1. 安装 Xcode 与命令行工具，并接受许可协议：`sudo xcodebuild -license accept`。
+2. 安装 Appium 与 `xcuitest` 驱动后，找到自带的 WDA 工程并打开：
+   ```bash
+   cd ~/.appium/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent
+   open WebDriverAgent.xcodeproj
+   ```
+3. 在 Xcode 顶部菜单 **Xcode $\rightarrow$ Settings $\rightarrow$ Accounts** 中登录个人免费或付费 Apple ID。
+4. 在左侧选中 `WebDriverAgent` 项目，分别对 **`WebDriverAgentLib`** 与 **`WebDriverAgentRunner`** 两个 Target 进入 **Signing & Capabilities**：
+   - 勾选 **`Automatically manage signing`**，选择你的 `Team`；
+   - 将默认的 `com.facebook.WebDriverAgent*` 修改为全局唯一的 Bundle Identifier（如 `com.yourname.WebDriverAgentRunner`）。
+5. 顶部选择实体 iPhone，菜单栏选择 **Product $\rightarrow$ Scheme $\rightarrow$ `WebDriverAgentRunner`**，按 **`Cmd + U`（Product $\rightarrow$ Test）** 编译部署；首次运行需先在手机信任证书后再按一次 `Cmd + U`。
+6. 获取设备 UDID：真机运行 `idevice_id -l`（需 `brew install libimobiledevice`），模拟器运行 `xcrun simctl list devices | grep Booted`。
+
+### 2. Windows 远程调用 Mac 执行机
+* **Mac 端启动 Appium Server**（允许局域网访问）：
+  ```bash
+  appium --address 0.0.0.0 --port 4723 --use-drivers xcuitest
+  ```
+* **Windows 端脚本指向 Mac 局域网 IP**：
+  ```python
+  APPIUM_SERVER_URL = "http://192.168.1.120:4723"  # 替换为 Mac 执行机 IP
+  ```
+  *(远程 Mac 模式下由 Mac 自动管理 WDA，Capabilities 中无需手动配置 `appium:webDriverAgentUrl`。)*
 

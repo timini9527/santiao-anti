@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class PublicGroupLocator(CommonLocator):
+class _PublicGroupLocator(CommonLocator):
     """公开群聊模块定位器 (宿主位于添加朋友页面中)"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID

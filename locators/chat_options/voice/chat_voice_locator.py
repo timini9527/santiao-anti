@@ -3,7 +3,7 @@ from locators.common.common_locator import CommonLocator
 from locators.chat.core.chat_locator import ChatLocator
 
 
-class ChatVoiceLocator(CommonLocator, ChatLocator):
+class _ChatVoiceLocator(CommonLocator, ChatLocator):
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 
     # ==== 语音输入相关定位 ====

@@ -1,7 +1,7 @@
 from common.base_page import BasePage
 from pages.common.common_page import CommonPage
 from core.logger_utils import logger, LogIcon
-from locators.home.left_menus.account_security_locator import AccountSecurityLocator
+from locators.home.left_menus.account_security_locator import _AccountSecurityLocator
 import time
 
 
@@ -42,13 +42,13 @@ class AccountSecurityPage(BasePage):
     def click_realname(self) -> None:
         """点击'实名认证'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'实名认证'")
-        self.click(AccountSecurityLocator.REALNAME_FRAME)
+        self.click(_AccountSecurityLocator.REALNAME_FRAME)
 
     # 实名认证 - 获取实名认证状态
     def get_realname_status(self) -> str:
         """获取实名认证状态 (如: '未认证' / '已认证')"""
         logger.info(f"{LogIcon.FIND} 正在获取实名认证状态...")
-        status = self.get_attribute(AccountSecurityLocator.REALNAME_STATUS, "text")
+        status = self.get_attribute(_AccountSecurityLocator.REALNAME_STATUS, "text")
         logger.info(f"{LogIcon.SETUP} 实名认证状态: {status}")
         return status
 
@@ -59,7 +59,7 @@ class AccountSecurityPage(BasePage):
     def click_lift_account_limit(self) -> None:
         """点击'解除账号限制'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'解除账号限制'")
-        self.click(AccountSecurityLocator.LIFT_ACCOUNT_LIMIT_FRAME)
+        self.click(_AccountSecurityLocator.LIFT_ACCOUNT_LIMIT_FRAME)
 
     # ==========================
     # 更换手机号码
@@ -68,7 +68,7 @@ class AccountSecurityPage(BasePage):
     def click_change_phone(self) -> None:
         """点击'更换手机号码'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'更换手机号码'")
-        self.click(AccountSecurityLocator.CHANGE_PHONE_FRAME)
+        self.click(_AccountSecurityLocator.CHANGE_PHONE_FRAME)
 
     # ==========================
     # 登录密码
@@ -77,13 +77,13 @@ class AccountSecurityPage(BasePage):
     def click_login_password(self) -> None:
         """点击'登录密码'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'登录密码'")
-        self.click(AccountSecurityLocator.LOGIN_PASSWORD_FRAME)
+        self.click(_AccountSecurityLocator.LOGIN_PASSWORD_FRAME)
 
     # 登录密码 - 获取登录密码设置状态
     def get_password_status(self) -> str:
         """获取登录密码状态 (如: '已设置' / '未设置')"""
         logger.info(f"{LogIcon.FIND} 正在获取登录密码状态...")
-        status = self.get_attribute(AccountSecurityLocator.LOGIN_PASSWORD_STATUS, "text")
+        status = self.get_attribute(_AccountSecurityLocator.LOGIN_PASSWORD_STATUS, "text")
         logger.info(f"{LogIcon.SETUP} 登录密码状态: {status}")
         return status
 
@@ -94,13 +94,13 @@ class AccountSecurityPage(BasePage):
     def click_device_lock(self) -> None:
         """点击'设备锁'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'设备锁'")
-        self.click(AccountSecurityLocator.DEVICE_LOCK_FRAME)
+        self.click(_AccountSecurityLocator.DEVICE_LOCK_FRAME)
 
     # 设备锁 - 获取设备锁状态
     def get_device_lock_status(self) -> str:
         """获取设备锁状态 (如: '已关闭' / '已开启')"""
         logger.info(f"{LogIcon.FIND} 正在获取设备锁状态...")
-        status = self.get_attribute(AccountSecurityLocator.DEVICE_LOCK_STATUS, "text")
+        status = self.get_attribute(_AccountSecurityLocator.DEVICE_LOCK_STATUS, "text")
         logger.info(f"{LogIcon.SETUP} 设备锁状态: {status}")
         return status
 
@@ -111,6 +111,6 @@ class AccountSecurityPage(BasePage):
     def click_delete_account(self) -> None:
         """点击'注销账号'条目"""
         logger.info(f"{LogIcon.SETUP} 点击'注销账号'")
-        self.click(AccountSecurityLocator.DELETE_ACCOUNT_FRAME)
+        self.click(_AccountSecurityLocator.DELETE_ACCOUNT_FRAME)
 
     

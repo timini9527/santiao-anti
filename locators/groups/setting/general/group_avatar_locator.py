@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.groups.setting.general.group_setting_locator import GroupSettingLocator
-from locators.common.album_locator import CommonAlbumLocator
+from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
+from locators.common.album_locator import _CommonAlbumLocator
 from locators.common.common_locator import CommonLocator
 
-class GroupAvatarLocator(GroupSettingLocator, CommonAlbumLocator):
+class _GroupAvatarLocator(_GroupSettingLocator, _CommonAlbumLocator):
     """群头像设置页面定位器"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID

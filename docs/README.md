@@ -10,8 +10,8 @@
 | :--- | :--- | :--- |
 | [README.md](README.md) | **文档总目录** | 全项目文档导航、命名规范与就地文档入口 |
 | `01_架构设计与全景规范/` | **架构设计与全景规范** | 三端互联架构、项目架构审查优化方案、技术栈分析、UI 审查器手册、用例执行顺序 |
-| `02_鸿蒙自动化/` | **鸿蒙 NEXT 自动化** | 官方 `appium-harmonyos-driver` 重构流程与 API 手册，以及历史驱动基线留档 |
-| `03_iOS自动化/` | **iOS 自动化与 WDA** | Windows 11 WDA 部署落地、Windows 直连真机、双端搭建指南与 XCUITest 原理 |
+| `02_鸿蒙自动化/` | **鸿蒙 NEXT 自动化** | 官方 `appium-harmonyos-driver` 完整 API 手册与项目重构加载执行流程 |
+| `03_iOS自动化/` | **iOS 自动化与 WDA** | Windows 11 WDA 部署落地（含 macOS 远程代理附录）与 XCUITest 定位/手势 API 手册 |
 | `04_抓包弱网与取库排查/` | **抓包弱网与取库排查** | Charles 移动端代理抓包/弱网教程、未 Root Android 沙盒取库全流程复盘 |
 | `05_压测与测试工具引擎/` | **压测与测试工具引擎** | `tools/` 分布式长连接压测、群组拓扑治理、端侧元数据逆向与直投规范 |
 | `06_专项测试用例/` | **专项需求测试用例** | 登录模块矩阵、离线消息、会员三期、基础优化专项测试文档 |
@@ -32,15 +32,10 @@
 
 ## 📱 三、02_鸿蒙自动化
 
-> **阅读提示**：当前主线已全面切换至官方 `appium-harmonyos-driver`，优先阅读前 2 篇；标有 `_历史基线` 的文档为原 `HMNextAuto` 方案留档，仅作历史排障参考。
-
-| 文档名称 | 文件路径 | 状态 | 核心作用与适用场景 |
-| :--- | :--- | :---: | :--- |
-| **Appium 鸿蒙驱动重构加载与执行流程** | [Appium鸿蒙驱动重构加载与执行流程.md](02_鸿蒙自动化/Appium鸿蒙驱动重构加载与执行流程.md) | 当前主线 | 拆解切换至 `appium-harmonyos-driver` 后的 pytest 启动、驱动构建、动态定位器分发与多端协同链路 |
-| **Appium 鸿蒙驱动 API 与工具使用指南** | [Appium鸿蒙驱动API与工具使用指南.md](02_鸿蒙自动化/Appium鸿蒙驱动API与工具使用指南.md) | 当前主线 | `zhihu/appium-harmonyos-driver`（v1.0.1）完整 API 手册与配套 CLI/调试工具说明 |
-| **鸿蒙自动化测试全链路执行流程（历史基线）** | [鸿蒙自动化测试全链路执行流程_历史基线.md](02_鸿蒙自动化/鸿蒙自动化测试全链路执行流程_历史基线.md) | 历史留档 | 早期基于 `core/harmony_driver.py` 与 HMNextAuto 的全链路架构拆解留档 |
-| **鸿蒙驱动修复优化记录（2026-10-20）** | [鸿蒙驱动修复优化记录_20261020.md](02_鸿蒙自动化/鸿蒙驱动修复优化记录_20261020.md) | 历史留档 | 记录 2026-10-20 对历史 `core/harmony_driver.py` 启动异常伪装、恢复代理与手势入口的修复 |
-| **HMNextAuto 框架 API 参考（历史基线）** | [HMNextAuto框架API参考_历史基线.md](02_鸿蒙自动化/HMNextAuto框架API参考_历史基线.md) | 历史留档 | 原 `hmnextauto 1.7.0` 鸿蒙框架 API 参考留档 |
+| 文档名称 | 文件路径 | 核心作用与适用场景 |
+| :--- | :--- | :--- |
+| **Appium 鸿蒙驱动重构加载与执行流程** | [Appium鸿蒙驱动重构加载与执行流程.md](02_鸿蒙自动化/Appium鸿蒙驱动重构加载与执行流程.md) | 拆解切换至 `appium-harmonyos-driver` 后的 pytest 启动、驱动构建、动态定位器分发与多端协同链路 |
+| **Appium 鸿蒙驱动 API 与工具使用指南** | [Appium鸿蒙驱动API与工具使用指南.md](02_鸿蒙自动化/Appium鸿蒙驱动API与工具使用指南.md) | `zhihu/appium-harmonyos-driver`（v1.0.1）完整 API 手册与配套 CLI/调试工具说明 |
 
 ---
 
@@ -48,10 +43,8 @@
 
 | 文档名称 | 文件路径 | 核心作用与适用场景 |
 | :--- | :--- | :--- |
-| **Windows 11 iOS WDA 部署与落地指南** | [Windows11_iOS_WDA部署与落地指南.md](03_iOS自动化/Windows11_iOS_WDA部署与落地指南.md) | 脱离 Mac 在 Windows 11 下完成 WDA 签名安装、端口转发与 Appium 对接的完整实操手册 |
-| **Windows 直连 iOS 真机自动化教程** | [Windows直连iOS真机自动化教程.md](03_iOS自动化/Windows直连iOS真机自动化教程.md) | Windows 直连 iPhone 跑 Appium 自动化的快速结论、依赖清单与常见报错速查 |
-| **iOS 自动化 Windows 与 macOS 双端搭建指南** | [iOS自动化Windows与macOS双端搭建指南.md](03_iOS自动化/iOS自动化Windows与macOS双端搭建指南.md) | 面向新手的 macOS 本地与 Windows + 远程 Mac / `tidevice` 双端环境搭建教程 |
-| **iOS 自动化核心原理与学习资料** | [iOS自动化核心原理与学习资料.md](03_iOS自动化/iOS自动化核心原理与学习资料.md) | 系统讲解 XCUITest 机制、Predicate/Class Chain 定位策略、手势与 IM 专项测试技巧 |
+| **Windows 11 iOS WDA 部署与落地指南** | [Windows11_iOS_WDA部署与落地指南.md](03_iOS自动化/Windows11_iOS_WDA部署与落地指南.md) | Windows 11 脱离 Mac 完成 Appium/WDA 签名安装、端口转发与项目对接唯一实操手册（附 macOS 远程代理方案） |
+| **iOS 自动化核心原理与学习资料** | [iOS自动化核心原理与学习资料.md](03_iOS自动化/iOS自动化核心原理与学习资料.md) | 系统讲解 XCUITest 定位优先级、Predicate/Class Chain、手势与属性/弹窗 API、最小用例及 IM 防抖技巧 |
 
 ---
 

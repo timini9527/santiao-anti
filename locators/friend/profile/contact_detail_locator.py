@@ -3,7 +3,7 @@ from typing import Tuple
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class ContactDetailLocator:
+class _ContactDetailLocator:
     """好友资料详情页定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
     

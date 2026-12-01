@@ -14,19 +14,16 @@ class _ChatSettingLocatorHos(_CommonLocatorHos):
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 聊天对象信息区（无固定文案，TODO: 需对照鸿蒙真机 ArkUI 树复核）
+    # 1. 聊天对象信息区（全量 HosBy 原生高速直查，零 XML Dump）
     # =========================================================================
-    SETTING_FRIEND_AVATAR = (                                                           # 聊天对象头像
-        AppiumBy.XPATH,
-        "(//NavDestinationContent//Scroll//Image)[1]",
+    SETTING_FRIEND_AVATAR = HosBy.expr(                                                 # 聊天对象头像（区间内唯一可点击 __Common__）
+        'BY.isAfter(BY.text("聊天信息")).isBefore(BY.text("查找聊天记录"))'
+        '.type("__Common__").clickable(true)'
     )
-    SETTING_FRIEND_NAME = (                                                             # 聊天对象昵称
-        AppiumBy.XPATH,
-        "(//NavDestinationContent//Scroll//Text)[1]",
-    )
-    SETTING_ADD_FRIEND = (                                                              # 添加更多朋友（建群 "+"）
-        AppiumBy.XPATH,
-        "(//NavDestinationContent//Scroll//Image)[2]",
+    SETTING_FRIEND_NAME = HosBy.between_texts("聊天信息", "查找聊天记录", "Text")       # 聊天对象昵称
+    SETTING_ADD_FRIEND = HosBy.expr(                                                    # 添加更多朋友（头像后、查找聊天记录前唯一可点击 Stack）
+        'BY.isAfter(BY.type("__Common__").clickable(true))'
+        '.isBefore(BY.text("查找聊天记录")).type("Stack").clickable(true)'
     )
 
     # =========================================================================

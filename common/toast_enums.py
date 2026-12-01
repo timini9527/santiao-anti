@@ -62,4 +62,5 @@ class ToastMsg(StrEnum):
 _PLATFORM_TOAST_OVERRIDES: dict[tuple[ToastMsg, str], str] = {
     (ToastMsg.SWITCH_NETWORK, "harmonyos"): "请检查网络或SIM卡后重试",
     (ToastMsg.COPIED_TO_CLIPBOARD, "ios"): "已复制",
+    (ToastMsg.COLLECT_SUCCESS, "android"): "添加成功",
 }

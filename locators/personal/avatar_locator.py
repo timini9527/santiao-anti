@@ -3,7 +3,7 @@ from locators.common.common_locator import CommonLocator
 
 
 """ 更新头像元素 """
-class AvatarLocator(CommonLocator):
+class _AvatarLocator(CommonLocator):
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

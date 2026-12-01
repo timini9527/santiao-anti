@@ -3,7 +3,7 @@ from typing import Optional, List
 from appium.webdriver.common.appiumby import AppiumBy
 from pages.common.common_page import CommonPage
 from common.toast_enums import ToastMsg
-from locators.common.session_select_locator import SessionSelectLocator
+from locators.common.session_select_locator import _SessionSelectLocator
 from core.logger_utils import logger, LogIcon
 
 
@@ -20,9 +20,9 @@ class SessionSelectPage(CommonPage):
         """
         logger.info(f"{LogIcon.WAIT} 会话选择页 - 等待页面加载 (消息类型: {msg_type}, 超时: {timeout}s)")
         if msg_type == 1:
-            res = self.is_element_exist(SessionSelectLocator.FRIEND_RV, timeout=timeout)
+            res = self.is_element_exist(_SessionSelectLocator.FRIEND_RV, timeout=timeout)
         else:
-            res = self.is_element_exist(SessionSelectLocator.SHARE_RV, timeout=timeout)
+            res = self.is_element_exist(_SessionSelectLocator.SHARE_RV, timeout=timeout)
         logger.info(f"{LogIcon.SUCCESS if res else LogIcon.WARN} 会话选择页 - 页面加载 {'成功' if res else '超时'} in {timeout}s")
         return res
 
@@ -30,12 +30,12 @@ class SessionSelectPage(CommonPage):
     def click_back_button(self) -> None:
         """ 点击返回按钮 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击返回")
-        self.click(SessionSelectLocator.TOP_IV_BACK_BTN, force_wait=True)
+        self.click(_SessionSelectLocator.TOP_IV_BACK_BTN, force_wait=True)
 
     # 顶部 Bar 操作 - 获取标题
     def get_title(self) -> str:
         """ 获取标题 """
-        title = self.get_attribute(SessionSelectLocator.TOP_TV_TITLE, 'text')
+        title = self.get_attribute(_SessionSelectLocator.TOP_TV_TITLE, 'text')
         logger.info(f"{LogIcon.FIND} 会话选择页 - 获取标题: {title}")
         return title
 
@@ -48,28 +48,28 @@ class SessionSelectPage(CommonPage):
         """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击确定 (类型: {msg_type})")
         if msg_type == 1:
-            self.click(SessionSelectLocator.TOP_IV_ACTION_BTN, timeout=timeout)
+            self.click(_SessionSelectLocator.TOP_IV_ACTION_BTN, timeout=timeout)
         else:
-            self.click(SessionSelectLocator.TOP_IV_ACTION_BTN, timeout=timeout)
+            self.click(_SessionSelectLocator.TOP_IV_ACTION_BTN, timeout=timeout)
         time.sleep(1)
 
     # 会话选择页 - 点击勾选按钮(默认第一个)
     def click_checkbox_button(self) -> None:
         """ 点击勾选按钮 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击勾选")
-        self.click(SessionSelectLocator.SESSION_CHECKBOX)
+        self.click(_SessionSelectLocator.SESSION_CHECKBOX)
 
     # 会话选择页 - 获取所有勾选按钮元素列表
     def get_all_checkbox_buttons(self) -> list:
         """ 获取所有勾选按钮 """
-        checkbox_buttons = self.find_elements(SessionSelectLocator.SESSION_CHECKBOX)
+        checkbox_buttons = self.find_elements(_SessionSelectLocator.SESSION_CHECKBOX)
         logger.info(f"{LogIcon.FIND} 会话选择页 - 获取所有勾选按钮数量: {len(checkbox_buttons)}")
         return checkbox_buttons
     
     # 会话选择页 - 获取所有可见的会话名称
     def get_all_visible_session_names(self) -> list[str]:
         """ 获取所有可见的会话名称 """
-        elements = self.find_elements(SessionSelectLocator.SESSION_FRIEND_NAME, timeout=3, expect_missing=True)
+        elements = self.find_elements(_SessionSelectLocator.SESSION_FRIEND_NAME, timeout=3, expect_missing=True)
         names = [self.read_element_attr(elem, "text") for elem in elements]
         names = [n for n in names if n]
         logger.info(f"{LogIcon.FIND} 会话选择页 - 获取到 {len(names)} 个可见会话")
@@ -87,7 +87,7 @@ class SessionSelectPage(CommonPage):
         logger.info(f"{LogIcon.FIND} 会话选择页 - 开始寻找会话: [{name}]")
 
         for i in range(loop_max):
-            elements = self.find_elements(SessionSelectLocator.get_session_by_name(name), timeout=2, expect_missing=True)
+            elements = self.find_elements(_SessionSelectLocator.get_session_by_name(name), timeout=2, expect_missing=True)
             if elements:
                 logger.info(f"{LogIcon.SUCCESS} 会话选择页 - 成功点击目标会话: {name}")
                 elements[0].click()
@@ -112,7 +112,7 @@ class SessionSelectPage(CommonPage):
     def wait_for_share_dialog_load(self, timeout: int = 5) -> bool:
         """ 等待分享/转发确认弹层出现 """
         logger.info(f"{LogIcon.WAIT} 会话选择页 - 等待分享弹层出现 (超时: {timeout}s)")
-        res = self.is_element_exist(SessionSelectLocator.SEND_BUTTON, timeout=timeout)
+        res = self.is_element_exist(_SessionSelectLocator.SEND_BUTTON, timeout=timeout)
         logger.info(f"{LogIcon.SUCCESS if res else LogIcon.WARN} 会话选择页 - 分享确认弹层加载 {'成功' if res else '超时'} in {timeout}s")
         return res
 
@@ -120,7 +120,7 @@ class SessionSelectPage(CommonPage):
     def click_share_dialog_send(self, force_wait: bool = True) -> None:
         """ 点击分享确认弹层的【发送】按钮 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击分享弹层发送按钮")
-        self.click(SessionSelectLocator.SEND_BUTTON, force_wait=force_wait)
+        self.click(_SessionSelectLocator.SEND_BUTTON, force_wait=force_wait)
 
     # 分享弹层 - 点击发送并验证 Toast 提示
     def send_share_and_verify_toast(self, expected_toast: str = ToastMsg.FORWARD_SUCCESS, timeout: float = 3.0) -> bool:
@@ -133,19 +133,19 @@ class SessionSelectPage(CommonPage):
     def click_share_dialog_close(self, force_wait: bool = True) -> None:
         """ 点击分享确认弹层的【取消/关闭】按钮 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击分享弹层取消按钮")
-        self.click(SessionSelectLocator.CLOSE, force_wait=force_wait)
+        self.click(_SessionSelectLocator.CLOSE, force_wait=force_wait)
 
     # 分享弹层 - 输入留言内容
     def input_share_dialog_comment(self, comment: str) -> None:
         """ 在分享确认弹层的输入框中输入留言内容 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 分享弹层输入留言: {comment}")
-        self.send_keys(SessionSelectLocator.COMMENT_INPUT, comment)
+        self.send_keys(_SessionSelectLocator.COMMENT_INPUT, comment)
 
     # 分享弹层 - 点击表情按钮
     def click_share_dialog_emoji(self, force_wait: bool = True) -> None:
         """ 点击分享确认弹层的表情按钮 """
         logger.info(f"{LogIcon.ACTION} 会话选择页 - 点击分享弹层表情按钮")
-        self.click(SessionSelectLocator.EMOJI_BUTTON, force_wait=force_wait)
+        self.click(_SessionSelectLocator.EMOJI_BUTTON, force_wait=force_wait)
 
     # 分享弹层 - 确认分享业务流程
     def confirm_share(self, comment: Optional[str] = None, timeout: int = 5) -> bool:

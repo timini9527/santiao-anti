@@ -3,7 +3,7 @@ from locators.common.common_locator import CommonLocator
 
 
 """ 个人详情信息页面 """
-class PersonalLocator:
+class _PersonalLocator:
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

@@ -351,9 +351,16 @@ class _ChatLocatorIos:
     # ==================================================================================================================
     # 聊天页面【撤回 / 删除 / 通知横幅】
     # ==================================================================================================================
-    CMD_MESSAGE_ITEM = (                                                                # 系统通知消息 (撤回/截屏/移出群聊等：无头像且排除 HH:MM 时间条)
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[not(.//XCUIElementTypeImage)]//XCUIElementTypeStaticText[@name != '' and not(string-length(@name) = 5 and contains(@name, ':'))]",
+    CMD_MESSAGE_ITEM = (                                                                # 系统通知消息 (撤回/截屏/群变更等：限定前台 Table 内 StaticText/Button，兼容“重新编辑”且隔离时间条与普通消息)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell[`visible == 1`]"
+        "/*[`(type == 'XCUIElementTypeStaticText' OR type == 'XCUIElementTypeButton')"
+        " AND visible == 1 AND ("
+        "name CONTAINS '撤回' OR name CONTAINS '拍了拍' OR name CONTAINS '截屏'"
+        " OR name CONTAINS '移出' OR name CONTAINS '移除' OR name CONTAINS '加入'"
+        " OR name CONTAINS '邀请' OR name CONTAINS '进群' OR name CONTAINS '群名称'"
+        " OR name CONTAINS '禁言' OR name CONTAINS '加好友' OR name CONTAINS '管理员' OR name CONTAINS '群主'"
+        ")`]",
     )
     TWO_CONFIRM = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                  # 删除二次确认按钮
     TWO_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN                                    # 删除二次取消按钮

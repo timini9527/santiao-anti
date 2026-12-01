@@ -2,7 +2,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
 
-class AccountSecurityLocator:
+class _AccountSecurityLocator:
     """
     账号安全页面元素定位器
     入口路径：首页侧边栏 -> 账号安全

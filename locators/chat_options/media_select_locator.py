@@ -1,7 +1,7 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator
 
-class MediaSelectLocator:
+class _MediaSelectLocator:
     """图片和视频选择面板的通用定位器"""
     PACKAGE_ID = CommonLocator.PACKAGE_ID
 

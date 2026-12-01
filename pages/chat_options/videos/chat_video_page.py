@@ -2,7 +2,7 @@ import random
 import time
 from typing import Optional, Tuple
 from selenium.common import NoSuchElementException
-from locators.chat_options.videos.chat_video_locator import ChatVideoLocator
+from locators.chat_options.videos.chat_video_locator import _ChatVideoLocator
 from pages.chat_options.images.chat_image_page import ChatImagePage
 from core.logger_utils import logger, LogIcon
 
@@ -246,7 +246,7 @@ class ChatVideoPage(ChatImagePage):
 
         while time.time() < end_time:
             # 1. 预览通用特征：检测右上角选中按钮 (ps_tv_selected) 或 视频体积标签 (tv_video_size)
-            if self.is_in_preview_mode() or self.find_element(ChatVideoLocator.VIDEO_SIZE_TEXT, timeout=0.3, raise_exception=False):
+            if self.is_in_preview_mode() or self.find_element(_ChatVideoLocator.VIDEO_SIZE_TEXT, timeout=0.3, raise_exception=False):
                 logger.info(f"{LogIcon.SUCCESS} [Video-Preview] 成功检测到视频预览页结构/体积信息")
                 return True
 

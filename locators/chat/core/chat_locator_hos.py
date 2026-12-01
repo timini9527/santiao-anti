@@ -301,7 +301,12 @@ class _ChatLocatorHos:
     # 居中系统通知（如撤回通知、拍一拍、截屏提醒、移出群聊等，特征：消息行内无独立头像）
     CMD_MESSAGE_ITEM = (
         AppiumBy.XPATH,
-        "//ListItem//Text[contains(@text, '撤回') or contains(@text, '拍了拍') or contains(@text, '移出群聊') or contains(@text, '加入了群聊') or contains(@text, '截屏')]"
+        "//ListItem//Text["
+        "contains(@text, '撤回') or contains(@text, '拍了拍') or contains(@text, '截屏')"
+        " or contains(@text, '移出') or contains(@text, '移除') or contains(@text, '加入')"
+        " or contains(@text, '邀请') or contains(@text, '进群') or contains(@text, '群名称')"
+        " or contains(@text, '禁言') or contains(@text, '加好友') or contains(@text, '管理员') or contains(@text, '群主')"
+        "]",
     )
 
     # 二次确认弹窗按钮

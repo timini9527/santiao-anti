@@ -3,7 +3,7 @@ from locators.common.common_locator import CommonLocator
 from locators.chat.setting.chat_setting_locator import ChatSettingLocator
 
 
-class GroupSettingLocator(ChatSettingLocator):
+class _GroupSettingLocator(ChatSettingLocator):
     """新版群聊设置/群详情页面定位器"""
 
     PACKAGE_ID = CommonLocator.PACKAGE_ID
