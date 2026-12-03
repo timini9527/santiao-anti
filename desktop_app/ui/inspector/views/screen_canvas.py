@@ -63,7 +63,7 @@ class AppiumScreenView(QWidget):
         self._tag_font = QFont("Consolas", 9, QFont.Weight.Bold)
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setStyleSheet("background-color: transparent;")
+        self.setStyleSheet("AppiumScreenView { background-color: transparent; }")
 
     def _invalidate_screen_cache(self) -> None:
         """底图变更时递增版本号并释放缩放缓存"""

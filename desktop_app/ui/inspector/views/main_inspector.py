@@ -277,8 +277,9 @@ class HarmonyAppiumInspector(QMainWindow):
         top_layout.setContentsMargins(12, 9, 12, 11)
 
         brand_widget = QWidget()
+        brand_widget.setObjectName("topBrandGroup")
         brand_widget.setMinimumHeight(32)
-        brand_widget.setStyleSheet("background: transparent;")
+        brand_widget.setStyleSheet("QWidget#topBrandGroup { background: transparent; }")
         brand_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         brand_layout = QHBoxLayout(brand_widget)
         brand_layout.setContentsMargins(0, 1, 2, 1)
@@ -302,8 +303,9 @@ class HarmonyAppiumInspector(QMainWindow):
         top_layout.addWidget(brand_widget)
 
         dev_group = QWidget()
+        dev_group.setObjectName("topDevGroup")
         dev_group.setMinimumHeight(32)
-        dev_group.setStyleSheet("background: transparent;")
+        dev_group.setStyleSheet("QWidget#topDevGroup { background: transparent; }")
         dev_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         dev_layout = QHBoxLayout(dev_group)
         dev_layout.setContentsMargins(0, 1, 2, 1)
@@ -379,8 +381,9 @@ class HarmonyAppiumInspector(QMainWindow):
         self.spinner_ios_service = ButtonSpinner(self.btn_ios_service, "refresh", "#0284c7")
 
         right_actions = QWidget()
+        right_actions.setObjectName("topRightActions")
         right_actions.setMinimumHeight(btn_h + 2)
-        right_actions.setStyleSheet("background: transparent;")
+        right_actions.setStyleSheet("QWidget#topRightActions { background: transparent; }")
         right_actions_layout = QHBoxLayout(right_actions)
         right_actions_layout.setContentsMargins(0, 1, 0, 1)
         right_actions_layout.setSpacing(6)

@@ -26,9 +26,9 @@ group_task:
   device_id: "emulator-5562"         # 指定执行建群的设备 ID (留空则按 target_device_index 选择)
   target_device_index: 0             # 集群设备索引 (0 -> emulator-5562)
   group_prefix: "多会话群"              # 批量群名称前缀/后缀关键字
-  batch_count: 201                    # 批量创建群数量
-  start_index: 1                     # 批量起始序号 (设为 null 则自动检测本地最大序号顺延)
-  end_index: 201                      # 批量治理截止序号
+  batch_count: 10000                    # 批量创建群数量
+  start_index: 202                     # 批量起始序号 (设为 null 则自动检测本地最大序号顺延)
+  end_index: 10000                      # 批量治理截止序号
   digits_padding: 3                  # 序号补零位数 (3 -> 001; 1 -> 1)
   target_group_name: "正式群001"      # 单群操作时的目标群名称
   transfer_owner_to: "A0110"         # 转让群主时的接收方标识 (手机号/昵称/备注/open_id)

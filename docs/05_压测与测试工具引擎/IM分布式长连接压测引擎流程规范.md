@@ -6,7 +6,7 @@
 
 ## 🏛️ 一、整体系统架构
 
-整个压测引擎采用**「配置数据驱动 (DDT) + 分布式集群调度 + 运行时协议直通」**的三层工业化架构：
+整个压测引擎采用 **「配置数据驱动 (DDT) + 分布式集群调度 + 运行时协议直通」** 的三层工业化架构：
 
 ```mermaid
 flowchart TD
@@ -254,8 +254,21 @@ flowchart LR
 
 | 异常现象 / 报错 | 根本原因 | 解决方案 |
 | :--- | :--- | :--- |
-| `unable to communicate with remote frida-server` | 本机 Python `frida` 与模拟器 `/data/local/tmp/frida-server` 主版本不一致（如 16 vs 17） | 统一本机与全集群模拟器至 `frida==17.24.3` 并重启设备端 `frida-server` |
+| `unable to connect to remote frida-server: closed` | 设备重启或异常退出后 `/data/local/tmp/frida-server` 守护进程未运行 | 通过下方 ADB 命令后台拉起 `frida-server` 并确认进程存活后重试 |
+| `unable to communicate with remote frida-server` | 本机 Python `frida` 与模拟器 `/data/local/tmp/frida-server` 主版本不一致（如 16 vs 17） | 统一本机与全集群模拟器至相同 `frida` 主版本（当前基线 `frida==16.5.9`）并重启设备端 `frida-server` |
 | `TypeError: no setter for property` / `unable to find method 'init'` | 在 Frida 16 下尝试覆写全局只读 `Java` 属性导致脚本加载中断 | 已由 `_assemble_script_source()` 按主版本自适应处理（`<17` 直用内置 `Java`，`>=17` 闭包注入 `bridge`） |
 | `expected return value compatible with java.lang.Object` | Frida `java.js` 在 Hook `finally` 块自动 `$dispose()` 返回值句柄，复用全局实例（含 `Java.retain`）会在第 2 次回调失效 | Hook 返回 `java.lang.Object` 时必须每次现取新包装器（`unitCls.INSTANCE.value` / `booleanCls.TRUE.value`） |
 | `script has been destroyed` / `SIGSEGV` 闪退重启 | 单次 `Java.perform` 内 JNI 局部引用过多与 ART `MarkCompact` GC 扫帧冲突 | 已启用 16 条分片进出 `Java.perform` + `reconnect()` 自动唤醒重连；必要时可调小外层 `batch_size` 并放宽 `delay_between_batches` |
 | 发送若干条后长连接断开、无网络 | 高并发触发网关防刷限流、或电脑 Clash TUN 模式虚拟 DNS (`198.18.0.2`) 接管模拟器长连接超时断流 | 关闭 Clash TUN 模式或将测试服域名设为 `DIRECT`；适当增大批间延时，依赖 `wait_for_channel_ready()` 等待重连恢复 |
+
+* **`frida-server` 手动恢复与状态核查命令（PowerShell）**：
+  ```powershell
+  # 1. 后台拉起设备端 frida-server（默认 adb shell 已为 root 的模拟器，如 emulator-5562）
+  adb -s emulator-5562 shell "nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &"
+
+  # 若设备 adb shell 默认非 root，改用 su -c 提权拉起：
+  adb -s <设备号> shell "su -c 'nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'"
+
+  # 2. 检查 frida-server 与三条 IM 进程是否均处于运行状态
+  adb -s emulator-5562 shell "ps -A | grep -E 'frida|santiaotalk'"
+  ```
