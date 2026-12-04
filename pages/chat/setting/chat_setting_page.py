@@ -260,3 +260,43 @@ class ChatSettingPage(ChatPage):
         logger.info(f"{LogIcon.FAIL} ChatSettingPage - 准备点击【取消】...")
         self.click(ChatSettingLocator.TWO_CANCEL)
         logger.info(f"{LogIcon.FAIL} ChatSettingPage - 点击【取消】已完成")
+
+    # ==========================
+    # 未设置聊天密码提示弹窗操作
+    # ==========================
+    def is_chat_pwd_unset_dialog_visible(self, timeout: float = 2.0) -> bool:
+        """判断是否弹出【还未设置聊天密码】提示弹窗。"""
+        visible = self.is_element_exist(
+            ChatSettingLocator.CHAT_PWD_UNSET_DIALOG_TITLE,
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        logger.info(
+            f"{LogIcon.FIND} ChatSettingPage - 【还未设置聊天密码】提示弹窗是否可见: {visible}"
+        )
+        return visible
+
+    def get_chat_pwd_unset_dialog_content(self, timeout: float = 2.0) -> str:
+        """获取【还未设置聊天密码】弹窗提示文案，未弹出时返回空字符串。"""
+        content = self.get_attribute(
+            ChatSettingLocator.CHAT_PWD_UNSET_DIALOG_CONTENT,
+            "text",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        logger.info(f"{LogIcon.FIND} ChatSettingPage - 未设置聊天密码弹窗文案: {content}")
+        return content
+
+    def confirm_chat_pwd_unset_dialog(self) -> None:
+        """点击【还未设置聊天密码】弹窗的【确定】按钮。"""
+        logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 准备点击未设置聊天密码弹窗【确定】...")
+        self.click(ChatSettingLocator.TWO_CONFIRM)
+        logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 点击未设置聊天密码弹窗【确定】已完成")
+
+    def cancel_chat_pwd_unset_dialog(self) -> None:
+        """点击【还未设置聊天密码】弹窗的【取消】按钮。"""
+        logger.info(f"{LogIcon.ACTION} ChatSettingPage - 准备点击未设置聊天密码弹窗【取消】...")
+        self.click(ChatSettingLocator.TWO_CANCEL)
+        logger.info(f"{LogIcon.ACTION} ChatSettingPage - 点击未设置聊天密码弹窗【取消】已完成")

@@ -80,3 +80,14 @@ class _ChatSettingLocatorHos(_CommonLocatorHos):
 
     TWO_CONFIRM = _CommonLocatorHos.TV_CONFIRM_BTN                                    # 二次确认弹窗-确认
     TWO_CANCEL = _CommonLocatorHos.TV_CANCEL_BTN                                      # 二次确认弹窗-取消
+
+    # 未设置聊天密码提示弹窗（基于 ArkUI Dialog 作用域原生直查）
+    CHAT_PWD_UNSET_DIALOG_TITLE = HosBy.in_dialog_text(                               # 弹窗标题 ("还未设置聊天密码")
+        "还未设置聊天密码",
+        target_type="Text",
+    )
+    CHAT_PWD_UNSET_DIALOG_CONTENT = HosBy.in_dialog_text(                             # 弹窗提示文案 ("请前往“我的-隐私防护-聊天密码”中设置")
+        "隐私防护-聊天密码",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_CONTAINS,
+    )

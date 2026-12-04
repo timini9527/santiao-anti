@@ -120,6 +120,16 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
     TWO_CONFIRM = _CommonLoactroAndroid.TV_CONFIRM_BTN                                  # 二次确认弹窗-确认
     TWO_CANCEL = _CommonLoactroAndroid.TV_CANCEL_BTN                                    # 二次确认弹窗-取消
 
+    # 未设置聊天密码提示弹窗
+    CHAT_PWD_UNSET_DIALOG_TITLE = (                                                     # 弹窗标题 ("还未设置聊天密码")
+        AppiumBy.ANDROID_UIAUTOMATOR,
+        'new UiSelector().text("还未设置聊天密码")',
+    )
+    CHAT_PWD_UNSET_DIALOG_CONTENT = (                                                   # 弹窗提示文案 ("请前往“我的-隐私防护-聊天密码”中设置")
+        AppiumBy.ANDROID_UIAUTOMATOR,
+        'new UiSelector().textContains("隐私防护-聊天密码")',
+    )
+
 
 # =========================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)

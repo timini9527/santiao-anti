@@ -1992,7 +1992,7 @@ if __name__ == "__main__":
         LOOP_INTERVAL_SECONDS = 5.0  # 每轮结束后的缓冲休眠时间（秒）
 
         # 每台设备对各自会话（专属群聊+公共单聊）单轮发送的消息数量（如设为 20 条）
-        COUNT_PER_TARGET = 100
+        COUNT_PER_TARGET = 1000
         # COUNT_PER_TARGET = 28572
 
         async def _run_with_loop(create_fn, start_fn, send_fn, stop_fn) -> None:
@@ -2103,7 +2103,7 @@ if __name__ == "__main__":
                     concurrency=1,              # 单设备单协程顺序流水线，杜绝锁争抢与 Socket 洪峰
                     batch_size=200,             # 批次大小（每批 10 条，平滑投递防网关限流断连）
                     report_interval=200,        # 打点间隔
-                    delay_between_msg=0.02,      # 每批发送完成后固定停顿 0.5s，避免零间隔洪峰踢断长连接
+                    delay_between_msg=1,      # 每批发送完成后固定停顿 0.5s，避免零间隔洪峰踢断长连接
                     high_watermark=50,          # 高水位线（与 batch_size=10 匹配，防止在途积压打爆缓冲区）
                     low_watermark=20,           # 低水位线（超过 20 条在途即等待服务端 ACK 回落）
                     max_pace=1.0,               # 退避休眠上限（必须 >= delay_between_msg，防止背压反向缩短间隔）
