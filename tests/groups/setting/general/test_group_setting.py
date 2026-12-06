@@ -212,10 +212,14 @@ class TestGroupSetting:
             self.groupSettingPage.click_quick_more()
             self.groupSettingPage.click_clear_group_chat_message()
             self.groupSettingPage.click_tv_confirm_button()
-            self.groupSettingPage.click_iv_back_button()
+            # 鸿蒙端确认清空后可能自动返回聊天页，已回到聊天页时跳过点击返回
+            if self.groupSettingPage.platform != "harmonyos" or not self.chatPage.wait_for_chat_page_load(
+                timeout=1, raise_exception=False
+            ):
+                self.groupSettingPage.click_iv_back_button()
         with allure.step('5. 校验返回聊天页面后消息记录已全部清空'):
             self.chatPage.wait_for_chat_page_load()
-            new_msg_count = self.chatPage.get_total_message_count()
+            new_msg_count = self.chatPage.get_total_message_count(timeout=0.5, expect_missing=True)
             check.equal(new_msg_count, 0, f'❌ 清空聊天记录后，消息数量应为 0，实际为 {new_msg_count}')
 
     @pytest.mark.p1

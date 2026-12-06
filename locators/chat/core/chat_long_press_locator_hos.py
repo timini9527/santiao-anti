@@ -4,7 +4,6 @@
 优先使用 HosBy 原生高速直查，覆盖长按菜单项、媒体类型气泡映射及二次确认弹窗按钮。
 """
 from typing import Tuple
-from appium.webdriver.common.appiumby import AppiumBy
 from locators.chat.core.chat_locator_hos import _ChatLocatorHos
 from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.hos_by import HosBy
@@ -18,10 +17,9 @@ class _ChatLongPressLocatorHos(_CommonLocatorHos):
     # =========================================================================
     # 1. 长按菜单容器与菜单项（TODO: 需对照鸿蒙真机长按弹窗 ArkUI 树复核）
     # =========================================================================
-    LONG_PRESS_MENU_CONTAINER = (                                                       # 长按菜单弹窗容器
-        AppiumBy.XPATH,
-        "//Text[@text='复制' or @text='收藏' or @text='转发' or @text='回复'"
-        " or @text='撤回' or @text='删除' or @text='多选' or @text='添加表情']",
+    LONG_PRESS_MENU_CONTAINER = HosBy.text_regex(                                       # 长按菜单弹窗容器（原生正则直查）
+        "^(复制|收藏|转发|回复|撤回|删除|多选|添加表情)$",
+        comp_type="Text",
     )
 
     COPY = HosBy.type_text("Text", "复制")                                              # 复制

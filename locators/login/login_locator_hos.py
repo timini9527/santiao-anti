@@ -61,10 +61,10 @@ class _LoginLocatorHos(_CommonLocatorHos):
         "//Column/Row/TextInput/following-sibling::Image",
     )
 
-    # 验证并登录按钮 (合并密码与验证码状态)
-    VERIFY_AND_LOGIN_BTN = (
-        AppiumBy.XPATH,
-        "//__Common__/Text[@text='密码验证登录' or @text='短信验证登录']",
+    # 验证并登录按钮 (合并密码与验证码状态，原生正则直查)
+    VERIFY_AND_LOGIN_BTN = HosBy.text_regex(
+        "^(密码验证登录|短信验证登录)$",
+        comp_type="Text",
     )
 
     # 验证码页面组件

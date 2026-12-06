@@ -61,7 +61,7 @@ class _ContactSelectLocatorHos(_CommonLocatorHos):
     # 好友未勾选
     CB_SELECT_NO_CHECK = (
         AppiumBy.XPATH,
-        "//ListItem/Column/Row/Column/Row/Text[not(contains(@text, 'Abel 江湖' or @text='black'))]",
+        "//ListItem/Column/Row/Column/Row/Text[not(contains(@text, 'Abel 江湖') or @text='black')]",
     )
     # 好友已勾选
     CB_SELECT_CHECKED = (

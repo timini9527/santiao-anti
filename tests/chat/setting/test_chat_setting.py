@@ -6,8 +6,10 @@ from pages.chat.list.chat_list_page import ChatListPage
 from pages.chat.setting.chat_setting_page import ChatSettingPage
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
+from pages.home.left_menus.privacy_protection_page import PrivacyProtectionPage
 from pages.chat.core.chat_long_press_page import ChatLongPressPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY, PRIVATE_USER2, GROUP_STRATEGY2
+from utils.data_loader import resolve_login_vars
 
 @allure.epic('IM核心功能测试')
 @allure.feature('聊天模块-单聊设置')
@@ -62,9 +64,33 @@ class TestChatSetting:
                 self.chatSettingPage.click_switch_chat_pwd()
                 pytest.skip('聊天密码已开启，跳过测试')
             self.chatSettingPage.click_switch_chat_pwd()
+            if self.chatSettingPage.is_chat_pwd_unset_dialog_visible(timeout=2.0):
+                logger.info(f'{LogIcon.ACTION} 检测到未设置聊天密码弹窗，点击确定跳转完成聊天密码设置...')
+                self.chatSettingPage.confirm_chat_pwd_unset_dialog()
+                privacy_page = PrivacyProtectionPage(self.chatSettingPage.driver)
+                assert privacy_page.wait_for_chat_pwd_set_page_load(timeout=5.0), (
+                    '❌ 点击未设置聊天密码弹窗【确定】后未进入【聊天密码】设置页面'
+                )
+                login_password = resolve_login_vars(
+                    platform=self.chatSettingPage.platform,
+                    driver=self.chatSettingPage.driver,
+                )['password']
+                privacy_page.set_chat_password(
+                    login_password=login_password,
+                    chat_password='111111',
+                )
+                assert self.chatSettingPage.wait_for_setting_page_load(timeout=5.0), (
+                    '❌ 设置聊天密码提交后未返回【聊天信息】设置页面'
+                )
+                if str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() != 'true':
+                    self.chatSettingPage.click_switch_chat_pwd()
         with allure.step('3、回到主页'):
             self.mainPage.go_to_main_page()
-            content = self.homePage.get_message_by_name(chat_strategy.name)
+            content = self.homePage.get_message_by_name(
+                chat_strategy.name,
+                expected_text='******',
+                timeout=5,
+            )
             check.is_in('******', content, '❌ 聊天密码未生效，内容未加密')
         with allure.step('4、重新进入单聊输入聊天密码'):
             self.homePage.get_conversation_by_name(chat_strategy.name).click()
@@ -99,7 +125,11 @@ class TestChatSetting:
             check.is_true(has_notice, '❌ 未能在指定时间内捕获到截屏通知')
         with allure.step('4、获取截屏通知消息'):
             notice_msg, _ = self.chatListPage.get_withdraw_message()
-            check.is_in('您在聊天中截图了', notice_msg, "❌ 截屏通知消息中不包含'您在聊天中截图了'字段")
+            # 兼容 Android/iOS（您在聊天中截图了）与鸿蒙（您在聊天中进行了截屏）双端文案
+            check.is_true(
+                any(k in notice_msg for k in ('您在聊天中截图了', '您在聊天中进行了截屏')),
+                f"❌ 截屏通知消息不匹配，实际获取: '{notice_msg}'",
+            )
         with allure.step('5、恢复截屏通知开关的最原始状态，并验证其状态'):
             self.chatSettingPage.click_more_button()
             if str(init_status).lower() == 'false':
@@ -162,7 +192,9 @@ class TestChatSetting:
         with allure.step('3、清空聊天记录'):
             self.chatSettingPage.click_clear_chat_record()
             self.chatSettingPage.click_two_confirm()
-            self.chatSettingPage.click_iv_back_button()
+            # 鸿蒙端确认清空后会自动返回聊天主界面，仅 Android/iOS 需要手动点击返回
+            if self.chatSettingPage.platform != "harmonyos":
+                self.chatSettingPage.click_iv_back_button()
         with allure.step('4、获取聊天页面消息数量'):
-            new_msg_count = self.chatListPage.get_total_message_count()
+            new_msg_count = self.chatListPage.get_total_message_count(timeout=0.5, expect_missing=True)
             check.equal(new_msg_count, 0, f'❌ 清空聊天记录后，消息数量应为 0，实际为 {new_msg_count}')

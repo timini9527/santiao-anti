@@ -18,7 +18,7 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     # =========================================================================
     # 1. 页面顶部标题、入口与搜索栏（TODO: 需对照鸿蒙真机 ArkUI 树复核）
     # =========================================================================
-    TV_COLLECTION_XPATH = (AppiumBy.XPATH, "//Text[contains(@text, '收藏')]")           # 我的收藏顶部标题
+    TV_COLLECTION_XPATH = HosBy.text_contains("收藏", comp_type="Text")                  # 我的收藏顶部标题
     TOP_TV_TITLE = TV_COLLECTION_XPATH                                                  # 通用顶部标题
     SEARCH_INPUT = (AppiumBy.XPATH, "//Search | //TextInput")                           # 收藏页顶部搜索框
 
@@ -49,7 +49,7 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     # =========================================================================
     # 4. 空状态与聊天发送收藏确认弹层（TODO: 需对照鸿蒙真机 ArkUI 树复核）
     # =========================================================================
-    EMPTY_LAYOUT = (AppiumBy.XPATH, "//Text[contains(@text, '暂无')]")                  # 空状态提示容器
+    EMPTY_LAYOUT = HosBy.text_contains("暂无", comp_type="Text")                         # 空状态提示容器
     EMPTY_LAYOUT_TEXT = EMPTY_LAYOUT                                                    # 空状态提示文本
 
     CONTENT = _CommonLocatorHos.DIALOG_CONTAINER                                        # 发送确认弹层容器

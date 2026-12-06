@@ -45,10 +45,10 @@ class _SettingsCenterLocatorHos(_CommonLocatorHos):
     ITEM_FEEDBACK = HosBy.type_text("Text", "意见反馈")                               # 【意见反馈】条目
     ITEM_CONTACT_US = HosBy.type_text("Text", "联系我们")                             # 【联系我们】条目
 
-    # 条目内部通用标题
-    TV_MENU_TITLE = (
-        AppiumBy.XPATH,
-        "//Text[@text='账号安全' or @text='消息通知' or @text='隐私防护' or @text='通用设置' or @text='版本信息' or @text='意见反馈' or @text='联系我们']",
+    # 条目内部通用标题 (原生正则直查)
+    TV_MENU_TITLE = HosBy.text_regex(
+        "^(账号安全|消息通知|隐私防护|通用设置|版本信息|意见反馈|联系我们)$",
+        comp_type="Text",
     )                                                                                # 条目标题通用匹配
 
     # =========================================================================
@@ -57,7 +57,7 @@ class _SettingsCenterLocatorHos(_CommonLocatorHos):
     SWITCH_ACCOUNT_BTN = HosBy.text("切换账号")                                       # 【切换账号】按钮
     LOGOUT_BTN = HosBy.text("退出登录")                                               # 【退出登录】按钮 (原生 text 直查)
 
-    # 退出登录二次确认弹窗
-    LOGOUT_CONFIRM_BTN = _CommonLocatorHos.DIALOG_CONFIRM_BTN                        # 确认退出按钮
+    # 退出登录二次确认弹窗 (独立使用原生 Text 直查，兼容非 Dialog 承载的底部退出面板)
+    LOGOUT_CONFIRM_BTN = HosBy.type_text("Text", "确认退出")                           # 确认退出按钮
     LOGOUT_CANCEL_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN                          # 取消退出按钮
     LOGOUT_SUCCESS_MSG = _CommonLocatorHos.TOAST_MSG                                 # 退出成功 Toast 消息

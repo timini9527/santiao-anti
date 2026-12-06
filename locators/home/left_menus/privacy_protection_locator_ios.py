@@ -54,3 +54,27 @@ class _PrivacyProtectionLocatorIos(_CommonLocatorIos):
     ITEM_LOCK_PWD = (AppiumBy.ACCESSIBILITY_ID, "锁屏密码")                           # 锁屏密码条目
     ITEM_BLACKLIST = (AppiumBy.ACCESSIBILITY_ID, "黑名单")                            # 黑名单条目
     ITEM_TEEN_MODE = (AppiumBy.ACCESSIBILITY_ID, "青少年模式")                        # 青少年模式条目
+
+    # =========================================================================
+    # 4. 设置聊天密码页面（单聊未设密码弹窗点确定 / 隐私防护 -> 聊天密码 均进入此页）
+    # =========================================================================
+    CHAT_PWD_VERIFY_TITLE = (AppiumBy.ACCESSIBILITY_ID, "验证您的登录密码")           # 设置页主标题 ("验证您的登录密码")
+    CHAT_PWD_LOGIN_INPUT = (                                                          # 三条登录密码输入框
+        AppiumBy.IOS_PREDICATE,
+        "type IN {'XCUIElementTypeSecureTextField', 'XCUIElementTypeTextField'} "
+        "AND (placeholderValue == '请输入三条登录密码' OR value == '请输入三条登录密码')",
+    )
+    CHAT_PWD_NEW_INPUT = (                                                            # 新 6 位聊天密码输入框
+        AppiumBy.IOS_PREDICATE,
+        "type IN {'XCUIElementTypeSecureTextField', 'XCUIElementTypeTextField'} "
+        "AND (placeholderValue == '请输入6位数字聊天密码' OR value == '请输入6位数字聊天密码')",
+    )
+    CHAT_PWD_CONFIRM_INPUT = (                                                        # 再次确认聊天密码输入框
+        AppiumBy.IOS_PREDICATE,
+        "type IN {'XCUIElementTypeSecureTextField', 'XCUIElementTypeTextField'} "
+        "AND (placeholderValue == '再次输入6位数字聊天密码' OR value == '再次输入6位数字聊天密码')",
+    )
+    CHAT_PWD_SUBMIT_BTN = (                                                           # 底部确定提交按钮
+        AppiumBy.IOS_PREDICATE,
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND (name == '确定' OR label == '确定')",
+    )

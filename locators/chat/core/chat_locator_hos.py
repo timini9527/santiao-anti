@@ -22,17 +22,22 @@ class _ChatLocatorHos:
     MESSAGES_LIST_ID = "__ChatMessagesList__"
     MESSAGES_LIST_ITEM = HosBy.type_only("List")
 
-    # 消息单行容器 (每个消息气泡所属的 ListItem 容器)
-    MESSAGE_LAYOUT_XPATH = "//ListItem//Row[2]"
+    # 消息单行容器 (含头像 Stack//Image 的 ListItem：自动排除居中系统提示，兼容无时间戳的连续消息)
+    MESSAGE_LAYOUT_XPATH = "//ListItem[./Column/Column/Row/Stack//Image]"
     MESSAGE_LAYOUT_ITEM = (AppiumBy.XPATH, MESSAGE_LAYOUT_XPATH)
 
-    # 消息行内头像 (统一头像图片，位于卡片边缘首个 Image)
+    # 消息行内头像 (精准命中每条消息的真实头像 Image，兼容无时间戳行及无头像挂件用户，不混入头像框挂件)
     AVATAR_ID = "__MessageAvatar__"
-    AVATAR_ITEM = (AppiumBy.XPATH, "//ListItem//Row[2]//Stack/Image")
+    AVATAR_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row/Stack/Stack/__Common__/Image")
 
-    # 已读未读标识 (位于发送方消息气泡旁侧)
+    # 已读未读标识 (ListItem 作用域内原生正则直查，兼容有无时间戳行且不触发全树 XPath)
     READ_STATUS_ID = "__MessageReadStatus__"
-    READ_STATUS_ITEM = (AppiumBy.XPATH, "//ListItem//Row[3]/Text")
+    READ_STATUS_ITEM = HosBy.within_type(
+        "ListItem",
+        text="^(未读|已读)$",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_REGEXP,
+    )
 
     # 发送状态 / 发送失败叹号红点
     FAIL_MSG_ID = "__MessageDeliveryFail__"
@@ -41,9 +46,9 @@ class _ChatLocatorHos:
         "//ListItem//Row/Column/Row/Image"
     )
 
-    # 群聊页面显示发送者用户昵称 (气泡上方显示的用户名文本)
+    # 群聊页面显示发送者用户昵称 (气泡上方显示的用户名文本，兼容无时间戳行)
     GROUP_CHAT_USER_NAME_ID = "__MessageSenderName__"
-    GROUP_CHAT_USER_NAME_ITEM = (AppiumBy.XPATH, "//ListItem//Row[2]//Column/Row/Text")
+    GROUP_CHAT_USER_NAME_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Column/Row/Text")
 
 
     # ==================================================================================================================
@@ -60,7 +65,7 @@ class _ChatLocatorHos:
 
     # 2.2 图片 / 动态表情包
     IMAGE_ID = "__ImageMessageContent__"
-    IMAGE_ITEM = (AppiumBy.XPATH, "//ListItem//Row[2]//Stack//__Common__/Stack/Image")
+    IMAGE_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack//__Common__/Stack/Image")
     PREVIEW_IMAGE_ID = "__ImagePreview__"
     PREVIEW_IMAGE_ITEM = (AppiumBy.XPATH, "//ListItem//Row//Stack/Stack/__Common__/Image")
     # 预览图片保存按钮 (原生 SaveButton 组合直查)
@@ -73,10 +78,12 @@ class _ChatLocatorHos:
     VIDEO_PLAY_BUTTON_ID = "__VideoPlayButton__"
     VIDEO_PLAY_BUTTON_ITEM = (
         AppiumBy.XPATH,
-        "//ListItem//Row[2]//Stack/Stack[2]"
+        "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack[2]"
     )
     VIDEO_DURATION_ID = "__VideoDuration__"
-    VIDEO_DURATION_ITEM = (AppiumBy.XPATH, "//ListItem//Row[2]//Stack/Stack[2]//Text")
+    VIDEO_DURATION_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack/Row/Text")
+    # 2.4 取消视频上传按钮
+    VDIEO_UPLAOD_CANCLE = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack//Row/Image")
 
     # 2.4 语音消息 (语音播放条与时长气泡)
     AUDIO_BUBBLE_ID = "__AudioBubble__"
@@ -117,10 +124,15 @@ class _ChatLocatorHos:
     FILE_ICON_ID = "__FileIcon__"
     FILE_ICON_ITEM = (AppiumBy.XPATH, "//ListItem//Row/Column/Row//Stack//Stack/Column/Row/Image")
 
-    # 2.8 聊天记录（合并转发）卡片
+    # 2.8 聊天记录（合并转发）卡片（排除 JsView 普通文本气泡，避免含“聊天记录”字样的文本误命中）
     MERGE_CARD_ID = "__MergeCard__"
-    MERGE_CARD_MSG = (AppiumBy.XPATH, "//ListItem//Row//Column/Text[contains(@text,'聊天记录')]/parent::Column")
-    MERGE_CARD_TITLE = (AppiumBy.XPATH, "//ListItem//Column//Text[contains(@text, '的聊天记录')]")
+    MERGE_CARD_MSG = (AppiumBy.XPATH, "//ListItem//Row//Column[not(ancestor::JsView)]/Text[contains(@text, '的聊天记录')]/parent::Column")
+    MERGE_CARD_TITLE = HosBy.within_type(
+        "ListItem",
+        text="的聊天记录",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_CONTAINS,
+    )
     MERGE_CARD_PREVIEW = (AppiumBy.XPATH, "//ListItem//Column//Text[contains(@text, '的聊天记录')]/following-sibling::Text")
     MERGE_CARD_KIND = (AppiumBy.XPATH, "//ListItem//Column//Text[contains(@text, '的聊天记录')]/following-sibling::Text[last()]")
 
@@ -134,12 +146,19 @@ class _ChatLocatorHos:
         "//ListItem//Row//Stack/Text"
     )
     CALL_TITLE_ID = "__CallTitle__"
-    CALL_TITLE_ITEM = (
-        AppiumBy.XPATH,
-        "//ListItem//Text[contains(@text, '通话') or contains(@text, '未接') or contains(@text, '已取消') or contains(@text, '已拒绝')]"
+    CALL_TITLE_ITEM = HosBy.within_type(
+        "ListItem",
+        text="(通话|未接|已取消|已拒绝)",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_REGEXP,
     )
     CALL_SUBTITLE_ID = "__CallSubtitle__"
-    CALL_SUBTITLE_ITEM = (AppiumBy.XPATH, "//ListItem//Text[contains(@text, '轻触回拨') or contains(@text, '再次呼叫')]")
+    CALL_SUBTITLE_ITEM = HosBy.within_type(
+        "ListItem",
+        text="(轻触回拨|再次呼叫)",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_REGEXP,
+    )
 
 
     # ==================================================================================================================
@@ -189,9 +208,9 @@ class _ChatLocatorHos:
     # 底部输入整行容器
     CHAT_INPUT = (AppiumBy.XPATH, "//NavDestination//Stack/__Common__//Column/Stack/Column/Row")
 
-    # 文本输入框 (TextInput / TextArea / RichEditor)
+    # 文本输入框 (ArkUI RichEditor 原生 id/type 直查)
     CHAT_INPUT_CONTENT = (AppiumBy.XPATH, "")
-    CHAT_INPUT_BOX = (AppiumBy.XPATH, "//TextInput | //TextArea")
+    CHAT_INPUT_BOX = HosBy.type_id("RichEditor", "inputText")
     TEXT_INPUT = HosBy.type_only("RichEditor")
 
     # 语音 / 键盘切换按钮
@@ -200,10 +219,10 @@ class _ChatLocatorHos:
         "//NavDestination//Stack/__Common__//Column/Stack/Column/Row/Column/Stack/Image"
     )
 
-    # 表情按钮
+    # 表情按钮 (位于 RichEditor 同级 Row 右侧的唯一可点击图标)
     EMOJI_BUTTON = (
         AppiumBy.XPATH,
-        "//Row[.//TextInput or .//TextArea]//Image[last()-1] | //Image[@id='emoji']"
+        "//Row[./RichEditor]//Image"
     )
 
     # 扩展 "+" 号更多功能面板展开按钮
@@ -228,7 +247,7 @@ class _ChatLocatorHos:
 
     # 禁言状态输入区域
     NOT_IN_INPUT_BOX = (AppiumBy.XPATH, "//NavDestination//Stack//__Common__/Stack/Column/Row/Row")
-    TV_NOT_IN_TIPS = (AppiumBy.XPATH, "//Text[contains(@text, '禁言')]")
+    TV_NOT_IN_TIPS = HosBy.text_contains("禁言", comp_type="Text")
     TV_NOT_IN_TIPS_TITLE = (AppiumBy.XPATH, "//NavDestination//Stack//__Common__/Stack/Column/Row/Row/Text")
     TPV_1 = (AppiumBy.XPATH, "//NavDestination//Stack//__Common__/Stack/Column/Row/Stack")
     TPV_2 = (AppiumBy.XPATH, "//NavDestination//Stack//__Common__/Stack/Column/Row/Row/Image")
@@ -256,8 +275,8 @@ class _ChatLocatorHos:
     DESIGN_BOTTOM_SHEET = HosBy.type_only("Dialog")
     TV_FORWARD_ONE_BY_ONE = HosBy.type_text("Text", "逐条转发")
     TV_FORWARD_COMBINE = HosBy.type_text("Text", "合并转发")
-    TV_CONFIRM = (AppiumBy.XPATH, "//Dialog//Column/Text[@text='确定']")
-    TV_CANCEL = (AppiumBy.XPATH, "//Dialog/Column/Column/Text[@text='取消']")
+    TV_CONFIRM = _CommonLocatorHos.TV_CONFIRM_BTN
+    TV_CANCEL = _CommonLocatorHos.TV_CANCEL_BTN
 
     # ==================================================================================================================
     # 6. 聊天记录（合并转发）详情页内部结构 (Chat History Detail Page)
@@ -266,11 +285,16 @@ class _ChatLocatorHos:
     CHAT_HISTORY_RECYCLER_VIEW = HosBy.type_only("List")
 
     CHAT_HISTORY_TIME_ID = "__ChatHistoryTime__"
-    CHAT_HISTORY_TIME = (AppiumBy.XPATH, "//ListItem//Text[contains(@text, ':')]")
+    CHAT_HISTORY_TIME = HosBy.within_type(
+        "ListItem",
+        text=":",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_CONTAINS,
+    )
 
     # 详情页文本与系统通知内容
     CHAT_HISTORY_TEXT_ID = "__ChatHistoryText__"
-    CHAT_HISTORY_TEXT_CONTENT = (AppiumBy.XPATH, "//ListItem//Text")
+    CHAT_HISTORY_TEXT_CONTENT = HosBy.within_type("ListItem", target_type="Text")
 
     # 详情页位置消息
     CHAT_HISTORY_TITLE_ID = "__ChatHistoryTitle__"
@@ -298,22 +322,19 @@ class _ChatLocatorHos:
     # ==================================================================================================================
     # 7. 撤回、删除与系统通知消息 (CMD Messages & Alerts)
     # ==================================================================================================================
-    # 居中系统通知（如撤回通知、拍一拍、截屏提醒、移出群聊等，特征：消息行内无独立头像）
-    CMD_MESSAGE_ITEM = (
-        AppiumBy.XPATH,
-        "//ListItem//Text["
-        "contains(@text, '撤回') or contains(@text, '拍了拍') or contains(@text, '截屏')"
-        " or contains(@text, '移出') or contains(@text, '移除') or contains(@text, '加入')"
-        " or contains(@text, '邀请') or contains(@text, '进群') or contains(@text, '群名称')"
-        " or contains(@text, '禁言') or contains(@text, '加好友') or contains(@text, '管理员') or contains(@text, '群主')"
-        "]",
+    # 居中系统通知（ListItem 作用域内原生正则直查，覆盖撤回、拍一拍、截屏、群管理等提示）
+    CMD_MESSAGE_ITEM = HosBy.within_type(
+        "ListItem",
+        text="(撤回|拍了拍|截屏|移出|移除|加入|邀请|进群|群名称|禁言|加好友|管理员|群主)",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_REGEXP,
     )
 
-    # 二次确认弹窗按钮
-    TWO_CONFIRM = (AppiumBy.XPATH, "//Button[.//Text[@text='确定' or @text='删除']] | //Text[@text='确定' or @text='删除']")
-    TWO_CANCEL = HosBy.text("取消")
+    # 二次确认弹窗按钮 (复用 CommonLocator 公共弹窗定位器，保持三端一致)
+    TWO_CONFIRM = _CommonLocatorHos.DIALOG_CONFIRM_BTN
+    TWO_CANCEL = _CommonLocatorHos.DIALOG_CANCEL_BTN
 
-    ALERT_TITLE = (AppiumBy.XPATH, "//Dialog//Text[1]")
+    ALERT_TITLE = _CommonLocatorHos.DIALOG_CONFIRM_TITLE
     BUTTON1 = TWO_CONFIRM
     BUTTON2 = TWO_CANCEL
 

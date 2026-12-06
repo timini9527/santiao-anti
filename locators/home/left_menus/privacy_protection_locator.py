@@ -64,6 +64,31 @@ class _PrivacyProtectionLocatorAndroid(_CommonLoactroAndroid):
     ITEM_BLACKLIST = (AppiumBy.ID, f"{PACKAGE_ID}/itemBlacklist")                     # 黑名单条目
     ITEM_TEEN_MODE = (AppiumBy.ID, f"{PACKAGE_ID}/itemTeenMode")                      # 青少年模式条目
 
+    # =========================================================================
+    # 4. 设置聊天密码页面（单聊未设密码弹窗点确定 / 隐私防护 -> 聊天密码 均进入此页）
+    # =========================================================================
+    CHAT_PWD_VERIFY_TITLE = (                                                         # 设置页主标题 ("验证您的登录密码")
+        AppiumBy.ANDROID_UIAUTOMATOR,
+        'new UiSelector().text("验证您的登录密码")',
+    )
+    CHAT_PWD_LOGIN_INPUT = (                                                          # 三条登录密码输入框
+        AppiumBy.XPATH,
+        "//android.widget.EditText[@hint='请输入三条登录密码' or @text='请输入三条登录密码']",
+    )
+    CHAT_PWD_NEW_INPUT = (                                                            # 新 6 位聊天密码输入框
+        AppiumBy.XPATH,
+        "//android.widget.EditText[@hint='请输入6位数字聊天密码' or @text='请输入6位数字聊天密码']",
+    )
+    CHAT_PWD_CONFIRM_INPUT = (                                                        # 再次确认聊天密码输入框
+        AppiumBy.XPATH,
+        "//android.widget.EditText[@hint='再次输入6位数字聊天密码' or @text='再次输入6位数字聊天密码']",
+    )
+    CHAT_PWD_SUBMIT_BTN = (                                                           # 底部确定提交按钮
+        AppiumBy.ANDROID_UIAUTOMATOR,
+        'new UiSelector().text("确定")',
+    )
+
+
 
 # =========================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)

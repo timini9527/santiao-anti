@@ -63,6 +63,12 @@ def _collect_solid_leaf_bounds(node: Dict[str, Any]) -> List[Tuple[int, int, int
     if op <= 0.05 or str(attrs.get("visible", "true")).lower() == "false":
         return res
 
+    # 鸿蒙 ArkUI 中声明为点击穿透的透明装饰层（如头像框挂件 HitTestMode.Transparent / None）
+    # 不阻挡下层控件的可见性与点击交互，不应被计入实心遮挡区域
+    hit_mode = str(attrs.get("hitTestBehavior", "")).strip().lower()
+    if hit_mode in ("hittestmode.transparent", "hittestmode.none", "transparent", "none"):
+        return res
+
     c_list = node.get("children", [])
     if n_type == "Blank":
         return res
@@ -259,9 +265,6 @@ def build_dom_tree_into_inspector(
 
     gap_min = 3 if platform == "ios" else 8
     if (width <= gap_min or height <= gap_min) and not has_content and depth > 0:
-        is_node_occluded = True
-
-    if c_type == "Image" and not has_content and covering_rects:
         is_node_occluded = True
 
     is_interactive_form_control = (

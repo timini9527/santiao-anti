@@ -685,22 +685,38 @@ class ChatPage(BasePage):
         return list(reversed(items))
 
     # 消息接收-获取聊天页面消息所有行容器列表
-    def get_message_layout_items(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
+    def get_message_layout_items(
+        self,
+        timeout: int | float = 2,
+        raise_exception: bool = True,
+        expect_missing: bool = False,
+    ) -> list[WebElement]:
         """消息接收-获取聊天页面消息所有行容器列表（三端统一按从旧到新排序，[-1] 恒为最新消息）"""
         logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有行容器列表 (timeout={timeout}s)")
-        message_layout_items = self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=timeout, raise_exception=raise_exception)
+        message_layout_items = self.find_elements(
+            ChatLocator.MESSAGE_LAYOUT_ITEM,
+            timeout=timeout,
+            raise_exception=raise_exception,
+            expect_missing=expect_missing,
+        )
         if message_layout_items:
             message_layout_items = self._normalize_message_order(message_layout_items)
             logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有容器数量: {len(message_layout_items)}")
+        elif expect_missing:
+            logger.info(f"{LogIcon.FIND} 当前聊天页面无消息行容器 (预期为空)")
         else:
             logger.error(f"{LogIcon.FAIL} 未能获取到聊天页面任何消息行容器 (timeout={timeout}s)")
         return message_layout_items
 
     # 消息接收-获取当前聊天页面的消息总数量
-    def get_total_message_count(self) -> int:
+    def get_total_message_count(self, timeout: int | float = 2, expect_missing: bool = False) -> int:
         """消息接收-获取当前聊天页面的消息总数量"""
         logger.info(f"{LogIcon.ACTION} 统计当前聊天页面的消息总数量")
-        items = self.get_message_layout_items(raise_exception=False) or []
+        items = self.get_message_layout_items(
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=expect_missing,
+        ) or []
         count = len(items)
         logger.info(f"{LogIcon.ACTION} 获取聊天页面消息总数: {count}")
         return count

@@ -714,8 +714,8 @@ class HomePage(BasePage):
         if len_password != 6:
             raise ValueError(f"❌ 密码长度必须为 6 位，当前长度为 {len_password}")
 
-        if self._platform_name == "ios":
-            # iOS 聊天密码弹窗底层仅暴露唯一一个 XCUIElementTypeTextField，整串一次性输入即可
+        if self._platform_name in ("ios", "harmonyos"):
+            # iOS 与鸿蒙聊天密码弹窗底层均仅暴露唯一一个真实输入框（XCUIElementTypeTextField / TextInput），整串一次性输入即可
             self.send_keys(HomeLocator.CHAT_PASSWORD_VIEW_INPUT_CODE, password, clear=False)
             return
 

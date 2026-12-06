@@ -1,6 +1,7 @@
 import os
-from collections.abc import Generator
-from typing import Any
+import time
+from collections.abc import Callable, Generator
+from typing import Any, TypeVar
 from uuid import uuid4
 
 import allure
@@ -15,11 +16,13 @@ from pages.chat.list.chat_list_page import ChatListPage
 from pages.chat.search.chat_search_page import ChatSearchPage
 from pages.chat.setting.chat_setting_page import ChatSettingPage
 from pages.home.home_page import HomePage
+from pages.home.left_menus.privacy_protection_page import PrivacyProtectionPage
 from pages.home.side_slip_page import SideSlipPage
 from pages.main.main_page import MainPage
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from pages.mine.collection.collection_page import CollectionPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2
+from utils.account_pool import resolve_login_vars
 from utils.file_reader.data_loader import load_yaml_data
 
 
@@ -32,6 +35,22 @@ SMOKE_SEND_TIMEOUT: int = 10
 DEFAULT_CHAT_PASSWORD: str = os.environ.get("CHAT_PASSWORD", "111111")
 # 单聊测试数据集（安全兜底，避免配置缺失导致模块导入阶段崩溃）
 CHAT_DATA: dict[str, Any] = (load_yaml_data("chat/chat.yaml") or {}).get("test_data") or {}
+_T = TypeVar("_T")
+
+
+def _poll_until(
+    getter: Callable[[], _T],
+    predicate: Callable[[_T], bool],
+    timeout: float = 3.0,
+    interval: float = 0.25,
+) -> _T:
+    """在限定超时内短轮询读取状态，命中预期条件即刻返回；超时返回最后一次读取值。"""
+    deadline = time.monotonic() + timeout
+    latest = getter()
+    while not predicate(latest) and time.monotonic() < deadline:
+        time.sleep(interval)
+        latest = getter()
+    return latest
 
 
 def _unique_tag() -> str:
@@ -119,6 +138,7 @@ class TestSmokeChatCore(BaseSmokeChat):
             text = self.chatPage.get_text_message_content_by_index(index=-1, side="sent")
             check.equal(text, payload, f"❌ 消息实际值 '{text}' 与预期值 '{payload}' 不匹配")
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
@@ -131,6 +151,7 @@ class TestSmokeChatCore(BaseSmokeChat):
         with allure.step("2. 获取并校验好友昵称"):
             nickname = self.chatSettingPage.get_friend_name()
             check.equal(nickname, PRIVATE_USER1.name, f"❌ 预期昵称: {PRIVATE_USER1.name}, 实际昵称: {nickname}")
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -147,8 +168,30 @@ class TestSmokeChatCore(BaseSmokeChat):
                 assert init_status in ("true", "false"), f"❌ 获取聊天密码初始状态失败，返回值: '{init_status}'"
                 if init_status == "true":
                     pytest.skip("聊天密码已开启，跳过测试，避免改变已有环境状态")
-            with allure.step("2. 开启聊天密码开关"):
+            with allure.step("2. 开启聊天密码开关（若未设置聊天密码则先完成初始化）"):
                 self.chatSettingPage.click_switch_chat_pwd()
+                if self.chatSettingPage.is_chat_pwd_unset_dialog_visible(timeout=2.0):
+                    logger.info(f"{LogIcon.ACTION} 检测到未设置聊天密码弹窗，点击确定跳转完成聊天密码设置...")
+                    self.chatSettingPage.confirm_chat_pwd_unset_dialog()
+                    privacy_page = PrivacyProtectionPage(self.chatSettingPage.driver)
+                    assert privacy_page.wait_for_chat_pwd_set_page_load(timeout=5.0), (
+                        "❌ 点击未设置聊天密码弹窗【确定】后未进入【聊天密码】设置页面"
+                    )
+                    login_password = resolve_login_vars(
+                        platform=self.chatSettingPage.platform,
+                        driver=self.chatSettingPage.driver,
+                    )["password"]
+                    privacy_page.set_chat_password(
+                        login_password=login_password,
+                        chat_password=DEFAULT_CHAT_PASSWORD,
+                    )
+                    assert self.chatSettingPage.wait_for_setting_page_load(timeout=5.0), (
+                        "❌ 设置聊天密码提交后未返回【聊天信息】设置页面"
+                    )
+                    if str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() != "true":
+                        self.chatSettingPage.click_switch_chat_pwd()
+                current_status = str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower()
+                assert current_status == "true", f"❌ 开启聊天密码开关失败，当前状态为: '{current_status}'"
                 enabled_by_test = True
             with allure.step("3. 回到主页校验会话摘要已掩码"):
                 self.mainPage.go_to_main_page()
@@ -179,6 +222,7 @@ class TestSmokeChatCore(BaseSmokeChat):
                     except Exception as err:
                         logger.warning(f"{LogIcon.WARN} 后置清理关闭聊天密码失败: {err}")
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
@@ -207,16 +251,22 @@ class TestSmokeChatCore(BaseSmokeChat):
                 assert init_status in ("true", "false"), f"❌ 获取{switch_label}初始状态失败，返回值: '{init_status}'"
                 toggle_switch()
                 changed = True
-                new_status = str(get_status()).strip().lower()
                 expected_toggled = "false" if init_status == "true" else "true"
-                check.equal(
-                    new_status,
-                    expected_toggled,
-                    f"❌ {switch_label}状态未切换为 '{expected_toggled}'，实际为: '{new_status}'",
+                new_status = _poll_until(
+                    lambda: str(get_status()).strip().lower(),
+                    lambda val: val == expected_toggled,
+                    timeout=2.0,
+                )
+                assert new_status == expected_toggled, (
+                    f"❌ {switch_label}状态未切换为 '{expected_toggled}'，实际为: '{new_status}'"
                 )
             with allure.step(f"3. 还原{switch_label}并校验复原"):
                 toggle_switch()
-                final_status = str(get_status()).strip().lower()
+                final_status = _poll_until(
+                    lambda: str(get_status()).strip().lower(),
+                    lambda val: val == init_status,
+                    timeout=2.0,
+                )
                 if final_status == init_status:
                     changed = False
                 check.equal(final_status, init_status, f"❌ {switch_label}状态未还原")
@@ -233,6 +283,7 @@ class TestSmokeChatCore(BaseSmokeChat):
                     except Exception as err:
                         logger.warning(f"{LogIcon.WARN} 后置清理恢复{switch_label}失败: {err}")
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -248,10 +299,18 @@ class TestSmokeChatCore(BaseSmokeChat):
             self._open_setting_from_chat()
             self.chatSettingPage.click_clear_chat_record()
             self.chatSettingPage.click_two_confirm()
-            self.chatSettingPage.click_iv_back_button()
+            # 鸿蒙端确认清空后会自动返回聊天主界面，仅 Android/iOS 需要手动点击返回
+            if self.chatSettingPage.platform != "harmonyos":
+                self.chatSettingPage.click_iv_back_button()
         with allure.step("3. 验证聊天记录已清空"):
-            new_msg_count = self.chatPage.get_total_message_count()
+            assert self.chatPage.wait_for_chat_page_load(timeout=3), "❌ 清空聊天记录后未返回聊天主界面"
+            new_msg_count = _poll_until(
+                lambda: self.chatPage.get_total_message_count(timeout=0.5, expect_missing=True),
+                lambda count: count == 0,
+                timeout=1.5,
+            )
             check.equal(new_msg_count, 0, f"❌ 清空后消息数量应为 0，实际为 {new_msg_count}")
+
 
 
 @allure.epic("IM核心功能测试")
@@ -429,10 +488,14 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             self.longPressPage.long_press_last_message()
             is_ok = self.longPressPage.execute_and_verify_menu_item("删除")
             assert is_ok, "❌ 长按点击【删除】失败"
-            post_last_msg = self.chatPage.get_text_message_content_by_index(
-                index=-1,
-                side="sent",
-                expect_missing=True,
+            post_last_msg = _poll_until(
+                lambda: self.chatPage.get_text_message_content_by_index(
+                    index=-1,
+                    side="sent",
+                    expect_missing=True,
+                ),
+                lambda msg: msg != payload,
+                timeout=2.0,
             )
             check.not_equal(post_last_msg, payload, "❌ 删除消息后，最后一条消息内容仍为已删除的文本")
 
@@ -451,10 +514,14 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             assert is_ok, "❌ 长按点击【撤回】失败"
             self.longPressPage.click_dialog_confirm()
         with allure.step("3. 验证原消息已撤回且撤回通知上屏"):
-            post_last_msg = self.chatPage.get_text_message_content_by_index(
-                index=-1,
-                side="sent",
-                expect_missing=True,
+            post_last_msg = _poll_until(
+                lambda: self.chatPage.get_text_message_content_by_index(
+                    index=-1,
+                    side="sent",
+                    expect_missing=True,
+                ),
+                lambda msg: msg != payload,
+                timeout=2.0,
             )
             check.not_equal(post_last_msg, payload, "❌ 撤回消息后，最后一条发出气泡仍为原消息内容")
             withdraw_result = self.chatPage.get_withdraw_message()

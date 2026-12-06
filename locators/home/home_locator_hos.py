@@ -230,8 +230,8 @@ class _HomeLocatorHos:
     # 忘记聊天密码入口
     CHAT_PASSWORD_TV_FORGOT_PASSWORD = HosBy.type_text("Text", "忘记密码")
 
-    # 聊天密码通用输入框
-    CHAT_PASSWORD_INPUT = (AppiumBy.XPATH, "//Dialog//Row[1]/Text")
+    # 聊天密码输入框（ArkUI Dialog 弹窗内唯一 TextInput，6 个 Text 仅为视觉展示格子）
+    CHAT_PASSWORD_VIEW_INPUT_CODE = HosBy.within_type("Dialog", target_type="TextInput")
 
     # --------------------------------------------------------------------------
     # 7. 动态参数化精准元素定位器工厂 (Parameterized Locators)
@@ -292,6 +292,11 @@ class _HomeLocatorHos:
     def get_draft_by_name(cls, name: str) -> tuple[str, str]:
         """获取指定会话条目中的 '[草稿]' 标识 (公用底层通用状态标签定位)"""
         return cls.get_status_tag_by_name(name, tag="[草稿]")
+
+    @classmethod
+    def get_password_input_by_index(cls, index: int) -> tuple[str, str]:
+        """获取聊天密码弹窗输入框（鸿蒙仅存在唯一一个 TextInput，整串输入复用同一控件）"""
+        return cls.CHAT_PASSWORD_VIEW_INPUT_CODE
 
     @classmethod
     def get_remind_status_by_name(cls, name: str) -> tuple[str, str]:

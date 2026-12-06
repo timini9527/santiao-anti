@@ -93,7 +93,10 @@ class _SideSlipLocatorHos(_CommonLocatorHos):
     TV_COLLECT_TITLE = HosBy.type_text("Text", "我的收藏")
     TV_SETTINGS_TITLE = HosBy.type_text("Text", "设置中心")
     TV_SECURITY_TITLE = HosBy.type_text("Text", "安全中心")
-    TV_MENU_TITLE = (AppiumBy.XPATH, "//Text[@text='会员中心' or @text='靓号商城' or @text='我的动态' or @text='我的收藏' or @text='设置中心' or @text='安全中心']")
+    TV_MENU_TITLE = HosBy.text_regex(
+        "^(会员中心|靓号商城|我的动态|我的收藏|设置中心|安全中心)$",
+        comp_type="Text",
+    )
 
 
     # =========================================================================

@@ -23,7 +23,8 @@ env/
 .idea/
 .continue/
 .cursor/
-.agents/
+.agents/*
+!.agents/rules/
 .claude/
 *.suo
 *.ntvs*

@@ -9,9 +9,14 @@ class ChatSettingPage(ChatPage):
 
     # 等待单聊设置页面加载，适用于需要先判断是否存在再进行操作的场景
     def wait_for_setting_page_load(self, timeout: int = 10) -> bool:
-        """等待单聊设置页面加载"""
+        """等待单聊设置页面加载（轮询等待顶部标题变为“聊天信息”）"""
         logger.info(f"{LogIcon.WAIT} ChatSettingPage - 正在等待单聊设置页面加载...")
-        res = self.get_attribute(CommonLocator.TOP_TV_TITLE, "text") == "聊天信息"
+        res = self.wait_for_element_text(
+            CommonLocator.TOP_TV_TITLE,
+            "聊天信息",
+            timeout=timeout,
+            raise_exception=False,
+        )
         logger.info(f"{LogIcon.WAIT} ChatSettingPage - 页面加载{'成功' if res else '超时'}")
         return res
 
@@ -73,11 +78,18 @@ class ChatSettingPage(ChatPage):
 
     # 点击清空聊天记录
     def click_clear_chat_record(self) -> None:
-        """点击清空聊天记录"""
-        logger.info(f"{LogIcon.ACTION} ChatSettingPage - 准备滑动并点击【清空聊天记录】...")
-        self.swipe_page_quickly(slid_type='up') # 向下滑动到底部
-        logger.info(f"{LogIcon.ACTION} ChatSettingPage - 准备点击清空聊天记录按钮...")
-        self.click(ChatSettingLocator.SETTING_CHAT_CLEAR)
+        """点击清空聊天记录（优先当前视口直查，不可见时再按需上滑查找，避免全树 DOM 判重空耗）"""
+        logger.info(f"{LogIcon.ACTION} ChatSettingPage - 准备查找并点击【清空聊天记录】...")
+        clear_btn = self.scroll_to_element(
+            ChatSettingLocator.SETTING_CHAT_CLEAR,
+            max_swipes=3,
+            slid_type="up",
+            duration=200,
+        )
+        if clear_btn is not None:
+            self.click_element(clear_btn, desc="清空聊天记录")
+        else:
+            self.click(ChatSettingLocator.SETTING_CHAT_CLEAR)
         logger.info(f"{LogIcon.ACTION} ChatSettingPage - 点击【清空聊天记录】已完成")
 
     # ==========================

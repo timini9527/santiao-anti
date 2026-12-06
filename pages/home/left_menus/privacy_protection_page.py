@@ -123,3 +123,39 @@ class PrivacyProtectionPage(CommonPage):
         """点击进入【青少年模式】设置页面"""
         logger.info(f"{LogIcon.SETUP} 点击进入【青少年模式】")
         self.click(PrivacyProtectionLocator.ITEM_TEEN_MODE)
+
+    # =========================================================================
+    # 4. 设置聊天密码页面（校验登录密码 + 设定 6 位数字聊天密码）
+    # =========================================================================
+    def wait_for_chat_pwd_set_page_load(self, timeout: float = 5.0) -> bool:
+        """等待【设置聊天密码】页面加载完成（校验主标题“验证您的登录密码”可见）。"""
+        logger.info(f"{LogIcon.WAIT} 等待【设置聊天密码】页面加载完成...")
+        loaded = self.is_element_exist(
+            PrivacyProtectionLocator.CHAT_PWD_VERIFY_TITLE,
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        logger.info(
+            f"{LogIcon.SUCCESS if loaded else LogIcon.WARN} "
+            f"【设置聊天密码】页面加载{'成功' if loaded else '超时'}"
+        )
+        return loaded
+
+    def set_chat_password(self, login_password: str, chat_password: str) -> None:
+        """
+        在【聊天密码】设置页面依次输入登录密码与两次 6 位数字聊天密码并点击【确定】提交。
+        :param login_password: 当前账号三条登录密码
+        :param chat_password: 拟设置的 6 位数字聊天密码
+        """
+        if len(chat_password) != 6 or not chat_password.isdigit():
+            raise ValueError(f"❌ 聊天密码必须为 6 位数字，当前传入: '{chat_password}'")
+        logger.info(f"{LogIcon.ACTION} 准备在【设置聊天密码】页完成密码初始化...")
+        self.send_keys(PrivacyProtectionLocator.CHAT_PWD_LOGIN_INPUT, login_password, clear=False)
+        self.send_keys(PrivacyProtectionLocator.CHAT_PWD_NEW_INPUT, chat_password, clear=False)
+        self.send_keys(PrivacyProtectionLocator.CHAT_PWD_CONFIRM_INPUT, chat_password, clear=False)
+        # TODO：收起键盘方案三端不一致待定：
+        # self.hide_keyboard_robust()
+
+        self.click(PrivacyProtectionLocator.CHAT_PWD_SUBMIT_BTN)
+        logger.info(f"{LogIcon.SUCCESS} 已提交【设置聊天密码】表单")

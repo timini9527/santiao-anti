@@ -41,10 +41,12 @@ class _CommonLocatorHos:
     # 2. 顶部标题体系 (Top Header Titles)
     # --------------------------------------------------------------------------
 
-    # 主页顶部中间标题 (应用名 "三条" 或会话状态)
-    TOP_MIDDLE_TITLE_HOME = (
-        AppiumBy.XPATH,
-        "//Navigation//Text[contains(@text, '三条')]",
+    # 主页顶部中间标题 (应用名 "三条" 或会话状态，Navigation 作用域原生直查)
+    TOP_MIDDLE_TITLE_HOME = HosBy.within_type(
+        "Navigation",
+        text="三条",
+        target_type="Text",
+        match_pattern=HosBy.MATCH_CONTAINS,
     )
     # 主页中间标题消息总条数
     TOP_MESSAGE_COUNT_TEXT = (
@@ -84,21 +86,20 @@ class _CommonLocatorHos:
     DIALOG_ID = "//Dialog/Column/Stack/Column"
     DIALOG_CONTAINER = (AppiumBy.XPATH, f"//Dialog/Column/Stack/Column")
 
-    # 二次弹窗标题
-    DIALOG_CONFIRM_TITLE = (AppiumBy.XPATH, "//Dialog//Column/Text")
-    # 二次弹窗确认按钮 (如 "确定"、"确认"、"删除")
-    DIALOG_CONFIRM_BTN = (
-        AppiumBy.XPATH,
-        "//Dialog//Row/Text[@text='确定' or @text='确认退出' or @text='删除']"
-        " | //Text[@text='确认退出']"
+    # 二次弹窗标题 (Dialog 作用域内原生直查首个 Text)
+    DIALOG_CONFIRM_TITLE = HosBy.within_type("Dialog", target_type="Text")
+    # 二次弹窗确认按钮 (Dialog 作用域内原生正则直查，兼容确定/确认退出/删除/清空)
+    DIALOG_CONFIRM_BTN = HosBy.in_dialog_text(
+        "^(确定|确认退出|删除|清空)$",
+        match_pattern=HosBy.MATCH_REGEXP,
     )
     BTN_CONFIRM = DIALOG_CONFIRM_BTN
     TV_CONFIRM_BTN = DIALOG_CONFIRM_BTN
 
-    # 二次弹窗取消按钮 (如 "取消"、"关闭")
-    DIALOG_CANCEL_BTN = (
-        AppiumBy.XPATH,
-        "//Dialog//Text[@text='取消' or @text='关闭']",
+    # 二次弹窗取消按钮 (Dialog 作用域内原生正则直查，兼容取消/关闭)
+    DIALOG_CANCEL_BTN = HosBy.in_dialog_text(
+        "^(取消|关闭)$",
+        match_pattern=HosBy.MATCH_REGEXP,
     )
     CANCEL_BUTTON_ID = DIALOG_CANCEL_BTN
     BTN_CANCEL = DIALOG_CANCEL_BTN
@@ -145,14 +146,11 @@ class _CommonLocatorHos:
     @classmethod
     def get_dialog_action_by_text(cls, action_text: str) -> Tuple[str, str]:
         """
-        精准定位指定弹窗 (Dialog) 内部的操作按钮或文本，避免误触底层页面元素
+        精准定位指定弹窗 (Dialog) 内部的操作按钮或文本，避免误触底层页面元素（原生 HypiumBy 直查）
         :param action_text: 操作项文本 (如 '清空聊天记录', '确认删除')
-        :return: (AppiumBy.XPATH, xpath_expression)
+        :return: (strategy, selector)
         """
-        return (
-            AppiumBy.XPATH,
-            f"//Dialog//Button[@text='{action_text}'] | //Dialog//Text[@text='{action_text}'] | //Dialog//Column[@clickable='true' and .//Text[@text='{action_text}']]",
-        )
+        return HosBy.in_dialog_text(action_text)
 
 
 
