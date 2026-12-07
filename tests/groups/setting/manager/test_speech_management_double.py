@@ -194,7 +194,8 @@ class TestSpeechManagementDouble:
         last_elem = chat_page.get_last_message_content_element(msg_type=msg_type)
         check.is_not_none(last_elem, f"❌ {role_desc}发送消息后未在上屏消息列表中找到该消息")
         if last_elem:
-            check.equal(last_elem.text, expected_text, f"❌ {role_desc}发送文本内容不符合预期: {last_elem.text}")
+            actual_text = chat_page.read_element_attr(last_elem, "text")
+            check.equal(actual_text, expected_text, f"❌ {role_desc}发送文本内容不符合预期: {actual_text}")
 
 
 

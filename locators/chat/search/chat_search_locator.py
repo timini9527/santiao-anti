@@ -69,6 +69,7 @@ class _ChatSearchLocatorAndroid(_CommonLoactroAndroid):
     BY_FILE_RV = (AppiumBy.ID, f"{PACKAGE_ID}/byFile_rv")                               # 文件分类列表容器
     FILE_BY_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/file_by_name")                          # 文件发送者昵称
     FILE_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/file_name")                                # 文件名称
+    EMPTY_STATE_TEXT = (AppiumBy.XPATH, "//android.widget.TextView[contains(@text, '暂无')]")  # 空数据占位提示
 
 
 # =========================================================================

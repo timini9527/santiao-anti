@@ -33,7 +33,7 @@ class ChatVideoPage(ChatImagePage):
                 rec_buttons = self.get_only_video_check_button(raise_exception=False) or []
                 if rec_buttons:
                     logger.info(f"{LogIcon.ACTION} 准备点击离底部最近的纯视频...")
-                    rec_buttons[-1].click()
+                    self.click_element(rec_buttons[-1], desc="离底部最近的纯视频勾选框")
                     logger.info(f"{LogIcon.SUCCESS} 向上回溯第 {back_swipe + 1}/{swipes_limit} 次成功选中离底部最近的纯视频")
                     return True
 
@@ -43,7 +43,7 @@ class ChatVideoPage(ChatImagePage):
                 time.sleep(0.5)
                 cur_buttons = self.get_only_video_check_button(raise_exception=False) or only_video_check_buttons
                 logger.info(f"{LogIcon.ACTION} 准备点击首屏保底视频...")
-                cur_buttons[0].click()
+                self.click_element(cur_buttons[0], desc="首屏保底视频勾选框")
                 return True
             logger.error(f"{LogIcon.FAIL} 相册中未检测到任何可用纯视频")
             return False
@@ -58,10 +58,10 @@ class ChatVideoPage(ChatImagePage):
                 logger.error(f"{LogIcon.FAIL} 相册中无可用视频，无法模拟反悔操作")
                 return False
             logger.info(f"{LogIcon.ACTION} 准备点击选中第一张视频...")
-            buttons[0].click()
+            self.click_element(buttons[0], desc="第一张视频勾选框")
             logger.info(f"{LogIcon.SUCCESS} 选中第一张视频完成")
             logger.info(f"{LogIcon.ACTION} 准备再次点击取消勾选，模拟选后反悔...")
-            buttons[0].click()
+            self.click_element(buttons[0], desc="第一张视频取消勾选框")
             logger.info(f"{LogIcon.SUCCESS} 再次点击取消勾选完成，模拟选后反悔")
             return True
         elif mode == 1:
@@ -78,7 +78,7 @@ class ChatVideoPage(ChatImagePage):
                 logger.error(f"{LogIcon.FAIL} 深度探索后相册中仍未检测到任何可用纯视频")
                 return False
             logger.info(f"{LogIcon.ACTION} 准备点击选中第一张纯视频...")
-            buttons[0].click()
+            self.click_element(buttons[0], desc="相册第一张纯视频勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功选中相册中的第一张纯视频")
             return True
         elif mode == 2:
@@ -92,7 +92,7 @@ class ChatVideoPage(ChatImagePage):
                 return False
             idx = random.randint(0, len(buttons) - 1)
             logger.info(f"{LogIcon.ACTION} 准备随机选中当前视图中的第 {idx + 1} 张纯视频...")
-            buttons[idx].click()
+            self.click_element(buttons[idx], desc=f"相册第 {idx + 1} 张纯视频勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功随机选中当前视图中的第 {idx + 1} 张纯视频")
             return True
         elif mode == 3:
@@ -102,7 +102,7 @@ class ChatVideoPage(ChatImagePage):
             bottom_buttons = self.get_only_video_check_button(raise_exception=False) or []
             if bottom_buttons:
                 logger.info(f"{LogIcon.ACTION} 准备选中最后一张纯视频...")
-                bottom_buttons[-1].click()
+                self.click_element(bottom_buttons[-1], desc="相册末尾纯视频勾选框")
                 logger.info(f"{LogIcon.SUCCESS} 成功滑到底部并选中最后一张纯视频")
                 return True
             return _recover_upward(max_swipes)
@@ -116,7 +116,7 @@ class ChatVideoPage(ChatImagePage):
                 cur_buttons = self.get_only_video_check_button(raise_exception=False) or []
                 if len(cur_buttons) > target_index:
                     logger.info(f"{LogIcon.FIND} 准备选中第 {target_index + 1} 张纯视频...")
-                    cur_buttons[target_index].click()
+                    self.click_element(cur_buttons[target_index], desc=f"相册第 {target_index + 1} 张纯视频勾选框")
                     logger.info(f"{LogIcon.SUCCESS} 成功选中当前屏第 {target_index + 1} 张纯视频")
                     return True
 
@@ -136,7 +136,7 @@ class ChatVideoPage(ChatImagePage):
             final_buttons = self.get_only_video_check_button(raise_exception=False) or []
             if final_buttons:
                 logger.info(f"{LogIcon.ACTION} 准备选中最末尾可见纯视频...")
-                final_buttons[-1].click()
+                self.click_element(final_buttons[-1], desc="最末尾可见纯视频勾选框")
                 logger.info(f"{LogIcon.SUCCESS} 纯视频总数不足 9 张，已兜底选中最末尾可见纯视频 (当前屏共 {len(final_buttons)} 条)")
                 return True
             return _recover_upward(actual_down_swipes + 1)
@@ -199,7 +199,7 @@ class ChatVideoPage(ChatImagePage):
                     try:
                         if selected_count >= max_limit and target_count > max_limit:
                             logger.info(f"{LogIcon.WARN} 尝试点击第 {selected_count + 1} 张视频以触发上限弹窗")
-                            btn.click()
+                            self.click_element(btn, desc="超上限视频勾选框")
                             time.sleep(0.3)
                             full_toast = self.get_toast_content()
                             self.click_ok_button()
@@ -208,7 +208,7 @@ class ChatVideoPage(ChatImagePage):
                             break
 
                         logger.info(f"{LogIcon.ACTION} 准备点击视频勾选框...")
-                        btn.click()
+                        self.click_element(btn, desc="视频勾选框")
                         time.sleep(0.05)
                         selected_count += 1
                     except Exception as e:

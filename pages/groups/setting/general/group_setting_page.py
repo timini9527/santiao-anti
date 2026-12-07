@@ -82,11 +82,11 @@ class GroupSettingPage(BasePage):
 
         target_index = -2 if is_admin else -1
         if abs(target_index) <= len(headers):
-            headers[target_index].click()
+            self.click_element(headers[target_index], desc="群成员【+】添加成员按钮")
             role_desc = "群主/管理员(倒数第2个)" if is_admin else "非管理员(倒数第1个)"
             logger.info(f"{LogIcon.SUCCESS} 已按【{role_desc}】点击群成员【+】添加成员按钮")
         else:
-            headers[-1].click()
+            self.click_element(headers[-1], desc="群成员末尾头像按钮")
             logger.info(f"{LogIcon.SUCCESS} 成员头像数量仅 {len(headers)} 个，容错点击末尾头像按钮")
 
     # 群成员-点击群成员头像【-】移除成员按钮
@@ -97,7 +97,7 @@ class GroupSettingPage(BasePage):
         if not headers or len(headers) < 2:
             logger.warning(f"{LogIcon.WARN} 群成员头像列表不足，未能找到【-】按钮")
             return
-        headers[-1].click()
+        self.click_element(headers[-1], desc="群成员【-】移除成员按钮")
         logger.info(f"{LogIcon.SUCCESS} 已点击群成员【-】移除成员按钮")
 
     # 群成员-点击群成员头像（默认为群助手/群主）
@@ -338,19 +338,8 @@ class GroupSettingPage(BasePage):
     # =========================================================================
     # 智能滚动查找元素辅助方法
     def _scroll_find_element(self, locator: tuple, max_swipes: int = 3, slid_type: str = 'up') -> Optional[WebElement]:
-        """智能滚动查找元素：先探测当前屏，未找到则按指定方向滑动探测"""
-        logger.info(f"{LogIcon.FIND} [Scroll] 智能滚动查找元素: {locator}")
-        element = self.find_element(locator, timeout=1, raise_exception=False)
-        if element:
-            return element
-        for i in range(max_swipes):
-            self.swipe_page_quickly(slid_type=slid_type, duration=300)
-            element = self.find_element(locator, timeout=1, raise_exception=False)
-            if element:
-                logger.info(f"{LogIcon.FIND} [Scroll] 滑动第 {i + 1} 次成功找到元素: {locator}")
-                return element
-        logger.warning(f"{LogIcon.WARN} [Scroll] 滑动 {max_swipes} 次后仍未找到目标元素: {locator}")
-        return None
+        """智能滚动查找元素：复用 BasePage.scroll_to_element 逐屏平滑探测，避免直接刷底跳过中部控件"""
+        return self.scroll_to_element(locator, max_swipes=max_swipes, slid_type=slid_type, duration=300)
 
     # =========================================================================
     # 通用开关操作辅助方法 (Switch Helpers)
@@ -390,7 +379,7 @@ class GroupSettingPage(BasePage):
         else:
             logger.info(f"{LogIcon.SETUP} 【{name}】执行反转点击 (当前: {current_state})")
 
-        element.click()
+        self.click_element(element, desc=f"【{name}】开关")
         logger.info(f"{LogIcon.SUCCESS} 成功点击【{name}】开关")
         return True
 
@@ -423,7 +412,7 @@ class GroupSettingPage(BasePage):
         logger.info(f"{LogIcon.SUCCESS} 点击【设置名称(针对自己)】")
         element = self._scroll_find_element(_GroupSettingLocator.GROUP_NAME_FORME_TITLE_TV)
         if element:
-            element.click()
+            self.click_element(element, desc="设置名称(针对自己)")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【设置名称(针对自己)】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【设置名称(针对自己)】行")

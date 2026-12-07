@@ -62,3 +62,4 @@ class _ChatSearchLocatorHos(_CommonLocatorHos):
     BY_FILE_RV = HosBy.type_only("List")                                                # 文件分类列表容器
     FILE_BY_NAME = (AppiumBy.XPATH, "//List/ListItem//Text[2]")                         # 文件发送者昵称
     FILE_NAME = (AppiumBy.XPATH, "//List/ListItem//Text[1]")                            # 文件名称
+    EMPTY_STATE_TEXT = HosBy.text_contains("暂无", comp_type="Text")                    # 空数据占位提示（如“暂无内容”）

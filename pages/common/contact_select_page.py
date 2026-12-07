@@ -113,7 +113,7 @@ class ContactSelectPage(CommonPage):
             return []
         
         elements = self.find_elements(ContactSelectLocator.FRIEND_NAME, timeout=2)
-        names = [elem.text for elem in elements if elem.text]
+        names = [t for elem in elements if (t := self.read_element_attr(elem, "text"))]
         logger.info(f"{LogIcon.FIND} 转发选择页 - 获取到 {len(names)} 个好友名称")
         return names
 
@@ -191,7 +191,7 @@ class ContactSelectPage(CommonPage):
         
         try:
             logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 找到好友并点击选中: {name}")
-            elem_name.click()
+            self.click_element(elem_name, desc=f"好友 {name}")
             return True
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友选择页 - 点击好友项失败: {name}, {e}")
@@ -246,7 +246,7 @@ class ContactSelectPage(CommonPage):
                 return False
         
         logger.info(f"{LogIcon.SUCCESS} 转发选择页 - 找到好友并点击选中: {name}")
-        elem_name.click()
+        self.click_element(elem_name, desc=f"转发好友 {name}")
         return True
 
     # 好友选择页 - 随机选择 x 个好友，排除群聊
@@ -273,7 +273,7 @@ class ContactSelectPage(CommonPage):
             for elem in elements:
                 if elem:
                     logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 准备点击目标会话，当前已选: {selected_contacts}")
-                    elem.click()
+                    self.click_element(elem, desc="未勾选联系人复选框")
                     time.sleep(0.1)
                     selected_contacts += 1
                     

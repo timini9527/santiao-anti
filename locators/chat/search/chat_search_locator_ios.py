@@ -112,3 +112,7 @@ class _ChatSearchLocatorIos(_CommonLocatorIos):
         AppiumBy.XPATH,
         "//XCUIElementTypeTable[@visible='true']//XCUIElementTypeCell//XCUIElementTypeStaticText[1]",
     )
+    EMPTY_STATE_TEXT = (                                                                # 空数据占位提示 (命中 DZNEmptyDataSet 固定标识 empty set title，并兜底“暂无”文案)
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND (name == 'empty set title' OR value CONTAINS '无')",
+    )

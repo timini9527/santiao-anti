@@ -266,7 +266,8 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
 
         with allure.step('2. 发送端确认接收、长按消息并执行收藏'):
             recv_elem = self.chatPage.get_last_message_content_element(msg_type='text')
-            check.equal(recv_elem.text, unique_text, f'❌ 发送端接收的最新消息文本不匹配，实际: {recv_elem.text}')
+            recv_text = self.chatPage.read_element_attr(recv_elem, 'text') if recv_elem is not None else ''
+            check.equal(recv_text, unique_text, f'❌ 发送端接收的最新消息文本不匹配，实际: {recv_text}')
             self.longPressPage.long_press_last_message(msg_type='text')
             self.longPressPage.click_favorite()
             toast = self.collectionPage.get_toast(expected_toast='成功')

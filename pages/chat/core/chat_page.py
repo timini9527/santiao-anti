@@ -231,16 +231,16 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.FIND} 输入框中的数据为: {input_text}")
         return input_text
 
-    # 剪贴板读取（iOS 真机受系统后台剪贴板权限限制，改为聊天输入框应用内粘贴读取并自动清理）
+    # 剪贴板读取（iOS 受系统后台剪贴板权限限制、鸿蒙 appium-harmonyos-driver 未实现 get_clipboard 接口，统一改为聊天输入框应用内粘贴读取并自动清理）
     def paste_clipboard_text(self) -> str:
-        """读取系统剪贴板文本；iOS 下通过聊天输入框原生【粘贴】获取并自动清空，规避后台 WDA 读剪贴板返回空串。"""
-        if self._platform_name != "ios":
+        """读取系统剪贴板文本；iOS 与鸿蒙下通过聊天输入框原生【粘贴】获取并自动清空。"""
+        if self._platform_name not in ("ios", "harmonyos"):
             return super().paste_clipboard_text()
 
         input_el = self.find_element(ChatLocator.TEXT_INPUT)
         if input_el is None:
-            logger.warning(f"{LogIcon.WARN} [ios] 未找到聊天输入框，回退原生剪贴板读取")
-            return super().paste_clipboard_text()
+            logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 未找到聊天输入框，无法通过应用内粘贴读取剪贴板")
+            return "" if self._platform_name == "harmonyos" else super().paste_clipboard_text()
 
         pasted_text = ""
         try:
@@ -250,25 +250,36 @@ class ChatPage(BasePage):
                 self.clear_input_element(input_el)
                 pre_text = ""
 
-            # 2. 直接短长按输入框唤起系统原生编辑菜单（空 UITextView 轻点不弹菜单，直走长按省 ~4.5s）
+            # 2. 长按输入框唤起系统原生编辑菜单并点击【粘贴】（鸿蒙未弹菜单时自动回退 Ctrl+V 组合键）
             self.long_press_action(input_el, hold_time=600)
-            paste_btn = self.find_element(ChatLocator.PASTE_MENU_ITEM, timeout=2, raise_exception=False)
-            if paste_btn is None:
-                logger.warning(f"{LogIcon.WARN} [ios] 未弹出系统【粘贴】菜单，剪贴板可能为空")
+            paste_btn = self.find_element(ChatLocator.PASTE_MENU_ITEM, timeout=2, raise_exception=False, expect_missing=True)
+            if paste_btn is not None:
+                self.click_element(paste_btn, desc="系统编辑菜单【粘贴】")
+            elif self._platform_name == "harmonyos":
+                logger.info(f"{LogIcon.ACTION} [harmonyos] 未弹出【粘贴】菜单，回退使用 Ctrl+V 组合键粘贴")
+                self.tap_point(click_elem=input_el, duration=80)
+                time.sleep(0.15)
+                self.driver.execute_script("mobile: pressCombineKeys", {"keycode": [2072, 2038]})
+            else:
+                logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 未弹出系统【粘贴】菜单，剪贴板可能为空")
                 return ""
 
-            # 3. 点击【粘贴】并强制实时读取输入框文本（剥离输入框原有占位空格 / iOS 智能插入空白）
-            self.click_element(paste_btn, desc="系统编辑菜单【粘贴】")
-            time.sleep(0.2)
+            # 3. 实时读取输入框文本（剥离输入框原有占位空格 / 系统智能插入空白）
+            time.sleep(0.25)
             setattr(input_el, "_ios_cached_text", None)
             raw_text = self.read_element_attr(input_el, "text") or ""
+            if not raw_text and self._platform_name == "harmonyos":
+                refreshed_el = self.find_element(ChatLocator.TEXT_INPUT, timeout=1, raise_exception=False)
+                if refreshed_el is not None:
+                    input_el = refreshed_el
+                    raw_text = self.read_element_attr(input_el, "text") or ""
             if pre_text and raw_text.startswith(pre_text):
                 pasted_text = raw_text[len(pre_text):]
             else:
                 pasted_text = raw_text
             pasted_text = pasted_text.strip()
             logger.info(
-                f"{LogIcon.SUCCESS} [ios] 通过聊天输入框粘贴读取剪贴板成功: '{pasted_text}' "
+                f"{LogIcon.SUCCESS} [{self._platform_name}] 通过聊天输入框粘贴读取剪贴板成功: '{pasted_text}' "
                 f"(原始值={raw_text!r})"
             )
             return pasted_text
@@ -277,7 +288,9 @@ class ChatPage(BasePage):
                 try:
                     self.clear_input_element(input_el)
                 except Exception as clear_err:
-                    logger.warning(f"{LogIcon.WARN} [ios] 读取剪贴板后清空输入框失败: {clear_err}")
+                    logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 读取剪贴板后清空输入框失败: {clear_err}")
+            if self._platform_name == "harmonyos":
+                self.hide_keyboard_robust()
 
     # 聊天输入-点击发送消息按钮
     def click_send_button(self) -> None:
@@ -956,7 +969,7 @@ class ChatPage(BasePage):
         locator = ChatLocator.get_message_item_by_text(message)
         bubble_elems = self.find_elements(locator, condition='visibility', timeout=3)
         if bubble_elems:
-            result = bubble_elems[-1].text
+            result = self.read_element_attr(bubble_elems[-1], "text")
             logger.info(f"{LogIcon.ACTION} 通过气泡框查找发送的文本消息: {result}")
             return result
         logger.info(f"{LogIcon.ACTION} 通过气泡框未找到发送的文本消息")
@@ -1451,8 +1464,8 @@ class ChatPage(BasePage):
             raise NoSuchElementException("位置气泡未上屏")
 
         address_dict = {
-            "title": titles[-1].text,
-            "detail_address": subtitles[-1].text
+            "title": self.read_element_attr(titles[-1], "text"),
+            "detail_address": self.read_element_attr(subtitles[-1], "text")
         }
         logger.info(f"{LogIcon.SUCCESS} 获取发送位置气泡信息: {address_dict}")
         return address_dict
@@ -1524,10 +1537,10 @@ class ChatPage(BasePage):
 
         card_info_list = []
         for i, (title, st_id) in enumerate(zip(titles, stIds)):
-            c_type = card_types[i].text if i < len(card_types) else "个人名片"
+            c_type = self.read_element_attr(card_types[i], "text") if i < len(card_types) else "个人名片"
             card_info = {
-                "name": title.text,
-                "stId": st_id.text,
+                "name": self.read_element_attr(title, "text"),
+                "stId": self.read_element_attr(st_id, "text"),
                 "card_type": c_type
             }
             card_info_list.append(card_info)
@@ -1576,7 +1589,7 @@ class ChatPage(BasePage):
         if index >= len(title_elems):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的通话卡片标题")
             return ""
-        title = title_elems[index].text
+        title = self.read_element_attr(title_elems[index], "text")
         logger.info(f"{LogIcon.ACTION} 第 {index} 条通话卡片标题: {title}")
         return title
 
@@ -1591,7 +1604,7 @@ class ChatPage(BasePage):
         if index >= len(sub_elems):
             logger.error(f"{LogIcon.FAIL} 未找到索引为 {index} 的通话卡片副标题")
             return ""
-        subtitle = sub_elems[index].text
+        subtitle = self.read_element_attr(sub_elems[index], "text")
         logger.info(f"{LogIcon.ACTION} 第 {index} 条通话卡片副标题: {subtitle}")
         return subtitle
 
@@ -2005,7 +2018,7 @@ class ChatPage(BasePage):
         if not user_names or len(user_names) == 0:
             logger.error(f"{LogIcon.FAIL} 没有找到群聊页面显示用户昵称")
             return ""
-        user_name = user_names[index].text
+        user_name = self.read_element_attr(user_names[index], "text")
         logger.info(f"{LogIcon.FIND} 获取群聊页面显示用户昵称: {user_name}")
         return user_name
 
@@ -2084,14 +2097,6 @@ class ChatPage(BasePage):
     # ==============================================================================
     # 十、系统辅助与计时保活相关 (System Helpers & Timing)
     # ==============================================================================
-    # 系统辅助-获取系统 Toast 提示文本
-    def get_toast_text(self) -> str:
-        """系统辅助-获取系统 Toast 提示文本"""
-        logger.info(f"{LogIcon.ACTION} Toast 提示文本")
-        toast = self.get_toast()
-        logger.info(f"{LogIcon.ACTION} 获取 toast 结果: {toast}")
-        return toast
-
     # 系统辅助-等待指定时间的倒计时并执行防息屏保活
     def wait_for_x_minutes(self, ti: int = 120) -> bool:
         """系统辅助-等待指定时间的倒计时并执行防息屏保活"""

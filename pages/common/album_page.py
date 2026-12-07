@@ -53,7 +53,7 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 索引 {index} 溢出，降级点击第一张图片")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行点击相册第 {index + 1} 张图片")
-        images[index].click()
+        self.click_element(images[index], desc=f"相册第 {index + 1} 张图片")
         time.sleep(1)
 
     # 相册-按照索引点击勾选按钮（即数字圈，用于多图选择发送）
@@ -76,7 +76,7 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 勾选索引 {index} 溢出，降级勾选第一张")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行勾选相册第 {index + 1} 张图片")
-        check_btns[index].click()
+        self.click_element(check_btns[index], desc=f"相册第 {index + 1} 张图片勾选圈")
         time.sleep(0.5)
 
     # 相册-使用策略模式在相册中选取并点击图片
@@ -98,21 +98,21 @@ class CommonAlbumPage(BasePage):
 
         if strategy == "first":
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击第 1 张图片")
-            images[0].click()
+            self.click_element(images[0], desc="相册第 1 张图片")
         elif strategy == "second":
             if len(images) < 2:
                 logger.warning(f"{LogIcon.WARN} 相册图片不足 2 张，降级点击第 1 张")
-                images[0].click()
+                self.click_element(images[0], desc="相册第 1 张图片")
             else:
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击第 2 张图片")
-                images[1].click()
+                self.click_element(images[1], desc="相册第 2 张图片")
         elif strategy == "random":
             target = random.choice(images)
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 随机点击图片")
-            target.click()
+            self.click_element(target, desc="相册随机图片")
         elif strategy in ["current_last", "absolute_last"]:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击最后一张图片 (策略: {strategy})")
-            images[-1].click()
+            self.click_element(images[-1], desc="相册最后一张图片")
         else:
             raise ValueError(f"❌ [CommonAlbumPage] 未知的选图策略: {strategy}")
         
@@ -266,7 +266,7 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 勾选仅图片索引 {index} 溢出 (当前可见 {len(check_btns)} 个)，降级勾选第一张")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行勾选第 {index + 1} 张纯图片")
-        check_btns[index].click()
+        self.click_element(check_btns[index], desc=f"纯图片第 {index + 1} 张勾选圈")
         time.sleep(0.1)
 
     # 相册-仅勾选视频按钮
@@ -298,7 +298,7 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 勾选仅视频索引 {index} 溢出 (当前可见 {len(check_btns)} 个)，降级勾选第 1 个视频")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行勾选第 {index + 1} 个视频")
-        check_btns[index].click()
+        self.click_element(check_btns[index], desc=f"视频第 {index + 1} 个勾选圈")
         time.sleep(0.1)
 
     # 相册-勾选不含视频的媒体勾选圈
@@ -317,7 +317,7 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 勾选非视频索引 {index} 溢出，降级勾选第一个")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行勾选第 {index + 1} 个非视频媒体")
-        check_btns[index].click()
+        self.click_element(check_btns[index], desc=f"非视频媒体第 {index + 1} 个勾选圈")
         time.sleep(0.5)
 
     # 相册-仅勾选长图、webp、gif等勾选圈
@@ -336,5 +336,5 @@ class CommonAlbumPage(BasePage):
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 勾选长图/WebP/GIF索引 {index} 溢出，降级勾选第一个")
             index = 0
         logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行勾选第 {index + 1} 个长图/WebP/GIF媒体")
-        check_btns[index].click()
+        self.click_element(check_btns[index], desc=f"长图/WebP/GIF第 {index + 1} 个勾选圈")
         time.sleep(0.5)

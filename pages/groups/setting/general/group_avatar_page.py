@@ -126,7 +126,7 @@ class GroupAvatarPage(GroupSettingPage):
         if index >= len(elements):
             logger.warning(f"{LogIcon.WARN} 索引越界，当前共 {len(elements)} 张图片，请求索引 {index}")
             return
-        elements[index].click()
+        self.click_element(elements[index], desc=f"群头像相册图片 #{index}")
 
     # 群头像-拍照内部
     def wait_capture_page_load(self, timeout: int = 5) -> bool:

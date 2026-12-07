@@ -313,7 +313,7 @@ class ChatEmojiPanelBase(BasePage):
                     actual_index = len(icons) - 1
 
                 logger.info(f"{LogIcon.ACTION} 准备点击第 {actual_index + 1} 个底栏表情包图标...")
-                icons[actual_index].click()
+                self.click_element(icons[actual_index], desc=f"底栏表情包图标 #{actual_index}")
                 time.sleep(0.5)
                 return self.get_attribute(_ChatEmojiLocator.EMOJI_PACKAGE_TITLE, "text")
             except Exception as e:

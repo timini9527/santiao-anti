@@ -234,7 +234,7 @@ class GroupBotPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.SETUP} 未找到关键词")
             return []
-        keywords = [elem.text.strip() for elem in elements if elem.text and elem.text.strip()]
+        keywords = [t for elem in elements if (t := self.read_element_attr(elem, "text").strip())]
         logger.info(f"{LogIcon.SETUP} 成功获取关键词列表 ({len(keywords)}个): {keywords}")
         return keywords
 
@@ -267,7 +267,7 @@ class GroupBotPage(BasePage):
         icons = self.get_keyword_delete_icon_list()
         if not icons or len(icons) <= index:
             raise Exception(f"未找到索引为 {index} 的关键词删除图标，当前图标数量: {len(icons)}")
-        icons[index].click()
+        self.click_element(icons[index], desc=f"关键词删除图标 #{index}")
     
     # 关键词-获取二次确认框中
     def get_confirm_dialog(self) -> bool:
@@ -445,7 +445,7 @@ class GroupBotPage(BasePage):
         if not elements:
             logger.warning(f"{LogIcon.SETUP} 当前屏幕未找到警告语元素")
             return []
-        return [el.text for el in elements]
+        return [self.read_element_attr(el, "text") for el in elements]
     
     # 关键词-滑动并获取所有警告语文案（去重）
     def get_all_warning_msg_texts(self, swipe_max: int = 5) -> list[str]:
@@ -470,7 +470,7 @@ class GroupBotPage(BasePage):
             new_found_in_this_swipe = False
             for el in current_elements:
                 try:
-                    raw_text = el.text
+                    raw_text = self.read_element_attr(el, "text")
                     if raw_text:
                         clean_text = self.clean_ui_text(raw_text.strip())
                         if clean_text and clean_text not in seen_texts:
@@ -598,7 +598,7 @@ class GroupBotPage(BasePage):
         while nums > target_remain and rounds < max_cleanup_rounds:
             rounds += 1
             logger.info(f"{LogIcon.SETUP} 正在执行第 {rounds} 轮清理 (当前剩余: {nums} 条)...")
-            elements[0].click()
+            self.click_element(elements[0], desc="首条警告语条目")
             self.click_custom_warning_msg_edit_btn()
             edit_element = self.get_warning_msg_input_element()
             if not edit_element:
@@ -637,7 +637,7 @@ class GroupBotPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 索引 {index} 超出警告语列表范围 (总长: {len(elements)})")
             return False
 
-        elements[index].click()
+        self.click_element(elements[index], desc=f"警告语条目 #{index}")
         self.click_custom_warning_msg_edit_btn()
         edit_element = self.get_warning_msg_input_element()
         if not edit_element:
@@ -773,7 +773,7 @@ class GroupBotPage(BasePage):
                         current_state = str(checked).lower() == 'true'
                         if current_state != target_enable:
                             logger.info(f"{LogIcon.SETUP} 切换限制项状态 -> {target_enable}")
-                            switch.click()
+                            self.click_element(switch, desc="发言管理限制项开关")
                             time.sleep(0.1)
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 处理限制项时发生异常: {e}")

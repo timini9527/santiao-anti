@@ -122,7 +122,7 @@ class ChatSettingPage(ChatPage):
             # 1. 优先检测是否处于群聊设置页快捷置顶区域
             pin_text_elem = self.find_element(ChatSettingLocator.GROUP_QUICK_PIN_TEXT, timeout=1, raise_exception=False)
             if pin_text_elem:
-                text = pin_text_elem.text.strip()
+                text = self.read_element_attr(pin_text_elem, "text").strip()
                 if text == "取消置顶":
                     status = 'true'
                     logger.info(f"{LogIcon.ACTION} ChatSettingPage - 群聊置顶文本为【{text}】，状态为: true")

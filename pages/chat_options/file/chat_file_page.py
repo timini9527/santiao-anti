@@ -67,7 +67,7 @@ class ChatFilePage(ChatPage):
             file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
             if file_tab:
                 logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击顶部【文件】导航 Tab...")
-                file_tab.click()
+                self.click_element(file_tab, desc="OPPO 顶部【文件】Tab")
                 time.sleep(0.2)
             if category_name and category_name not in ("文件", "最近"):
                 return self.click_sub_menu_item(category_name)
@@ -157,8 +157,9 @@ class ChatFilePage(ChatPage):
         if not target_file:
             logger.error(f"{LogIcon.FAIL} 搜索结果中未找到目标文件: {exact_file_name}")
             return False
-        logger.info(f"{LogIcon.SUCCESS} 成功精准定位到固定文件: {target_file.text}，准备执行选择...")
-        target_file.click()
+        target_file_name = self.read_element_attr(target_file, "text")
+        logger.info(f"{LogIcon.SUCCESS} 成功精准定位到固定文件: {target_file_name}，准备执行选择...")
+        self.click_element(target_file, desc=f"搜索结果文件 {target_file_name}")
         return True
 
 
@@ -234,7 +235,7 @@ class ChatFilePage(ChatPage):
         file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
         if file_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击顶部【文件】Tab...")
-            file_tab.click()
+            self.click_element(file_tab, desc="OPPO 顶部【文件】Tab")
 
         # 2. 点击对应分类卡片（如 '图片'、'视频'、'音频'、'文档'、'下载'）
         cat_locator = _ChatFileLocator.get_recently_page_top_nav_bar(sub_menu_item)
@@ -243,7 +244,7 @@ class ChatFilePage(ChatPage):
             logger.error(f"{LogIcon.FAIL} [OPPO ColorOS] 未找到分类卡片: {sub_menu_item}")
             return False
         logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击进入分类卡片: 【{sub_menu_item}】...")
-        cat_elem.click()
+        self.click_element(cat_elem, desc=f"OPPO 分类卡片 {sub_menu_item}")
 
         # 3. 复用通用目录探测逻辑
         return self._select_file_in_opened_dir(file_type=file_type, primary_dir=primary_dir, select_mode=select_mode, target_index=target_index, loop_max=loop_max)
@@ -257,7 +258,7 @@ class ChatFilePage(ChatPage):
         recent_tab = self.find_element(_ChatFileLocator.TAB_RECENT, timeout=2)
         if recent_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击切换至【最近】Tab...")
-            recent_tab.click()
+            self.click_element(recent_tab, desc="OPPO【最近】Tab")
             time.sleep(0.5)
 
         suffix_map = {
@@ -287,7 +288,7 @@ class ChatFilePage(ChatPage):
         file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
         if file_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击切换至【文件】Tab...")
-            file_tab.click()
+            self.click_element(file_tab, desc="OPPO【文件】Tab")
             time.sleep(0.3)
 
         # 2. 点击【全部文件】
@@ -296,7 +297,7 @@ class ChatFilePage(ChatPage):
             logger.error(f"{LogIcon.FAIL} [OPPO ColorOS] 未找到【全部文件】入口")
             return False
         logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击【全部文件】入口...")
-        all_files_btn.click()
+        self.click_element(all_files_btn, desc="OPPO【全部文件】入口")
         time.sleep(1)
 
         # 3. 复用通用目录探测逻辑
@@ -398,9 +399,9 @@ class ChatFilePage(ChatPage):
         dir_type_list = self.get_menu_dir_titles()
         if dir_type_list:
             for dir_type in dir_type_list:
-                if dir_type.text == item_name:
+                if self.read_element_attr(dir_type, "text") == item_name:
                     logger.info(f"{LogIcon.ACTION} 准备在抽屉菜单中点击子菜单Item: {item_name}...")
-                    dir_type.click()
+                    self.click_element(dir_type, desc=f"抽屉子菜单 {item_name}")
                     logger.info(f"{LogIcon.ACTION} 抽屉菜单中点击子菜单Item完成: {item_name}")
                     time.sleep(0.2)
                     return True
@@ -419,7 +420,7 @@ class ChatFilePage(ChatPage):
             logger.error(f"{LogIcon.FAIL} 未获取到最近页面顶部导航栏: {item_name}")
             return False
         logger.info(f"{LogIcon.ACTION} 准备点击最近页面顶部导航栏: {item_name}...")
-        nav_bar.click()
+        self.click_element(nav_bar, desc=f"顶部导航栏 {item_name}")
         logger.info(f"{LogIcon.ACTION} 点击最近页面顶部导航栏完成: {item_name}")
         return True
 
@@ -591,7 +592,7 @@ class ChatFilePage(ChatPage):
 
             found_new_dir = False
             for elem in elements:
-                dir_text = elem.text
+                dir_text = self.read_element_attr(elem, "text")
                 if not dir_text:
                     continue
                     
@@ -609,7 +610,7 @@ class ChatFilePage(ChatPage):
                     continue
 
                 logger.info(f"{LogIcon.SETUP} 准备点击进入深层嵌套目录: [{dir_text}] (深度: {current_depth+1})...")
-                elem.click()
+                self.click_element(elem, desc=f"目录 {dir_text}")
                 time.sleep(0.5)
 
                 # 递归调用进入子目录，深度+1，进入新目录后不需要 ignore_dirs
@@ -642,10 +643,11 @@ class ChatFilePage(ChatPage):
             elements = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=3)
             if elements:
                 for elem in elements:
-                    file_text = elem.text.strip().lower()
+                    raw_file_text = self.read_element_attr(elem, "text")
+                    file_text = raw_file_text.strip().lower()
                     for suffix in normalized:
                         if file_text.endswith(suffix):
-                            logger.info(f"{LogIcon.SUCCESS} 文件选择页 - 找到匹配文件: {elem.text} (后缀: {suffix})")
+                            logger.info(f"{LogIcon.SUCCESS} 文件选择页 - 找到匹配文件: {raw_file_text} (后缀: {suffix})")
                             new_elems.append(elem)
                 if new_elems:
                     return new_elems
@@ -682,10 +684,11 @@ class ChatFilePage(ChatPage):
             elements = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
             if elements:
                 for elem in elements:
-                    text = elem.text.lower() if ignore_case else elem.text
+                    raw_text = self.read_element_attr(elem, "text")
+                    text = raw_text.lower() if ignore_case else raw_text
                     if target in text:
                         logger.info(f"{LogIcon.SUCCESS} 找到目标项，准备点击: {text}...")
-                        elem.click()
+                        self.click_element(elem, desc=f"文件/目录 {text}")
                         logger.info(f"{LogIcon.SUCCESS} 文件选择页 - 成功点击: {text}")
                         return True
 
@@ -720,21 +723,21 @@ class ChatFilePage(ChatPage):
         elif mode == "absolute_last":
             if len(file_elems) <= 6:
                 target_elem = file_elems[-1]
-                logger.info(f"{LogIcon.SUCCESS} 当前文件数量较少({len(file_elems)}个)，无需额外滑动，直接选中最后一个: {target_elem.text}")
+                logger.info(f"{LogIcon.SUCCESS} 当前文件数量较少({len(file_elems)}个)，无需额外滑动，直接选中最后一个: {self.read_element_attr(target_elem, 'text')}")
             else:
                 logger.info(f"{LogIcon.WAIT} 模式 absolute_last: 文件数量较多，开始滑动到底部获取最后一个文件...")
                 self.swipe_page_quickly(slid_type='up', duration=300, item_locator=_ChatFileLocator.DIR_NAME)
 
                 close_elem = self.get_action_mode_close_button()
                 if close_elem:
-                    logger.info(f"{LogIcon.SUCCESS} 准备点击关闭多选模式的按钮: {close_elem.text}...")
-                    close_elem.click()
+                    logger.info(f"{LogIcon.SUCCESS} 准备点击关闭多选模式的按钮: {self.read_element_attr(close_elem, 'text')}...")
+                    self.click_element(close_elem, desc="关闭多选模式按钮")
 
                 bottom_elems = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
                 if bottom_elems:
-                    candidate_files = [e for e in bottom_elems if "." in e.text]
+                    candidate_files = [e for e in bottom_elems if "." in self.read_element_attr(e, "text")]
                     target_elem = candidate_files[-1] if candidate_files else bottom_elems[-1]
-                    logger.info(f"{LogIcon.SUCCESS} 成功定位文件 (模式: {mode}): {target_elem.text}")
+                    logger.info(f"{LogIcon.SUCCESS} 成功定位文件 (模式: {mode}): {self.read_element_attr(target_elem, 'text')}")
                 else:
                     target_elem = file_elems[-1]
         elif mode == "index":
@@ -746,9 +749,10 @@ class ChatFilePage(ChatPage):
         else:
             target_elem = file_elems[0]
 
-        logger.info(f"{LogIcon.SUCCESS} 准备点击选中文件 (模式: {mode}): {target_elem.text}...")
-        target_elem.click()
-        logger.info(f"{LogIcon.SUCCESS} 成功选择文件 (模式: {mode}): {target_elem.text}")
+        target_name = self.read_element_attr(target_elem, "text")
+        logger.info(f"{LogIcon.SUCCESS} 准备点击选中文件 (模式: {mode}): {target_name}...")
+        self.click_element(target_elem, desc=f"文件 {target_name}")
+        logger.info(f"{LogIcon.SUCCESS} 成功选择文件 (模式: {mode}): {target_name}")
         return True
 
 
@@ -762,7 +766,7 @@ class ChatFilePage(ChatPage):
         logger.info(f"{LogIcon.FIND} 获取聊天列表最新一条文件消息的名称...")
         elements = self.find_elements(ChatLocator.FILE_NAME_ITEM, timeout=2, expect_missing=True)
         if elements:
-            name = elements[-1].text
+            name = self.read_element_attr(elements[-1], "text")
             logger.info(f"{LogIcon.FIND} 获取到最新发送的文件名: {name}")
             return name
         return ""

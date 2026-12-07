@@ -19,6 +19,7 @@ class OcrUtils:
 
     def __init__(self, driver):
         self.driver = driver
+        self._base_page = BP(driver)
         self._last_image_size: Optional[Tuple[int, int]] = None
 
     def _pixel_to_driver_point(self, px: float, py: float) -> Tuple[float, float]:
@@ -33,7 +34,7 @@ class OcrUtils:
         if img_w <= 0 or img_h <= 0:
             return px, py
         try:
-            win = self.driver.get_window_size()
+            win = self._base_page.get_window_size_cached()
             win_w, win_h = float(win.get("width", 0)), float(win.get("height", 0))
             if win_w > 0 and win_h > 0 and (abs(img_w - win_w) > 2 or abs(img_h - win_h) > 2):
                 sx = win_w / float(img_w)
@@ -168,7 +169,7 @@ class OcrUtils:
                 tap_x, tap_y = self._pixel_to_driver_point(center_x, center_y)
 
                 # 使用安全的短点击时长（如 100ms/200ms）以防触发系统级长按
-                BP(self.driver).tap_point(x=tap_x, y=tap_y, duration=click_duration)
+                self._base_page.tap_point(x=tap_x, y=tap_y, duration=click_duration)
                 logger.info(f"{LogIcon.SUCCESS} RapidOCR 找到最佳匹配区域 '{best_text}'，用于目标 '{ocr_text}'，坐标({tap_x}, {tap_y})")
                 return True
         logger.error(f"{LogIcon.FAIL} 屏幕上未能找到目标文字: {ocr_text}")
@@ -222,7 +223,7 @@ class OcrUtils:
 
                 logger.info(f"{LogIcon.FIND} 基准点({base_x}, {base_y}) | 偏移量({offset_x}, {offset_y}) -> 实际点击坐标({target_x}, {target_y})")
 
-                BP(self.driver).tap_point(x=target_x, y=target_y, duration=click_duration)
+                self._base_page.tap_point(x=target_x, y=target_y, duration=click_duration)
                 return True
                 
         logger.error(f"{LogIcon.FAIL} 屏幕上未能找到目标文本: '{target_text}'")
@@ -241,16 +242,3 @@ class OcrUtils:
         texts = [line[1] for line in result]
         logger.info(f"{LogIcon.FIND} OCR 识别到全屏文字: {texts}")
         return texts
-
-
-
-
-
-
-
-
-
-
-
-
-

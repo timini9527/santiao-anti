@@ -16,7 +16,6 @@ class RegionCrawler(BasePage):
 
     def __init__(self, driver_sender, output_file: Optional[str] = None):
         super().__init__(driver_sender)
-        self.driver = driver_sender
 
         if output_file:
             self.csv_file = os.path.abspath(output_file)
@@ -178,7 +177,7 @@ class RegionCrawler(BasePage):
                     handled_provinces.add(p_name)
                     continue
 
-                p_element.click()
+                self.click_element(p_element, desc=f"省份 {p_name}")
                 time.sleep(0.8)
 
                 # 获取二级城市并保存

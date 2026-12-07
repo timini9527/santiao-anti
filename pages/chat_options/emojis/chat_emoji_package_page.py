@@ -255,7 +255,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
             pkg_name = target_item["name_str"]
 
             logger.info(f"{LogIcon.ACTION} 准备删除表情包: 【{pkg_name}】")
-            target_item["btn_elem"].click()
+            self.click_element(target_item["btn_elem"], desc=f"删除表情包 {pkg_name}")
 
             del_pkg_names.append(pkg_name)
             time.sleep(0.5)  

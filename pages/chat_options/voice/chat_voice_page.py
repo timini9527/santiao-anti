@@ -2,7 +2,6 @@ import time
 from typing import Optional
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
-from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from locators.chat_options.voice.chat_voice_locator import _ChatVoiceLocator

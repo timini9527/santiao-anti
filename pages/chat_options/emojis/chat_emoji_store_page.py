@@ -38,7 +38,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 return []
             for name_elem in name_elems:
                 try:
-                    names_data.append({"name_str": name_elem.text, "name_elem": name_elem})
+                    names_data.append({"name_str": self.read_element_attr(name_elem, "text"), "name_elem": name_elem})
                 except Exception as e:
                     logger.debug(f"{LogIcon.FIND} 获取单行表情包名称时跳过: {e}")
                     names_data.append(None)
@@ -57,7 +57,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 return []
             for btn_elem in btn_elems:
                 try:
-                    text = btn_elem.text.strip()
+                    text = self.read_element_attr(btn_elem, "text").strip()
                     btns_data.append({"btn_elem": btn_elem, "btn_text": text})
                 except Exception as e:
                     logger.debug(f"{LogIcon.FIND} 获取单行表情包按钮时跳过: {e}")
@@ -153,7 +153,7 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 fresh_elem = next((fi["name_elem"] for fi in fresh_items if fi["name_str"] == pkg_name), None)
                 
                 if fresh_elem:
-                    fresh_elem.click()
+                    self.click_element(fresh_elem, desc=f"商店表情包 {pkg_name}")
                 else:
                     logger.error(f"{LogIcon.FAIL} 无法在当前屏幕找回表情包 {pkg_name}，可能已滑出屏幕。跳过此项。")
                     continue

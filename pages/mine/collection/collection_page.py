@@ -304,12 +304,12 @@ class CollectionPage(ChatCollectionPage):
             logger.error(f"{LogIcon.FAIL} 第 {index} 条 {share_type} 收藏数据分享失败: {e}")
             return False
 
-    # 辅助函数 - iOS 删除收藏二次确认弹窗点击【确定】
-    def _confirm_delete_dialog_if_ios(self) -> None:
-        """iOS 点击左滑删除后会弹出“删除该收藏”二次确认框，需点击【确定】完成删除。"""
-        if self._platform_name != "ios":
+    # 辅助函数 - iOS/鸿蒙删除收藏二次确认弹窗点击【确定】
+    def _confirm_delete_dialog_if_needed(self) -> None:
+        """iOS 与鸿蒙点击左滑删除后会弹出“删除该收藏”二次确认框，需点击【确定】完成删除。"""
+        if self._platform_name not in ("ios", "harmonyos"):
             return
-        logger.info(f"{LogIcon.ACTION} [ios] 点击“删除该收藏”二次确认弹窗【确定】按钮")
+        logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 点击“删除该收藏”二次确认弹窗【确定】按钮")
         self.click(CollectionLocator.DIALOG_CONFIRM_BTN, timeout=3)
 
     # 删除收藏-删除指定索引的文本/图片条目
@@ -326,7 +326,7 @@ class CollectionPage(ChatCollectionPage):
                 return False
             logger.info(f"{LogIcon.SETUP} 点击右滑删除按钮")
             self.click(CollectionLocator.SWIPE_RIGHT_DELETE_ITEM)
-            self._confirm_delete_dialog_if_ios()
+            self._confirm_delete_dialog_if_needed()
             logger.info(f"{LogIcon.SUCCESS} 第 {index} 条 {del_type} 收藏删除成功")
             return True
         except StaleElementReferenceException as e:
@@ -357,7 +357,7 @@ class CollectionPage(ChatCollectionPage):
                         logger.warning(f"{LogIcon.WARN} 滑动第一个元素失败，尝试重新扫描...")
                         continue
                     self.click(CollectionLocator.SWIPE_RIGHT_DELETE_ITEM)
-                    self._confirm_delete_dialog_if_ios()
+                    self._confirm_delete_dialog_if_needed()
                     index += 1
                     max_items -= 1
                     logger.info(f"{LogIcon.SUCCESS} 第 {index} 条数据 删除成功")

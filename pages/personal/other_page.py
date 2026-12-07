@@ -203,14 +203,14 @@ class OtherPage(PersonalPage, CommonPage):
                 are = self.find_by_text(area_name, exact=True, timeout=1.5)
                 if are is not None:
                     logger.info(f"{LogIcon.ACTION} 在列表已找到地区并点击: {area_name}")
-                    are.click()
+                    self.click_element(are, desc=f"地区 {area_name}")
                     break
             else:
                 logger.error(f"{LogIcon.FAIL} 在列表中未找到地区: {area_name}，已滑到最底部")
                 raise NoSuchElementException(f"在列表中未找到地区: {area_name}，已滑动 {max_retry} 次")
         else:
             logger.info(f"{LogIcon.ACTION} 点击当前可视区地区: {area_name}")
-            ele.click()
+            self.click_element(ele, desc=f"地区 {area_name}")
         time.sleep(0.5)
 
     # 完整设置所在地业务闭环

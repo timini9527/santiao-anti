@@ -123,7 +123,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
             for i, elem in enumerate(click_items, start=1):
                 try:
                     logger.info(f"{LogIcon.ACTION} 准备点击第 {i} 个表情...")
-                    elem.click()
+                    self.click_element(elem, desc=f"第 {i} 个表情")
                     total_clicked += 1
                     time.sleep(watime)
                 except Exception as e:

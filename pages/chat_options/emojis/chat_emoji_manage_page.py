@@ -139,7 +139,7 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
                 fresh_items, _ = self.get_manage_all_added_emoji_packages_count()
                 if idx < len(fresh_items):
                     logger.info(f"{LogIcon.ACTION} manage - 准备点击选取表情包 - {i+1}/{len(target_indices)}...")
-                    fresh_items[idx].click()
+                    self.click_element(fresh_items[idx], desc=f"表情包管理项 #{idx}")
                     logger.info(f"{LogIcon.ACTION} manage - 点击选取表情包完成 - {i+1}/{len(target_indices)}")
                     time.sleep(0.3) 
                 else:

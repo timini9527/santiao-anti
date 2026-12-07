@@ -410,7 +410,7 @@ class HomePage(BasePage):
             raise_exception=False, 
             expect_missing=True
         )
-        status = elem.text.strip() if elem else ""
+        status = self.read_element_attr(elem, "text").strip() if elem else ""
         logger.info(f"{LogIcon.ACTION} 获取指定会话 [{name}] 强提醒状态 (tv_user_name): '{status}'")
         return status
 
@@ -423,7 +423,7 @@ class HomePage(BasePage):
         """
         logger.info(f"{LogIcon.FIND} 正在获取会话 [{name}] 的阅读状态...")
         elem = self.find_element(HomeLocator.get_read_status_by_name(name), timeout=2)
-        status = elem.text if elem else ""
+        status = self.read_element_attr(elem, "text") if elem else ""
         logger.info(f"{LogIcon.ACTION} 获取指定会话 [{name}] 阅读状态: {status}")
         return status
 
@@ -618,7 +618,7 @@ class HomePage(BasePage):
         try:
             arrow_elem = self.find_element(HomeLocator.CONVERSATION_FOLD_ENTRY, timeout=1, raise_exception=False)
             if arrow_elem:
-                selected = arrow_elem.get_attribute('selected')
+                selected = self.read_element_attr(arrow_elem, 'selected')
                 if selected in ['true', 'false']:
                     state = 'expanded' if selected == 'true' else 'collapsed'
                     logger.info(f"{LogIcon.ACTION} 🍏 [Fold State] 原生属性命中 (selected={selected}) -> 状态: 【{state}】")

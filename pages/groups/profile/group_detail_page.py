@@ -51,7 +51,7 @@ class GroupDetailPage(BasePage):
         """获取群资料页展示的所有群标签列表"""
         logger.info(f"{LogIcon.FIND} 🏷️ [Action - GroupDetail] 获取群标签列表")
         elements = self.find_elements(_GroupDetailLocator.GROUP_TAG_ITEMS, timeout=2, expect_missing=True)
-        tags = [el.text for el in elements if el.text]
+        tags = [t for el in elements if (t := self.read_element_attr(el, "text"))]
         logger.info(f"{LogIcon.FIND} 🏷️ [Action - GroupDetail] 获取群标签列表结果: {tags}")
         return tags
 

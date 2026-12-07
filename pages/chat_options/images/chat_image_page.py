@@ -2,7 +2,6 @@ import time
 import random
 from typing import Optional, Literal
 from selenium.common import NoSuchElementException
-from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
@@ -278,22 +277,22 @@ class ChatImagePage(ChatPage):
         if mode == 0:
             # 选择第一张后再点击取消，模拟"反悔"场景
             logger.info(f"{LogIcon.SUCCESS} 准备选中第一张图片...")
-            only_image_check_buttons[0].click()
+            self.click_element(only_image_check_buttons[0], desc="相册第一张图片勾选框")
             logger.info(f"{LogIcon.SUCCESS} 选中第一张图片完成")
             time.sleep(0.3)
             logger.info(f"{LogIcon.SUCCESS} 准备再次点击取消勾选，模拟选后反悔...")
-            only_image_check_buttons[0].click()
+            self.click_element(only_image_check_buttons[0], desc="相册第一张图片取消勾选框")
             logger.info(f"{LogIcon.SUCCESS} 再次点击取消勾选完成")
             return True
         elif mode == 1:
             logger.info(f"{LogIcon.SUCCESS} 准备选中相册中的第一张纯图片...")
-            only_image_check_buttons[0].click()
+            self.click_element(only_image_check_buttons[0], desc="相册第一张纯图片勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功选中相册中的第一张纯图片")
             return True
         elif mode == 2:
             idx = random.randint(0, len(only_image_check_buttons) - 1)
             logger.info(f"{LogIcon.SUCCESS} 准备随机选中当前视图中的第 {idx + 1} 张纯图片...")
-            only_image_check_buttons[idx].click()
+            self.click_element(only_image_check_buttons[idx], desc=f"相册第 {idx + 1} 张纯图片勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功随机选中当前视图中的第 {idx + 1} 张纯图片")
             return True
         elif mode == 3:
@@ -306,7 +305,7 @@ class ChatImagePage(ChatPage):
                 logger.error(f"{LogIcon.FAIL} 滑到底部后仍未找到可选图片")
                 raise NoSuchElementException("滑到底部后相册为空")
             logger.info(f"{LogIcon.SUCCESS} 准备选中末尾纯图片...")
-            only_image_check_buttons[-1].click()
+            self.click_element(only_image_check_buttons[-1], desc="相册末尾纯图片勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功滑到底部并选中最后一张纯图片")
             return True
         elif mode == 4:
@@ -329,12 +328,12 @@ class ChatImagePage(ChatPage):
 
             if len(only_image_check_buttons) > target_index:
                 logger.info(f"{LogIcon.SUCCESS} 准备选中第 {target_index + 1} 张纯图片...")
-                only_image_check_buttons[target_index].click()
+                self.click_element(only_image_check_buttons[target_index], desc=f"相册第 {target_index + 1} 张纯图片勾选框")
                 logger.info(f"{LogIcon.SUCCESS} 成功选中第 {target_index + 1} 张纯图片")
             else:
                 # 图片总数不足 9 张，回退选最后一张
                 logger.warning(f"{LogIcon.WARN} 纯图片总数仅 {len(only_image_check_buttons)} 张，不足 9 张，准备选中最后一张...")
-                only_image_check_buttons[-1].click()
+                self.click_element(only_image_check_buttons[-1], desc="相册最后一张纯图片勾选框")
                 logger.warning(f"{LogIcon.WARN} 纯图片总数仅 {len(only_image_check_buttons)} 张，不足 9 张，已回退选中最后一张")
             return True
         else:
@@ -398,7 +397,7 @@ class ChatImagePage(ChatPage):
                         # 处理超过上限的阻断弹窗（如勾选第 10 张）
                         if selected_count >= max_limit and target_count > max_limit:
                             logger.info(f"{LogIcon.WARN} 尝试点击第 {selected_count + 1} 张图片以触发上限弹窗")
-                            btn.click()
+                            self.click_element(btn, desc="超上限图片勾选框")
                             time.sleep(0.3)
                             full_toast = self.get_toast_content()
                             self.click_ok_button()
@@ -407,7 +406,7 @@ class ChatImagePage(ChatPage):
                             break
 
                         logger.info(f"{LogIcon.ACTION} 准备点击图片勾选框...")
-                        btn.click()
+                        self.click_element(btn, desc="图片勾选框")
                         time.sleep(0.05)
                         selected_count += 1
                     except Exception as e:
@@ -487,6 +486,6 @@ class ChatImagePage(ChatPage):
         if not image_elems:
             raise NoSuchElementException("未找到发送的图片")
         logger.info(f"{LogIcon.ACTION} 准备点击最后一张发送的图片, 进行预览验证...")
-        image_elems[-1].click()
+        self.click_element(image_elems[-1], desc="最后一张发送的图片气泡")
         logger.info(f"{LogIcon.ACTION} 点击最后一张发送的图片完成")
         time.sleep(0.5)

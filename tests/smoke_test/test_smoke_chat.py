@@ -381,7 +381,7 @@ class TestSmokeChatSearch(BaseSmokeChat):
     def test_search_by_category_entry(self) -> None:
         """校验查找聊天记录页的【图片】与【文件】分类检索入口均能正常进入并返回。"""
         with allure.step("1. 进入私聊并进入查找聊天记录页"):
-            self._enter_setting(PRIVATE_USER1.name)
+            self._enter_setting(PRIVATE_USER2.name)
             self._open_search_from_setting()
         with allure.step("2. 点击【图片】分类并验证加载"):
             self.chatSearchPage.click_image_option()
@@ -410,6 +410,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
         self.collectionPage = CollectionPage(driver_sender)
         self.sideSlipPage = SideSlipPage(driver_sender)
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -420,12 +421,13 @@ class TestSmokeChatLongPress(BaseSmokeChat):
         with allure.step("1. 发送待测唯一文本消息"):
             payload = self._send_unique_message("测试气泡复-制功能文本")
         with allure.step("2. 长按消息气泡点击【复制】"):
-            self.longPressPage.long_press_last_message()
+            self.longPressPage.long_press_last_message(msg_type="text")
             is_ok = self.longPressPage.execute_and_verify_menu_item("复制")
             assert is_ok, "❌ 点击【复制】失败"
         with allure.step("3. 校验系统剪贴板内容"):
             paste_text = self.chatPage.paste_clipboard_text()
             check.equal(paste_text, payload, f"❌ 复制内容不一致，实际: '{paste_text}'，预期: '{payload}'")
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -441,7 +443,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             with allure.step("1. 发送待测唯一文本消息"):
                 payload = self._send_unique_message("测试气泡收-藏功能文本")
             with allure.step("2. 长按消息气泡点击【收藏】"):
-                self.longPressPage.long_press_last_message()
+                self.longPressPage.long_press_last_message(msg_type="text")
                 is_ok = self.longPressPage.execute_and_verify_menu_item("收藏")
                 assert is_ok, "❌ 点击【收藏】失败"
                 collected = True
@@ -485,7 +487,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             last_msg = self.chatPage.get_text_message_content_by_index(index=-1, side="sent")
             assert last_msg == payload, f"❌ 发送待删除的消息内容不匹配，实际: '{last_msg}'，预期: '{payload}'"
         with allure.step("3. 长按消息点击【删除】并校验该内容已成功抹除"):
-            self.longPressPage.long_press_last_message()
+            self.longPressPage.long_press_last_message(msg_type="text")
             is_ok = self.longPressPage.execute_and_verify_menu_item("删除")
             assert is_ok, "❌ 长按点击【删除】失败"
             post_last_msg = _poll_until(
@@ -509,7 +511,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
         with allure.step("1. 进入私聊并发送待撤回的唯一消息"):
             payload = self._send_unique_message("临时待撤-回的消息")
         with allure.step("2. 长按消息点击【撤回】并确认"):
-            self.longPressPage.long_press_last_message()
+            self.longPressPage.long_press_last_message(msg_type="text")
             is_ok = self.longPressPage.execute_and_verify_menu_item("撤回")
             assert is_ok, "❌ 长按点击【撤回】失败"
             self.longPressPage.click_dialog_confirm()

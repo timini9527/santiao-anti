@@ -1,0 +1,521 @@
+import time
+from typing import Any, Optional, Union
+
+import allure
+from selenium.common.exceptions import NoSuchElementException
+from selenium.webdriver import ActionChains, Keys
+from selenium.webdriver.remote.webelement import WebElement
+
+from common.base.gesture_base import GestureBase
+from core.logger_utils import LogIcon, logger
+from locators.common.common_locator import CommonLocator
+from utils.except_utils import catch_exception
+
+
+class InteractionBase(GestureBase):
+    """元素点击、输入框清空、文本输入、按键导航与软键盘管理基类。"""
+
+    def click_element(self, element: WebElement, desc: str = "") -> None:
+        """安全点击已定位的 WebElement。"""
+        logger.info(f"{LogIcon.ACTION} 点击已定位元素{f': {desc}' if desc else ''}")
+        self._fast_click_element(element)
+
+    def _fast_click_element(self, element: WebElement) -> None:
+        """
+        统一底层元素点击执行器：
+        - iOS：若元素携带 1.5s 内 findElement 免费附带的缓存 rect，直接通过 mobile: tap 坐标点击，
+          彻底绕过 WDA handleClick 内部的 checkStaleness 二次全树快照（3.0s -> ~0.15s）；
+          无有效缓存坐标时无缝回退标准 element.click()。
+        - Android / 鸿蒙：直接执行标准 element.click()。
+        """
+        if self._platform_name == "ios":
+            rect = getattr(element, "_ios_cached_rect", None)
+            rect_ts = getattr(element, "_ios_cached_rect_ts", 0.0)
+            if isinstance(rect, dict) and (time.monotonic() - rect_ts) <= 1.5:
+                try:
+                    w = float(rect.get("width", 0))
+                    h = float(rect.get("height", 0))
+                    cx = float(rect.get("x", -1)) + w / 2.0
+                    cy = float(rect.get("y", -1)) + h / 2.0
+                    if w > 0 and h > 0 and cx >= 0 and cy >= 0:
+                        self.driver.execute_script("mobile: tap", {"x": round(cx, 1), "y": round(cy, 1)})
+                        return
+                except Exception:
+                    pass
+        element.click()
+
+    @allure.step("点击元素: {locator}")
+    def click(self, locator: Any, force_wait: bool = False, timeout: int | float = 2) -> None:
+        """
+        点击元素，支持通过 force_wait 切换等待条件以解决点击无效或遮挡问题。
+        :param locator: 元素定位元组或 LazyLocator
+        :param force_wait: 为 True 时使用 'clickable'，否则使用 'visibility'
+        :param timeout: 超时时间
+        """
+        condition = "clickable" if force_wait else "visibility"
+        element = self.find_element(locator, condition=condition, timeout=timeout)
+        if element:
+            logger.info(f"{LogIcon.ACTION} 以 {condition} 模式点击元素: {locator}")
+            self._fast_click_element(element)
+        else:
+            logger.error(f"{LogIcon.FAIL} 点击失败，未找到元素: {locator}")
+            raise NoSuchElementException(f"无法点击，元素未找到: {locator}")
+
+    def _resolve_native_harmony_input(self, ele: WebElement) -> WebElement:
+        """
+        将鸿蒙端通过 XPath 查到的伪控件 XpathWidget 自动升级为同一坐标的原生 UiComponent（Component_*）。
+        背景：appium-harmonyos-driver 对 XPath 返回 XpathWidget，其 clearText() 按静态 XML 的 text.length
+        循环退格——密文密码框在 XML 中 text 为空导致循环 0 次完全不清空，且 getText() 永不刷新；
+        而原生 UiComponent 直接调用设备端 C++ Component.clearText / Component.inputText，可原子清空密文框。
+        """
+        if self._platform_name != "harmonyos":
+            return ele
+
+        ele_id = str(getattr(ele, "id", "") or "")
+        if ele_id.startswith("Component_"):
+            return ele
+
+        try:
+            target_rect = ele.rect or {}
+            tw = float(target_rect.get("width", 0) or 0)
+            th = float(target_rect.get("height", 0) or 0)
+            if tw <= 0 or th <= 0:
+                return ele
+            tx = float(target_rect.get("x", 0) or 0) + tw / 2.0
+            ty = float(target_rect.get("y", 0) or 0) + th / 2.0
+
+            comp_type = self.read_element_attr(ele, "type").strip() or "TextInput"
+            candidates = self.driver.find_elements("type", comp_type)
+            best_match: Optional[WebElement] = None
+            best_dist = float("inf")
+            for cand in candidates:
+                cand_id = str(getattr(cand, "id", "") or "")
+                if not cand_id.startswith("Component_"):
+                    continue
+                rect = cand.rect or {}
+                cw = float(rect.get("width", 0) or 0)
+                ch = float(rect.get("height", 0) or 0)
+                if cw <= 0 or ch <= 0:
+                    continue
+                cx = float(rect.get("x", 0) or 0) + cw / 2.0
+                cy = float(rect.get("y", 0) or 0) + ch / 2.0
+                dist = abs(cx - tx) + abs(cy - ty)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_match = cand
+
+            if best_match is not None and best_dist <= 30.0:
+                logger.debug(
+                    f"{LogIcon.ACTION} 鸿蒙 XPath 输入框({ele_id})已升级为原生 UiComponent({getattr(best_match, 'id', '')})"
+                )
+                return best_match
+        except Exception as err:
+            logger.debug(f"{LogIcon.WARN} 鸿蒙输入框升级原生 UiComponent 失败，回退原对象: {err}")
+        return ele
+
+    @staticmethod
+    def _is_ios_input_empty(ele: WebElement) -> bool:
+        """判断 iOS 输入控件当前是否为空（优先复用 1.5s 内 WDA 附带文本缓存，兼容 placeholder 占用 value 的 UITextField）。"""
+        cached_text = getattr(ele, "_ios_cached_text", None)
+        cached_ts = getattr(ele, "_ios_cached_text_ts", 0.0)
+        if isinstance(cached_text, str) and (time.monotonic() - cached_ts) <= 1.5:
+            val = cached_text.strip()
+        else:
+            try:
+                val = (ele.get_attribute("value") or "").strip()
+            except Exception:
+                return False
+        if not val:
+            return True
+        try:
+            placeholder = (ele.get_attribute("placeholderValue") or "").strip()
+            if placeholder and val == placeholder:
+                return True
+        except Exception:
+            pass
+        return False
+
+    def clear_input_element(self, ele: WebElement, force_select_all: bool = False) -> None:
+        """
+        跨平台高效清空输入框内容：
+        - Android / iOS：执行标准 ele.clear()；
+        - HarmonyOS：先将 XPath 伪控件自动升级为原生 UiComponent（获取实时 getText，避免 XpathWidget 缓存不刷新），
+          再统一首选“聚焦 + Ctrl+A 全选 + DEL”一键秒清（~0.3s）；
+          仅当明文框复核仍有残留、或密文密码框（force_select_all=True，ArkUI 密文态屏蔽 Ctrl+A）时，
+          才调用原生 UiComponent.clearText() 兜底确保不残留旧密码。
+        :param ele: 已定位的输入框 WebElement
+        :param force_select_all: 是否为密文密码框等无法通过 text 判空的场景
+        """
+        if self._platform_name != "harmonyos":
+            ele.clear()
+            setattr(ele, "_ios_cached_text", None)
+            return
+
+        target_ele = self._resolve_native_harmony_input(ele)
+        is_native_component = str(getattr(target_ele, "id", "") or "").startswith("Component_")
+
+        # 1. 普通明文框先实时判空短路：本身无内容时零耗时直接放行
+        if not force_select_all:
+            try:
+                if not self.read_element_attr(target_ele, "text").strip():
+                    return
+            except Exception:
+                pass
+
+        # 2. 统一首选极速方案：聚焦 + Ctrl(2072)+A(2017) 全选 + DEL(2055) 一键全删（~0.3s，不逐字删）
+        logger.info(f"{LogIcon.ACTION} 鸿蒙输入框启用 Ctrl+A + DEL 极速清空 (force_select_all={force_select_all})")
+        try:
+            self.tap_point(click_elem=target_ele, duration=80)
+            time.sleep(0.15)
+            self.driver.execute_script("mobile: pressCombineKeys", {"keycode": [2072, 2017]})
+            self.driver.execute_script("mobile: pressKey", {"keycode": 2055})
+
+            # 普通明文框通过原生 UiComponent 实时校验：已清空立刻返回，绝不进入慢速 clearText
+            if not force_select_all:
+                try:
+                    if not self.read_element_attr(target_ele, "text").strip():
+                        return
+                except Exception:
+                    return
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 鸿蒙 Ctrl+A + DEL 清空异常，回退原生 clear() 兜底: {err}")
+
+        # 3. 兜底清空：仅当明文框屏蔽 Ctrl+A 仍有残留，或密文密码框（ArkUI 密文态禁止 Ctrl+A）时触发
+        # 注：若前面 Ctrl+A 已清干净（例如明文态或空框），原生 Component.clearText() 见空框会直接快速返回
+        if is_native_component:
+            logger.info(
+                f"{LogIcon.ACTION} 鸿蒙原生输入框补执行 Component.clearText 兜底 "
+                f"(id={getattr(target_ele, 'id', '')}, force_select_all={force_select_all})"
+            )
+            target_ele.clear()
+            return
+
+        # 极端兜底：元素未能升级为原生 UiComponent 且为密文框（XpathWidget.clearText 在密文框 text.length=0 不生效）
+        if force_select_all:
+            self.driver.execute_script("mobile: pressKey", {"keycode": 2082})
+            for _ in range(24):
+                self.driver.execute_script("mobile: pressKey", {"keycode": 2055})
+            return
+        target_ele.clear()
+
+    @allure.step("input -> 输入文本: {text}")
+    def send_keys(
+        self,
+        locator: Any,
+        text: str,
+        clear: bool = True,
+        append: bool = False,
+        timeout: int | float = 2,
+        force_select_all: bool = False,
+    ) -> None:
+        """
+        向指定元素输入文本。
+        :param locator: 元素定位器元组或 LazyLocator
+        :param text: 输入文本内容
+        :param clear: 是否在输入前清空已有内容（默认 True）
+        :param append: 是否在末尾以无损模式追加（默认 False；Android 采用系统剪贴板注入以规避 UiAutomator2 自动清空，HarmonyOS 直接跳过清空追加注入）
+        :param timeout: 元素查找超时时间（秒）
+        :param force_select_all: 清空时是否强制跳过判空直接清空（密文密码框建议为 True）
+        """
+        if append and self._platform_name == "android" and hasattr(self.driver, "set_clipboard_text"):
+            logger.info(f"{LogIcon.ACTION} 以无损追加模式输入文本: '{text}'")
+            self.driver.set_clipboard_text(text)
+            self.press_keycode(123)  # KEYCODE_MOVE_END (光标移到末尾)
+            self.press_keycode(279)  # KEYCODE_PASTE (系统级粘贴)
+            time.sleep(0.3)
+            logger.info(f"{LogIcon.SUCCESS} 追加输入文本成功: {text}")
+            return
+
+        ele = self.find_element(locator, timeout=timeout)
+        if not ele:
+            logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
+            raise NoSuchElementException(f"未找到元素: {locator}")
+        if self._platform_name == "harmonyos":
+            ele = self._resolve_native_harmony_input(ele)
+        did_clear_ios = False
+        if clear and not append:
+            if self._platform_name == "ios":
+                if force_select_all or not self._is_ios_input_empty(ele):
+                    self.clear_input_element(ele, force_select_all=force_select_all)
+                    did_clear_ios = True
+            else:
+                self.clear_input_element(ele, force_select_all=force_select_all)
+        if text:
+            if did_clear_ios:
+                # iOS WDA 在 waitForIdleTimeout=0 下 clear() 返回时，退格队列与键盘/输入栏重排动画可能尚未稳定，
+                # 直接复用清空前旧句柄发 value 易被静默吞字；短暂稳定后重新定位再输入。
+                time.sleep(0.25)
+                refreshed = self.find_element(locator, timeout=timeout, raise_exception=False)
+                if refreshed is not None:
+                    ele = refreshed
+
+            def _type_text(target_el: WebElement, content: str) -> None:
+                if self._platform_name == "ios" and len(content) > 20:
+                    # iOS XCTest 单次 typeText 超过 30 字符易被静默截断丢尾，按 20 字分片追加输入（WDA shouldClear=NO）
+                    for start in range(0, len(content), 20):
+                        target_el.send_keys(content[start : start + 20])
+                else:
+                    target_el.send_keys(content)
+                setattr(target_el, "_ios_cached_text", None)
+
+            _type_text(ele, text)
+            if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
+                logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
+                self._fast_click_element(ele)
+                time.sleep(0.15)
+                _type_text(ele, text)
+        logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
+
+    @catch_exception
+    @allure.step("input -> W3C ActionChains 物理键盘事件流输入: {text}")
+    def send_keys_by_actions(
+        self,
+        target: Union[tuple, WebElement, Any],
+        text: str,
+        clear: bool = True,
+        timeout: int | float = 10,
+    ) -> bool:
+        """
+        使用 W3C ActionChains 事件链模拟真实物理键盘按键输入流。
+        能 100% 触发 App 前端的 KeyListener、InputFilter 和 TextWatcher 拦截器。
+        :param target: 元素定位元组 / LazyLocator 或已定位的 WebElement 对象
+        :param text: 待输入的文本内容
+        :param clear: 是否在输入前先清空已有内容
+        :param timeout: 元素查找超时时间
+        :return: 输入成功返回 True
+        """
+        ele = target if isinstance(target, WebElement) else self.find_element(target, timeout=timeout)
+        if not ele:
+            logger.error(f"{LogIcon.FAIL} 物理按键输入失败，未找到元素: {target}")
+            raise NoSuchElementException(f"无法输入，元素未找到: {target}")
+        if clear:
+            self.clear_input_element(ele)
+        ActionChains(self.driver).click(ele).send_keys(text).perform()
+        setattr(ele, "_ios_cached_text", None)
+        logger.info(f"{LogIcon.ACTION} ActionChains 物理键盘按键输入成功: {text}")
+        return True
+
+    @allure.step("input -> 极速内存注入文本: {text}")
+    def fast_send_keys(self, locator: Any, text: str) -> None:
+        """
+        利用驱动底层极速接口直接注入文本，绕过输入法逐字模拟按键：
+        - HarmonyOS: 走 HMNextAuto 原生 Socket 整串文本直发注入，极速且不锁输入法。
+        - Android: 走 UiAutomator2 底层 replaceElementValue 接口直接内存注入。
+        """
+        ele = self.find_element(locator)
+        if not ele:
+            logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
+            raise NoSuchElementException(f"未找到元素: {locator}")
+        if self._platform_name == "harmonyos" or getattr(ele, "_is_harmony_element", False):
+            ele.send_keys(text)
+        elif self._platform_name == "ios":
+            # iOS XCUITest 标准安全输入通道
+            ele.send_keys(text)
+            setattr(ele, "_ios_cached_text", None)
+        else:
+            element_id = getattr(ele, "id", None) or getattr(ele, "_id", "")
+            self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
+        logger.info(f"{LogIcon.ACTION} 极速注入文本成功: {text}")
+
+    @allure.step("智能UI安全返回")
+    def back(self, prefer_ui: bool = True, timeout: float = 0.3) -> None:
+        """
+        三端统一智能安全返回（以应用 UI 导航栈为核心，兼容 Android / iOS / HarmonyOS）：
+        1. 软键盘抑制：检测到软键盘打开时先行尝试收起，防止遮挡页面控件；
+        2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
+        3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
+        """
+        # 1. 软键盘若开启则先轻量收起（仅 Android 支持标准 is_keyboard_shown/hide_keyboard；iOS/鸿蒙跳过避免超时或不支持报错）
+        if self._platform_name == "android":
+            try:
+                if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
+                    self.driver.hide_keyboard()
+                    time.sleep(0.15)
+            except Exception:
+                pass
+
+        # 2. UI 顶部返回按钮优先回退（iOS / 鸿蒙尤须优先走页面导航栈）
+        if prefer_ui:
+            try:
+                back_btn = self.find_element(
+                    CommonLocator.TOP_IV_BACK_BTN,
+                    condition="visibility",
+                    timeout=min(0.4, max(0.2, float(timeout))),
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                if back_btn is not None:
+                    self._fast_click_element(back_btn)
+                    logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过顶部 UI 返回按钮安全回退")
+                    if timeout > 0:
+                        time.sleep(timeout)
+                    return
+            except Exception as ui_err:
+                logger.debug(f"{LogIcon.WARN} 顶部 UI 返回按钮探测异常，回落系统返回: {ui_err}")
+
+        # 3. 系统返回兜底（iOS 无物理返回键，且 XCUITest driver.back() 找不到原生 NavigationBar 时会静默返回不抛异常，直接走 W3C 左缘右滑手势）
+        if self._platform_name == "ios":
+            try:
+                size = self.get_window_size_cached()
+                w, h = int(size.get("width", 390)), int(size.get("height", 844))
+                # 使用 W3C 零长按滑动（mobile: dragFromToForDuration 的 duration 为起点长按秒数且要求 >=0.5s，不适合边缘侧滑返回）
+                self.swipe(4, int(h * 0.5), int(w * 0.75), int(h * 0.5), duration=220, toptime=10)
+                logger.info(f"{LogIcon.ACTION} [ios] 未命中顶部 UI 返回按钮，已通过左缘右滑手势返回")
+                if timeout > 0:
+                    time.sleep(timeout)
+            except Exception as swipe_err:
+                logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
+            return
+
+        try:
+            self.driver.back()
+            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 执行系统返回 driver.back()")
+            if timeout > 0:
+                time.sleep(timeout)
+            return
+        except Exception as e:
+            logger.warning(f"{LogIcon.WARN} 系统返回未响应或执行失败: {e}")
+
+    @allure.step("按键操作: 触发物理/软键盘按键")
+    def press_keycode(self, keycode: int = 66, input_locator: Any = None) -> bool:
+        """
+        [通用动作] 模拟发送物理/软键盘 Keycode 按键 (默认 66 为 ENTER/SEARCH 键，4 为 BACK 返回键)。
+        :param keycode: Android 按键码 (66: ENTER/搜索, 4: BACK/返回, 67: DELETE/退格 等)
+        :param input_locator: 输入框定位符 (iOS/鸿蒙/Web 兼容回落模式)
+        """
+        try:
+            # 方式 A: Android 原生 press_keycode
+            if self._platform_name == "android" and hasattr(self, "driver") and hasattr(self.driver, "press_keycode"):
+                logger.info(f"{LogIcon.ACTION} 使用 Android Keycode {keycode} 触发按键")
+                self.driver.press_keycode(keycode)
+                return True
+
+            # 方式 B: 跨平台语义映射（返回键 / 回车键）
+            if keycode == 4:
+                self.back()
+                return True
+
+            if self._platform_name == "harmonyos" and keycode == 66:
+                try:
+                    self.driver.execute_script("mobile: pressKey", {"keycode": 2054})
+                    logger.info(f"{LogIcon.ACTION} [harmonyos] 通过 mobile: pressKey(2054) 触发回车键")
+                    return True
+                except Exception as hos_err:
+                    logger.debug(f"{LogIcon.WARN} [harmonyos] 回车按键异常，回落输入法回车: {hos_err}")
+
+            # 方式 C: 通用 send_keys(Keys.ENTER) 回落
+            if input_locator is not None:
+                logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 使用 send_keys(Keys.ENTER) 触发回车/搜索")
+                self.send_keys(input_locator, Keys.ENTER, clear=False)
+                return True
+
+            logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 无法触发 Keycode {keycode}: 缺少兼容输入定位器")
+            return False
+        except Exception as e:
+            logger.error(f"{LogIcon.FAIL} 触发键盘按键 Keycode {keycode} 失败: {e}")
+            raise e
+
+    @allure.step("三端统一回车/搜索提交")
+    def press_enter(self, input_locator: Any = None) -> bool:
+        """跨平台统一触发软键盘回车/搜索动作（Android / iOS / HarmonyOS）。"""
+        return self.press_keycode(keycode=66, input_locator=input_locator)
+
+    @allure.step("三端统一输入 @ 提醒符号")
+    def input_at_symbol(self, input_locator: Any = None) -> bool:
+        """
+        跨平台统一向当前焦点或指定输入框输入 '@' 符号以唤起群成员 @ 列表：
+        - Android：支持未传定位器时走原生 Keycode 77，传入定位器时走无损追加；
+        - iOS / HarmonyOS：优先向目标输入框追加 '@'，未传定位器时通过 W3C ActionChains 发送 '@'。
+        """
+        if input_locator is not None:
+            self.send_keys(input_locator, "@", clear=False, append=True)
+            return True
+        if self._platform_name == "android" and hasattr(self.driver, "press_keycode"):
+            self.driver.press_keycode(77)
+            logger.info(f"{LogIcon.ACTION} [android] 通过 Keycode 77 输入 '@' 符号")
+            return True
+        ActionChains(self.driver).send_keys("@").perform()
+        logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过 W3C 键盘事件输入 '@' 符号")
+        return True
+
+    def _is_harmony_keyboard_shown(self) -> bool:
+        """通过鸿蒙 WindowManagerService 精准检测输入法软键盘窗口（Type=2105 / softKeyboard）是否处于可见态。"""
+        from core.driver_recovery import parse_harmony_visible_windows
+
+        wms_out = str(
+            self.driver.execute_script(
+                "mobile: shell",
+                {"command": "hidumper -s WindowManagerService -a '-a'"},
+            )
+            or ""
+        )
+        for win_name, _, win_type, _ in parse_harmony_visible_windows(wms_out):
+            if win_type == 2105 or win_name.lower().startswith("softkeyboard"):
+                return True
+        return False
+
+    @allure.step("软键盘管理: 安全稳健收起软键盘")
+    def hide_keyboard_robust(self, max_retries: int = 2) -> bool:
+        """
+        [工业级稳健] 安全收起移动端软键盘 (支持 Android / iOS / HarmonyOS)：
+        1. HarmonyOS：appium-harmonyos-driver 未实现 is_keyboard_shown/hide_keyboard，先通过 WMS 窗口状态确认软键盘
+           确凿处于可见态，再调用 driver.back() 安全收起并复查确认，严格避免无键盘时误触返回退出页面；
+        2. Android / iOS：优先使用 Appium driver.hide_keyboard()，Android 失败时启用 KEYCODE_BACK (Keycode 4) 兜底；
+        3. 循环轮询确认软键盘是否真正关闭，确保不会遗留键盘遮挡。
+        :return: 软键盘是否已成功收起 (若一开始就没有软键盘也返回 True)
+        """
+        if not hasattr(self, "driver") or not self.driver:
+            return True
+
+        try:
+            if self._platform_name == "harmonyos":
+                if not self._is_harmony_keyboard_shown():
+                    return True
+                logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到软键盘处于打开状态，正在安全收起...")
+                for attempt in range(max(1, int(max_retries))):
+                    self.driver.back()
+                    time.sleep(0.25)
+                    if not self._is_harmony_keyboard_shown():
+                        logger.info(f"{LogIcon.SUCCESS} [harmonyos] 软键盘已成功收起 (第 {attempt + 1} 次)")
+                        return True
+                logger.warning(f"{LogIcon.WARN} [harmonyos] 尝试多次收起软键盘后，软键盘状态依然为打开")
+                return False
+
+            if not (hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown()):
+                return True
+
+            logger.info(f"{LogIcon.ACTION} 检测到软键盘处于打开状态，正在收起软键盘...")
+            # 方式 1: 优先尝试 Appium 标准 API
+            try:
+                self.driver.hide_keyboard()
+                time.sleep(0.3)
+            except Exception as e:
+                logger.debug(f"{LogIcon.WARN} driver.hide_keyboard() 执行受限: {e}")
+
+            # 方式 2: 仅 Android 启用系统 Keycode 4 (KEYCODE_BACK) 物理收起，防止 iOS 误触发页面返回
+            retries = 0
+            while (
+                self._platform_name == "android"
+                and hasattr(self.driver, "is_keyboard_shown")
+                and self.driver.is_keyboard_shown()
+                and retries < max_retries
+            ):
+                logger.info(
+                    f"{LogIcon.ACTION} 软键盘仍处于打开状态，启用 KEYCODE_BACK (Keycode 4) 执行第 {retries + 1} 次系统收起..."
+                )
+                if hasattr(self.driver, "press_keycode"):
+                    self.driver.press_keycode(4)
+                time.sleep(0.3)
+                retries += 1
+
+            is_still_open = hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown()
+            if is_still_open:
+                logger.warning(f"{LogIcon.WARN} 尝试多次收起软键盘后，软键盘状态依然为打开")
+                return False
+            else:
+                logger.info(f"{LogIcon.SUCCESS} 软键盘已成功收起")
+                return True
+        except Exception as e:
+            logger.warning(f"{LogIcon.WARN} 收起软键盘异常: {e}")
+            return False
+

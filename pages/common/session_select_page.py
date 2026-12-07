@@ -90,7 +90,7 @@ class SessionSelectPage(CommonPage):
             elements = self.find_elements(_SessionSelectLocator.get_session_by_name(name), timeout=2, expect_missing=True)
             if elements:
                 logger.info(f"{LogIcon.SUCCESS} 会话选择页 - 成功点击目标会话: {name}")
-                elements[0].click()
+                self.click_element(elements[0], desc=f"目标会话 {name}")
                 time.sleep(0.5)
                 return True
 

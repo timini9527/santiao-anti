@@ -139,7 +139,7 @@ class RemarkSettingPage(BasePage):
                 elems = self.find_elements(_ContactDetailLocator.TV_PHONE_VALUE, timeout=2, raise_exception=raise_exception)
             
             for el in elems:
-                val = el.text
+                val = self.read_element_attr(el, "text")
                 # 过滤空字符串和非纯数字字符串
                 if val and val.isdigit():
                     phones.append(val)
@@ -155,7 +155,7 @@ class RemarkSettingPage(BasePage):
         try:
             icons = self.find_elements(_ContactDetailLocator.IV_PHONE_LEFT, raise_exception=False)
             if index < len(icons):
-                icons[index].click()
+                self.click_element(icons[index], desc=f"第 {index} 个电话左侧删除图标")
                 logger.info(f"{LogIcon.SETUP} 点击第 {index} 个电话左侧删除图标")
                 time.sleep(0.3)
                 self.click(_ContactDetailLocator.BTN_DELETE_PHONE, force_wait=True)
@@ -191,7 +191,7 @@ class RemarkSettingPage(BasePage):
         logger.info(f"{LogIcon.FIND} 检查添加电话按钮是否可见")
         try:
             elem = self.find_element(_ContactDetailLocator.IV_ADD_PHONE, timeout=2, raise_exception=raise_exception)
-            return elem.is_displayed()
+            return bool(elem and elem.is_displayed())
         except Exception:
             return False
 
@@ -288,7 +288,7 @@ class RemarkSettingPage(BasePage):
         """ 标签 - 获取指定标签名称的 WebElement """
         elems = self.get_tag_elem(timeout=timeout)
         if elems:
-            tag_list = [elem.text for elem in elems]
+            tag_list = [self.read_element_attr(elem, "text") for elem in elems]
             logger.info(f"{LogIcon.SUCCESS} 标签 - 获取到标签列表: {tag_list}")
             return tag_list
         logger.warning(f"{LogIcon.WARN} 标签 - 未找到标签列表")
@@ -323,7 +323,7 @@ class RemarkSettingPage(BasePage):
             if not elem:
                 return False
             logger.info(f"{LogIcon.SETUP} 标签 - 按名称点击标签: {target}")
-            elem.click()
+            self.click_element(elem, desc=f"标签 {target}")
             return True
 
         # 0 或 2 - 获取列表元素并切片提取待点击的目标列表
@@ -334,22 +334,22 @@ class RemarkSettingPage(BasePage):
 
         if tag_type == 0:
             count = min(int(target), len(elems)) if str(target).isdigit() else len(elems)
-            tag_names = [e.text for e in elems[:count] if e.text]
+            tag_names = [t for e in elems[:count] if (t := self.read_element_attr(e, "text"))]
 
             for name in tag_names:
                 elem = self.get_tag_elem(tag_type=1, tag_name=name)
                 if elem:
                     logger.info(f"{LogIcon.SETUP} 标签 - 连续点击标签: {name}")
-                    elem.click()
+                    self.click_element(elem, desc=f"标签 {name}")
             return True
 
         elif tag_type == 2:
             idx = int(target) if str(target).isdigit() else 0
             if idx < len(elems):
                 elem = elems[idx]
-                tag_text = elem.text
+                tag_text = self.read_element_attr(elem, "text")
                 logger.info(f"{LogIcon.SETUP} 标签 - 按索引 [{idx}] 点击标签: {tag_text}")
-                elem.click()
+                self.click_element(elem, desc=f"标签 {tag_text}")
                 return True
             else:
                 logger.error(f"{LogIcon.FAIL} 标签 - 索引 [{idx}] 超出范围(共 {len(elems)} 个)")
@@ -386,13 +386,13 @@ class RemarkSettingPage(BasePage):
                     elem = self.get_tag_elem(tag_type=1, tag_name=name, timeout=2)
                     if elem:
                         logger.info(f"{LogIcon.SUCCESS} 标签 - 通过搜索清空标签: {name}")
-                        elem.click()
+                        self.click_element(elem, desc=f"搜索结果标签 {name}")
                     else:
                         logger.warning(f"{LogIcon.WARN} 标签 - 搜索后依然未找到指定标签: {name}")
                     self.click_tv_cancel()
                 else:
                     logger.info(f"{LogIcon.SUCCESS} 标签 - 清空标签: {name}")
-                    elem.click()
+                    self.click_element(elem, desc=f"已选标签 {name}")
             time.sleep(0.3)
             self.click_save()
             return True
@@ -547,7 +547,7 @@ class RemarkSettingPage(BasePage):
     def get_common_group_names(self) -> list[str]:
         """ 共同群聊 - 获取当前共同群聊列表所有的群聊名称 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - RemarkSetting] 获取共同群聊列表所有群聊名称")
-        names = [e.text for e in self.get_common_group_items() if e.text]
+        names = [t for e in self.get_common_group_items() if (t := self.read_element_attr(e, "text"))]
         if not names:
             logger.warning(f"{LogIcon.WARN} 共同群聊列表为空")
             return []

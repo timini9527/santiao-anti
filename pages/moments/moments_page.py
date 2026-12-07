@@ -157,7 +157,7 @@ class MomentsPage(BasePage):
             
             if (is_expand and btn_text == "全文") or (not is_expand and btn_text == "收起"):
                 logger.info(f"{LogIcon.ACTION} 成功点击了第 {index} 个Item的展开/收起按钮")
-                expand_btn.click()
+                self.click_element(expand_btn, desc=f"动态展开/收起按钮 ({btn_text})")
             else:
                 logger.info(f"{LogIcon.FIND} ℹ️ [Check-moments] 按钮状态与期望一致，无需重复点击")
         else:
@@ -387,7 +387,7 @@ class MomentsPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 当前页面不可见第 {n + 1} 条动态的点赞按钮")
             return
         logger.info(f"{LogIcon.ACTION} 执行为第 {n + 1} 条动态点赞")
-        like_buttons[n].click()
+        self.click_element(like_buttons[n], desc=f"第 {n + 1} 条动态点赞按钮")
 
     # 动态点赞 - 获取第n条朋友圈的点赞用户名文本并转化为用户列表
     def get_nth_moment_like_users(self, n: int = 0) -> list[str]:
@@ -451,7 +451,7 @@ class MomentsPage(BasePage):
             logger.warning(f"{LogIcon.WARN} 当前页面不可见第 {n + 1} 条动态的评论按钮")
             return
         logger.info(f"{LogIcon.ACTION} 点击评论第 {n + 1} 条动态")
-        comment_buttons[n].click()
+        self.click_element(comment_buttons[n], desc=f"第 {n + 1} 条动态评论按钮")
     
     # 动态评论 - 获取可见评论内容Item
     def get_comment_item_elems(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
@@ -501,7 +501,7 @@ class MomentsPage(BasePage):
         elem = self.get_own_comment_item(comment_text, nickname)
         if elem:
             logger.info(f"{LogIcon.ACTION} 点击指定评论: [{comment_text}]")
-            elem.click()
+            self.click_element(elem, desc=f"评论 {comment_text}")
             time.sleep(0.5)
         else:
             comment_elems = self.get_comment_item_elems()

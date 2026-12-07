@@ -42,19 +42,12 @@ class GroupManagerPage(BasePage):
     # =========================================================================
     # 智能滚动查找元素辅助方法
     def _scroll_find_element(self, locator: tuple, max_swipes: int = 3, slid_type: str = 'up', timeout: int = 1) -> Optional[WebElement]:
-        """智能滚动查找元素：先探测当前屏，未找到则按指定方向滑动探测"""
-        logger.info(f"{LogIcon.FIND} [Scroll] 智能滚动查找元素: {locator}")
-        element = self.find_element(locator, timeout=timeout, raise_exception=False)
-        if element:
-            return element
-        for i in range(max_swipes):
-            self.swipe_page_quickly(slid_type=slid_type, duration=300)
-            element = self.find_element(locator, timeout=timeout, raise_exception=False)
+        """智能滚动查找元素：先按指定 timeout 探测当前屏，未命中时复用 BasePage.scroll_to_element 逐屏平滑查找"""
+        if timeout != 1:
+            element = self.find_element(locator, timeout=timeout, raise_exception=False, expect_missing=True)
             if element:
-                logger.info(f"{LogIcon.FIND} [Scroll] 滑动第 {i + 1} 次成功找到元素: {locator}")
                 return element
-        logger.warning(f"{LogIcon.WARN} [Scroll] 滑动 {max_swipes} 次后仍未找到目标元素: {locator}")
-        return None
+        return self.scroll_to_element(locator, max_swipes=max_swipes, slid_type=slid_type, duration=300)
 
     # 群管理-点击升级群组
     def click_upgrade_group(self) -> None:
@@ -144,7 +137,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击【发言管理】")
         element = self._scroll_find_element(_GroupManagerLocator.IT_SPEECH_MANAGEMENT)
         if element:
-            element.click()
+            self.click_element(element, desc="发言管理")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【发言管理】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【发言管理】按钮")
@@ -155,7 +148,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击【指定成员禁言】")
         element = self._scroll_find_element(_GroupManagerLocator.GROUP_MEMBER_MUTE)
         if element:
-            element.click()
+            self.click_element(element, desc="指定成员禁言")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【指定成员禁言】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【指定成员禁言】按钮")
@@ -166,7 +159,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击【群黑名单】")
         element = self._scroll_find_element(_GroupManagerLocator.GROUP_BLACK_MEMBER)
         if element:
-            element.click()
+            self.click_element(element, desc="群黑名单")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【群黑名单】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【群黑名单】按钮")
@@ -177,7 +170,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击【转让群主】")
         element = self._scroll_find_element(_GroupManagerLocator.GROUP_GIVE)
         if element:
-            element.click()
+            self.click_element(element, desc="转让群主")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【转让群主】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【转让群主】按钮")
@@ -188,7 +181,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击【解散群组】")
         element = self._scroll_find_element(_GroupManagerLocator.DISMISS_GROUP)
         if element:
-            element.click()
+            self.click_element(element, desc="解散群组")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【解散群组】")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【解散群组】按钮")
@@ -301,7 +294,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.GROUP_ID_SEARCH_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="群ID搜索开关")
                 logger.info(f"{LogIcon.SETUP} 将【群ID搜索】开关设置为{checked_str}")
                 return True
             else:
@@ -331,7 +324,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.JOIN_TO_GROUP_VERIFY_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="进群验证开关")
                 logger.info(f"{LogIcon.SETUP} 将【进群验证】开关设置为{checked_str}")
                 return True
             else:
@@ -361,7 +354,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.ALL_MEMBER_MUTE_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="全员禁言开关")
                 logger.info(f"{LogIcon.SETUP} 将【全员禁言】开关设置为{checked_str}")
                 return True
             else:
@@ -391,7 +384,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.UN_ADD_FRIEND_EACH_OTHER_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="禁止群成员互相加好友开关")
                 logger.info(f"{LogIcon.SETUP} 将【禁止群成员互相加好友】开关设置为{checked_str}")
                 return True
             else:
@@ -421,7 +414,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.GROUP_RANK_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="公开群展示开关")
                 logger.info(f"{LogIcon.SETUP} 将【公开群展示】开关设置为{checked_str}")
                 return True
             else:
@@ -451,7 +444,7 @@ class GroupManagerPage(BasePage):
         else:
             element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_SWITCH)
             if element:
-                element.click()
+                self.click_element(element, desc="新成员进群自动禁言开关")
                 logger.info(f"{LogIcon.SETUP} 将【新成员进群自动禁言】开关设置为{checked_str}")
                 return True
             else:
@@ -466,7 +459,7 @@ class GroupManagerPage(BasePage):
         if not element:
             element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE)
         if element:
-            element.click()
+            self.click_element(element, desc="新成员自动禁言时长设置项")
             logger.info(f"{LogIcon.SUCCESS} 已点击时长设置项，唤起时长弹窗")
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【新成员进群自动禁言】时长设置项")
@@ -554,7 +547,7 @@ class GroupManagerPage(BasePage):
                     elem = fresh_elements[0]
                     try:
                         logger.info(f"{LogIcon.SETUP} 准备点击切换【{desc}】开关")
-                        elem.click()
+                        self.click_element(elem, desc=f"【{desc}】群管理开关")
                         time.sleep(0.5)
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 点击开关失败: {e}")
@@ -618,7 +611,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SUCCESS} 点击第 {index + 1} 个同意按钮")
         buttons = self.get_agree_buttons()
         if index < len(buttons):
-            buttons[index].click()
+            self.click_element(buttons[index], desc=f"进群申请同意按钮 #{index}")
         else:
             logger.warning(f"{LogIcon.WARN} 同意按钮索引越界: {index}")
     
@@ -639,7 +632,7 @@ class GroupManagerPage(BasePage):
         logger.info(f"{LogIcon.SUCCESS} 点击第 {index + 1} 个拒绝按钮")
         buttons = self.get_disagree_buttons()
         if index < len(buttons):
-            buttons[index].click()
+            self.click_element(buttons[index], desc=f"进群申请拒绝按钮 #{index}")
         else:
             logger.warning(f"{LogIcon.WARN} 拒绝按钮索引越界: {index}")
 

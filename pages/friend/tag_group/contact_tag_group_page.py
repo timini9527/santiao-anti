@@ -60,7 +60,7 @@ class ContactTagGroupPage(BasePage):
         if not elems:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到任何分组或标签")
             return []
-        names = [e.text for e in elems if e.text]
+        names = [t for e in elems if (t := self.read_element_attr(e, "text"))]
         logger.info(f"{LogIcon.FIND} 管理分组页面 - 获取到分组名称列表: {names}")
         return names
 
@@ -72,7 +72,7 @@ class ContactTagGroupPage(BasePage):
         if not elems:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到任何分组或标签")
             return []
-        names = [e.text for e in elems if e.text]
+        names = [t for e in elems if (t := self.read_element_attr(e, "text"))]
         logger.info(f"{LogIcon.FIND} 管理分组页面 - 获取到分组名称列表: {names}")
         return names
     
@@ -105,7 +105,7 @@ class ContactTagGroupPage(BasePage):
         if group_index < 0 or group_index >= len(gebs):
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 索引 {group_index} 超出范围")
             return False
-        gebs[group_index].click()
+        self.click_element(gebs[group_index], desc=f"分组编辑按钮 #{group_index}")
         logger.info(f"{LogIcon.SUCCESS} 成功点击索引为 {group_index} 的分组编辑按钮")
         return True
     
@@ -177,7 +177,7 @@ class ContactTagGroupPage(BasePage):
         """ 管理分组页面 - 新建分组 - 获取分组成员列表中的好友昵称集合 """
         logger.info(f"{LogIcon.FIND} 获取组内成员昵称 (超时: {timeout}s)")
         elems = self.find_elements(_ContactTagGroupLocator.FRIEND_NAME_XPATH, timeout=timeout)
-        names = [e.text for e in elems if e.text]
+        names = [t for e in elems if (t := self.read_element_attr(e, "text"))]
         logger.info(f"{LogIcon.FIND} 管理分组页面 - 新建分组 - 获取到组内成员昵称: {names}")
         return names
 

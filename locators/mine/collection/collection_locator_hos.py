@@ -16,35 +16,35 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 页面顶部标题、入口与搜索栏（TODO: 需对照鸿蒙真机 ArkUI 树复核）
+    # 1. 页面顶部标题、入口与搜索栏（基于鸿蒙真机“我的收藏”ArkUI 树校准）
     # =========================================================================
-    TV_COLLECTION_XPATH = HosBy.text_contains("收藏", comp_type="Text")                  # 我的收藏顶部标题
+    TV_COLLECTION_XPATH = HosBy.type_text("Text", "我的收藏")                            # 我的收藏顶部标题 (id='title')
     TOP_TV_TITLE = TV_COLLECTION_XPATH                                                  # 通用顶部标题
-    SEARCH_INPUT = (AppiumBy.XPATH, "//Search | //TextInput")                           # 收藏页顶部搜索框
+    SEARCH_INPUT = HosBy.type_only("TextInput")                                         # 收藏页顶部搜索框 (hint='搜索内容/昵称/群名')
 
     CHAT_COLLECTION_BUTTON = HosBy.type_text("Text", "收藏")                            # 聊天加号面板收藏入口
     MENU_MINE = HosBy.type_text("Text", "我的")                                         # 底部导航我的入口
     MINE_COLLECTION_ENTRANCE = HosBy.type_text("Text", "我的收藏")                      # 侧栏/我的页面收藏入口
 
     # =========================================================================
-    # 2. 收藏列表容器与卡片条目（TODO: 需对照鸿蒙真机 ArkUI 树复核）
+    # 2. 收藏列表容器与卡片条目（精准区分文本正文、图片卡片、来源昵称与收藏时间）
     # =========================================================================
     COLL_RECYCLER_VIEW = HosBy.type_only("List")                                        # 收藏列表主容器
     COLL_CONTENT_CONTAINER = (AppiumBy.XPATH, "//List/ListItem")                        # 收藏卡片容器
-    COLL_CONTENT_TEXT = (AppiumBy.XPATH, "//List/ListItem//Text[1]")                    # 收藏文本正文
-    COLL_CONTENT_IMAGE = (AppiumBy.XPATH, "//List/ListItem//Image")                     # 收藏图片内容
-    COLL_META = (AppiumBy.XPATH, "//List/ListItem//Text[2]")                            # 收藏来源用户昵称
-    COLL_TIME = (AppiumBy.XPATH, "//List/ListItem//Text[3]")                            # 收藏时间
-    ROW_COLL_META = (AppiumBy.XPATH, ".//Text[2]")                                      # 单行内来源昵称
-    ROW_COLL_TIME = (AppiumBy.XPATH, ".//Text[3]")                                      # 单行内收藏时间
-    ROW_COLL_CONTENT_TEXT = (AppiumBy.XPATH, ".//Text[1]")                              # 单行内收藏文本正文
-    ROW_COLL_CONTENT_IMAGE = (AppiumBy.XPATH, ".//Image")                               # 单行内收藏图片内容
+    COLL_CONTENT_TEXT = (AppiumBy.XPATH, "//List/ListItem/Column/Text[@text!='']")      # 收藏文本正文（排除纯表情空 Text 及底部昵称/日期）
+    COLL_CONTENT_IMAGE = (AppiumBy.XPATH, "//List/ListItem/Column/Row//__Common__//Image")  # 收藏图片内容（排除左滑图标与内嵌表情）
+    COLL_META = (AppiumBy.XPATH, "//List/ListItem/Column/Row/Row/Text")                 # 收藏来源用户昵称
+    COLL_TIME = (AppiumBy.XPATH, "//List/ListItem/Column/Row/Text")                     # 收藏时间
+    ROW_COLL_META = COLL_META                                                           # 单行内来源昵称（由 BasePage 按父容器边界过滤）
+    ROW_COLL_TIME = COLL_TIME                                                           # 单行内收藏时间（由 BasePage 按父容器边界过滤）
+    ROW_COLL_CONTENT_TEXT = COLL_CONTENT_TEXT                                           # 单行内收藏文本正文
+    ROW_COLL_CONTENT_IMAGE = COLL_CONTENT_IMAGE                                         # 单行内收藏图片内容
 
     # =========================================================================
-    # 3. 卡片左滑操作菜单（TODO: 需对照鸿蒙真机 ArkUI 树复核）
+    # 3. 卡片左滑操作菜单（鸿蒙左滑露出 ListItem 直接子级 Row 下两个可点击图标：转发 / 删除）
     # =========================================================================
-    SWIPE_RIGHT_SHARE_ITEM = HosBy.type_text("Text", "转发")                            # 左滑分享/转发按钮
-    SWIPE_RIGHT_DELETE_ITEM = HosBy.type_text("Text", "删除")                           # 左滑删除按钮
+    SWIPE_RIGHT_SHARE_ITEM = (AppiumBy.XPATH, "//List/ListItem/Row/Image[1]")           # 左滑分享/转发图标
+    SWIPE_RIGHT_DELETE_ITEM = (AppiumBy.XPATH, "//List/ListItem/Row/Image[2]")          # 左滑删除图标
 
     # =========================================================================
     # 4. 空状态与聊天发送收藏确认弹层（TODO: 需对照鸿蒙真机 ArkUI 树复核）
@@ -77,9 +77,9 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     def get_coll_item_by_type(cls, col_type: str = "text") -> Tuple[str, str]:
         """按收藏内容类型定位对应的卡片容器"""
         if col_type == "text":
-            return (AppiumBy.XPATH, "//List/ListItem[.//Text]")
+            return (AppiumBy.XPATH, "//List/ListItem[./Column/Text[@text!='']]")
         if col_type == "image":
-            return (AppiumBy.XPATH, "//List/ListItem[.//Image]")
+            return (AppiumBy.XPATH, "//List/ListItem[./Column/Row//__Common__//Image]")
         raise ValueError(f"不支持的收藏类型: {col_type}")
 
     @classmethod

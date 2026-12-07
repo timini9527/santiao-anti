@@ -195,7 +195,7 @@ class AvatarPage(PersonalPage, CommonPage):
         images_elems, num = self.get_images()
         if index < len(images_elems):
             logger.info(f"{LogIcon.SETUP} 执行点击相册第 {index + 1} 张照片")
-            images_elems[index].click()
+            self.click_element(images_elems[index], desc=f"相册第 {index + 1} 张照片")
 
     # 头像 - 获取头像数据返回头像的哈希值
     def get_avatar_data(self) -> str:
@@ -224,21 +224,21 @@ class AvatarPage(PersonalPage, CommonPage):
         # 2. 策略分发执行点击
         if strategy == "first":
             logger.info(f"{LogIcon.SETUP} 点击第 1 张图片")
-            elements[0].click()
+            self.click_element(elements[0], desc="相册第 1 张图片")
         elif strategy == "second":
             if len(elements) < 2:
                 logger.warning(f"{LogIcon.WARN} 相册图片不足2张，降级点击第1张")
-                elements[0].click()
+                self.click_element(elements[0], desc="相册第 1 张图片")
             else:
                 logger.info(f"{LogIcon.SETUP} 点击第 2 张图片")
-                elements[1].click()
+                self.click_element(elements[1], desc="相册第 2 张图片")
         elif strategy == "random":
             random_element = random.choice(elements)
             logger.info(f"{LogIcon.SETUP} 随机点击图片")
-            random_element.click()
+            self.click_element(random_element, desc="相册随机图片")
         elif strategy in ["current_last", "absolute_last"]:
             logger.info(f"{LogIcon.SETUP} 点击最后一张图片 (策略: {strategy})")
-            elements[-1].click()
+            self.click_element(elements[-1], desc="相册最后一张图片")
         else:
             raise ValueError(f"未知的选图策略: {strategy}")
 
@@ -343,7 +343,7 @@ class AvatarPage(PersonalPage, CommonPage):
         logger.info(f"{LogIcon.CAMERA} 准备随机选择图片 (范围: 0-{index-1})")
         random_index = random.randint(0, index - 1)
         logger.info(f"{LogIcon.CAMERA} 执行点击随机图片索引: {random_index}")
-        elems_imgs_nums[random_index].click()
+        self.click_element(elems_imgs_nums[random_index], desc=f"随机相册图片 #{random_index}")
 
     # 头像 - 找到已选图片并取消选中
     def sj_select_image_retry(self, elems_imgs_nums: list[WebElement]) -> bool:
@@ -354,7 +354,7 @@ class AvatarPage(PersonalPage, CommonPage):
             is_checked = self.read_element_attr(ele, 'checked')
             if is_checked == 'true':
                 logger.info(f"{LogIcon.CAMERA} 取消选中图片: {i}")
-                ele.click()
+                self.click_element(ele, desc=f"取消选中图片 #{i}")
                 return True
         return False
 
@@ -371,10 +371,10 @@ class AvatarPage(PersonalPage, CommonPage):
         check_st = self.get_attribute(self.ORIGIN_IMAGE_OUT, "checked") == "true"
         if origin_status != check_st and d == 1:
             logger.info(f"{LogIcon.CAMERA} 外部切换选择原图")
-            elems_imgs_nums[index - 1].click()
+            self.click_element(elems_imgs_nums[index - 1], desc="外部切换原图勾选框")
         elif origin_status != check_st and d == 0:
             logger.info(f"{LogIcon.CAMERA} 外部选择原图点击")
-            elems_imgs_nums[index - 1].click()
+            self.click_element(elems_imgs_nums[index - 1], desc="外部原图勾选框")
 
     # 头像 - 内部选择原图
     def click_origin_image_in(self, origin_status: bool = True, d: int = 0) -> None:
@@ -391,7 +391,7 @@ class AvatarPage(PersonalPage, CommonPage):
         """ 头像 - 获取指定的 Toast 消息 """
         toast_message = self.find_element(toase, condition="presence", timeout=3)
         if toast_message is not None:
-            text = toast_message.text
+            text = self.read_element_attr(toast_message, "text")
             logger.info(f"{LogIcon.FIND} 获取 Toast 消息: {text}")
             return text
         return ""

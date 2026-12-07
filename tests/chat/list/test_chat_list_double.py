@@ -268,7 +268,8 @@ class TestChatListDouble:
             invite_msg_text = ""
             try:
                 invite_msg_elem = self.chatR.get_last_message_content_element()
-                invite_msg_text = (invite_msg_elem.get_attribute("text") or invite_msg_elem.text or "").strip()
+                if invite_msg_elem is not None:
+                    invite_msg_text = self.chatR.read_element_attr(invite_msg_elem, "text").strip()
             except Exception:
                 pass
 

@@ -16,6 +16,27 @@ class MainPage(BasePage):
 
     def is_in_side_slip_drawer(self, timeout: float = 0.15) -> bool:
         """检测当前是否处于左侧侧滑抽屉展开态（静默零异常）"""
+        if self._platform_name == "harmonyos":
+            # 鸿蒙走 find_elements 单次 HypiumBy 快查，同时校验【设置中心】与【我的收藏】
+            # 防止将【设置中心】子页顶部标题误判为侧滑抽屉
+            has_settings = bool(
+                self.find_elements(
+                    SideSlipLocator.NAV_ITEM_SETTINGS,
+                    timeout=timeout,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+            )
+            if not has_settings:
+                return False
+            return bool(
+                self.find_elements(
+                    SideSlipLocator.NAV_ITEM_COLLECT,
+                    timeout=timeout,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+            )
         return (
             self.find_element(
                 SideSlipLocator.NAV_ITEM_SETTINGS,
@@ -26,8 +47,8 @@ class MainPage(BasePage):
             is not None
         )
 
-    def _close_ios_side_slip_drawer(self) -> bool:
-        """iOS 平滑收起左侧侧滑抽屉：优先轻点右侧遮罩区，未收起时补一次向左滑动手势"""
+    def _close_side_slip_drawer(self) -> bool:
+        """iOS / 鸿蒙平滑收起左侧侧滑抽屉：优先轻点右侧遮罩区，未收起时补一次向左滑动手势"""
         win = self.get_window_size_cached()
         mid_y = int(win["height"] * 0.5)
         self.tap_point(x=int(win["width"] * 0.92), y=mid_y, duration=60)
@@ -56,7 +77,7 @@ class MainPage(BasePage):
                 is not None
             )
         if self._platform_name == "harmonyos":
-            return bool(
+            has_anchor = bool(
                 self.find_elements(
                     HomeLocator.MAIN_PAGE_ANCHOR,
                     timeout=timeout,
@@ -64,6 +85,10 @@ class MainPage(BasePage):
                     expect_missing=True,
                 )
             )
+            if not has_anchor:
+                return False
+            # 鸿蒙左侧侧滑抽屉展开时底层主页节点仍留在组件树中，需排除抽屉展开态
+            return not self.is_in_side_slip_drawer(timeout=0.1)
         if bool(self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)):
             return True
         return bool(self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True))
@@ -161,9 +186,15 @@ class MainPage(BasePage):
                 logger.warning(f"{LogIcon.ACTION} [StateHealer] 检测到已不在应用前台，终止按 Back，切入应用唤醒恢复...")
                 break
             try:
-                if self._platform_name == "ios" and step > 0 and self.is_in_side_slip_drawer(timeout=0.15):
-                    logger.info(f"{LogIcon.SETUP} [StateHealer] 检测到 iOS 左侧侧滑抽屉展开，执行平滑收起...")
-                    if self._close_ios_side_slip_drawer():
+                if (
+                    self._platform_name in ("ios", "harmonyos")
+                    and (self._platform_name == "harmonyos" or step > 0)
+                    and self.is_in_side_slip_drawer(timeout=0.15)
+                ):
+                    logger.info(
+                        f"{LogIcon.SETUP} [StateHealer] 检测到 {self._platform_name} 左侧侧滑抽屉展开，执行平滑收起..."
+                    )
+                    if self._close_side_slip_drawer():
                         logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑收起侧滑抽屉后已归位主页面 (零闪烁)")
                         return True
                     continue
@@ -233,7 +264,7 @@ class MainPage(BasePage):
         loc = HomeLocator.get_conver_by_name(name)
         elem = self.find_element(loc, timeout=timeout, raise_exception=False)
         if elem:
-            elem.click()
+            self.click_element(elem, desc=f"会话 {name}")
             logger.info(f"{LogIcon.SUCCESS} [MainPage] 成功点击进入会话: '{name}'")
             return True
 
@@ -242,7 +273,7 @@ class MainPage(BasePage):
             self.swipe_page_quickly(slid_type='up', duration=200)
             elem = self.find_element(loc, timeout=1.5, raise_exception=False)
             if elem:
-                elem.click()
+                self.click_element(elem, desc=f"滑动后会话 {name}")
                 logger.info(f"{LogIcon.SUCCESS} [MainPage] 滑动后成功点击进入会话: '{name}'")
                 return True
         except Exception:

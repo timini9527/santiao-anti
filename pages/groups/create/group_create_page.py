@@ -1,7 +1,6 @@
 import time
 import re
 from core.logger_utils import logger, LogIcon
-from common.base_page import BasePage
 from locators.groups.create.group_create_locator import _GroupCreateLocator
 from appium.webdriver.webelement import WebElement
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
@@ -118,7 +117,7 @@ class GroupCreatePage(GroupSettingPage):
                         logger.info(f"{LogIcon.STEP} 好友选择页 - 已选择好友: {name}，跳过")
                         continue
                     logger.info(f"{LogIcon.ACTION} 好友选择页 - 准备点击好友: {name}")
-                    elem.click()
+                    self.click_element(elem, desc=f"建群好友 {name}")
                     time.sleep(0.1)
                     selected_contacts += 1
                     clicked_names.append(name)

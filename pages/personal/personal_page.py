@@ -106,7 +106,7 @@ class PersonalPage(BasePage):
                 raise IndexError(f"索引 {index} 越界，可用元素数量：{len(values)}")
 
             value_element = values[index]
-            value = value_element.text if value_element else ""
+            value = self.read_element_attr(value_element, "text") if value_element else ""
             value = "" if value == "None" or value is None else value
             logger.info(f"{LogIcon.FIND} 获取详细值 [{index}]: '{value}' (共 {len(values)} 个元素)")
             return value

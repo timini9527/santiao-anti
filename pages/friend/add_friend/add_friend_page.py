@@ -131,7 +131,7 @@ class AddFriendPage(BasePage):
         item = self.get_search_result_item()
         if item:
             logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击搜索结果item")
-            item.click()
+            self.click_element(item, desc="添加朋友搜索结果项")
         else:
             logger.error(f"{LogIcon.FAIL} 搜索结果item获取失败，无法点击")
         time.sleep(1)

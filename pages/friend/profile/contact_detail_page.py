@@ -386,8 +386,9 @@ class ContactDetailPage(CommonPage):
         phones = []
         elems = self.find_elements(_ContactDetailLocator.TV_PHONE)
         for el in elems:
-            if el.text:
-                phones.append(el.text)
+            phone = self.read_element_attr(el, "text")
+            if phone:
+                phones.append(phone)
         logger.info(f"{LogIcon.ACTION} 🧐 [Action - ContactDetail] 电话资料卡弹窗 - 当前电话列表: {phones}")
         return phones
 
@@ -398,7 +399,7 @@ class ContactDetailPage(CommonPage):
         icons = self.find_elements(_ContactDetailLocator.IV_COPY)
         if index < len(icons):
             logger.info(f"{LogIcon.SETUP} 电话资料卡弹窗 - 执行点击第 {index} 个复制按钮")
-            icons[index].click()
+            self.click_element(icons[index], desc=f"电话资料卡复制按钮 #{index}")
 
     # 电话资料卡 - 点击指定索引的拨号按钮
     def click_sheet_call(self, index: int = 0) -> None:
@@ -407,7 +408,7 @@ class ContactDetailPage(CommonPage):
         icons = self.find_elements(_ContactDetailLocator.IV_CALL)
         if index < len(icons):
             logger.info(f"{LogIcon.SETUP} 电话资料卡弹窗 - 执行点击第 {index} 个拨号按钮")
-            icons[index].click()
+            self.click_element(icons[index], desc=f"电话资料卡拨号按钮 #{index}")
 
     # 呼叫弹窗1 - 获取显示的电话号码
     def get_call_popup1_number(self) -> str:

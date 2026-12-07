@@ -212,6 +212,7 @@ class _ChatLocatorHos:
     CHAT_INPUT_CONTENT = (AppiumBy.XPATH, "")
     CHAT_INPUT_BOX = HosBy.type_id("RichEditor", "inputText")
     TEXT_INPUT = HosBy.type_only("RichEditor")
+    PASTE_MENU_ITEM = HosBy.text("粘贴")                                                # 输入框长按系统菜单【粘贴】项
 
     # 语音 / 键盘切换按钮
     VOICE_BUTTON = (

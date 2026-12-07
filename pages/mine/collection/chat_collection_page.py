@@ -1,6 +1,5 @@
 import time
 import datetime
-from common.base_page import BasePage
 from appium.webdriver.webelement import WebElement
 from locators.mine.collection.collection_locator import CollectionLocator
 from core.logger_utils import logger, LogIcon
@@ -99,7 +98,7 @@ class ChatCollectionPage(ChatPage):
             logger.warning(f"{LogIcon.WARN} 未找到第 {index + 1} 条收藏文本元素")
             return
         logger.info(f"{LogIcon.SUCCESS} 成功定位第 {index + 1} 条收藏文本，执行点击")
-        text_elem.click()
+        self.click_element(text_elem, desc=f"第 {index + 1} 条收藏文本")
  
     # 我的收藏-获取收藏图片列表
     def get_collection_images(self, timeout: int = 2, expect_missing: bool = False) -> list[WebElement]:
@@ -133,7 +132,7 @@ class ChatCollectionPage(ChatPage):
             logger.warning(f"{LogIcon.WARN} {index} 张图片，Element 为 None")
             return
         logger.info(f"{LogIcon.SUCCESS} {index} 张图片")
-        image.click()
+        self.click_element(image, desc=f"第 {index + 1} 张收藏图片")
  
     
     # 聊天收藏-获取收藏的用户昵称
@@ -373,7 +372,7 @@ class ChatCollectionPage(ChatPage):
         target_item, result_content = found_items_data[final_idx]
         logger.info(f"{LogIcon.FIND} [Final] 成功定位并点击目标项 (实际列表位置: {final_idx if final_idx >=0 else len(found_items_data)+final_idx})")
         
-        target_item.click()
+        self.click_element(target_item, desc="目标收藏项")
         time.sleep(0.5)
         if self.wait_for_send_collection_panel(timeout=3):
             logger.info(f"{LogIcon.SUCCESS} 点击收藏项后成功等待并打开确认发送面板")
@@ -420,7 +419,7 @@ class ChatCollectionPage(ChatPage):
             return False
         
         logger.info(f"{LogIcon.SETUP} 成功定位并准备点击第 {index + 1} 个收藏项")
-        items[index].click()
+        self.click_element(items[index], desc=f"第 {index + 1} 个收藏项")
         
         if comment:
             self.send_collection_panel_input(comment)

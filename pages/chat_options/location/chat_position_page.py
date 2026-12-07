@@ -4,7 +4,6 @@ import time
 from typing import Any, List, Union, Tuple, Optional
 from appium.webdriver.common.appiumby import AppiumBy
 from selenium.webdriver.remote.webelement import WebElement
-from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from locators.chat_options.location.chat_position_locator import _ChatPositionLocator
@@ -160,7 +159,7 @@ class ChatPositionPage(ChatPage):
         
         target_name = location_titles[0]
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 准备选中搜索结果第一项: {target_name}...")
-        elements_title[0].click()
+        self.click_element(elements_title[0], desc=f"位置搜索结果 {target_name}")
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 选中搜索结果第一项完成: {target_name}")
     
     # 聊天页面位置 - 验证地图内部显示的地址是否一致

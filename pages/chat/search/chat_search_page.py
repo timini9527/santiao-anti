@@ -1,5 +1,5 @@
 import time
-from typing import Optional
+from typing import Any, Optional
 from common.base_page import BasePage
 from locators.chat.search.chat_search_locator import ChatSearchLocator
 from core.logger_utils import logger, LogIcon
@@ -88,20 +88,35 @@ class ChatSearchPage(BasePage):
         self.click(ChatSearchLocator.OPTION_VIDEO)
         logger.info(f"{LogIcon.ACTION} 点击‘视频’筛选分类完成")
     
+    def _wait_for_category_page_load(self, list_locator: Any, page_name: str, timeout: int = 5) -> bool:
+        """等待分类检索子页加载完成（同时兼容有数据列表容器与无数据空态提示，避免鸿蒙空态未挂载 Grid/List 时误判失败）"""
+        logger.info(f"{LogIcon.WAIT} 等待{page_name}加载...")
+        deadline = time.monotonic() + max(timeout, 1)
+        while True:
+            try:
+                if self.find_elements(list_locator, timeout=0.5, raise_exception=False, expect_missing=True):
+                    logger.info(f"{LogIcon.SUCCESS} {page_name}加载完成（已渲染列表容器）")
+                    return True
+                if self.find_elements(
+                    ChatSearchLocator.EMPTY_STATE_TEXT,
+                    timeout=0.5,
+                    raise_exception=False,
+                    expect_missing=True,
+                ):
+                    logger.info(f"{LogIcon.SUCCESS} {page_name}加载完成（当前无数据空态）")
+                    return True
+            except Exception:
+                pass
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.2)
+        logger.error(f"{LogIcon.FAIL} {page_name}加载超时或失败")
+        return False
+
     # 等待聊天记录中媒体分类页面加载
-    def wait_for_media_page_load(self, timeout: int = 10) -> bool:
-        """等待聊天记录中媒体分类页面完全加载完成"""
-        logger.info(f"{LogIcon.WAIT} 等待媒体分类页面加载...")
-        try:
-            elems = self.find_elements(ChatSearchLocator.PICTURE_RV, timeout=timeout)
-            if not elems:
-                logger.error(f"{LogIcon.FAIL} 未找到媒体分类页面")
-                return False
-            logger.info(f"{LogIcon.SUCCESS} 媒体分类页面加载完成")
-            return True
-        except Exception:
-            logger.error(f"{LogIcon.FAIL} 媒体分类页面加载超时或失败")
-            return False
+    def wait_for_media_page_load(self, timeout: int = 2) -> bool:
+        """等待聊天记录中媒体分类页面完全加载完成（兼容有数据与无数据空态）"""
+        return self._wait_for_category_page_load(ChatSearchLocator.PICTURE_RV, "媒体分类页面", timeout=timeout)
 
     # 点击文件选项
     def click_file_option(self) -> None:
@@ -116,21 +131,11 @@ class ChatSearchPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 准备点击‘群成员’筛选分类...")
         self.click(ChatSearchLocator.OPTION_GROUP_MEMBER)
         logger.info(f"{LogIcon.ACTION} 点击‘群成员’筛选分类完成")
-    
+
     # 等待聊天记录中文件分类页面加载
     def wait_for_file_page_load(self, timeout: int = 10) -> bool:
-        """等待聊天记录中文件分类页面完全加载完成"""
-        logger.info(f"{LogIcon.WAIT} 等待文件分类页面加载...")
-        try:
-            elems = self.find_elements(ChatSearchLocator.BY_FILE_RV, timeout=timeout, expect_missing=True)
-            if not elems:
-                logger.error(f"{LogIcon.FAIL} 未找到文件分类页面")
-                return False
-            logger.info(f"{LogIcon.SUCCESS} 文件分类页面加载完成")
-            return True
-        except Exception:
-            logger.error(f"{LogIcon.FAIL} 文件分类页面加载超时或失败")
-            return False
+        """等待聊天记录中文件分类页面完全加载完成（兼容有数据与无数据空态）"""
+        return self._wait_for_category_page_load(ChatSearchLocator.BY_FILE_RV, "文件分类页面", timeout=timeout)
 
     # 获取日期容器
     def get_date_container(self) -> list[WebElement]:
