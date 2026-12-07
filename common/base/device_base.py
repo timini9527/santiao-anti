@@ -7,6 +7,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from common.base.element_base import ElementBase
+from core.locator_manager import LocatorPlatformManager
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
 
@@ -18,11 +19,6 @@ _UNICODE_CONTROL_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufff
 
 class DeviceBase(ElementBase):
     """Toast 双通道识别、剪贴板、网络模拟、系统截屏与 UI 文本清洗基类。"""
-
-    @allure.step("匹配所有 Toast 弹窗")
-    def toast_message(self, expected_toast: str = "", timeout: float = 3.0) -> Union[str, bool]:
-        """获取当前屏幕上显示的任意 Toast 文本的内容（直接调用高稳定性 get_toast）。"""
-        return self.get_toast(expected_toast=expected_toast, timeout=timeout)
 
     @allure.step("获取当前屏幕匹配所有 Toast 弹窗内容")
     def get_toast(self, expected_toast: str = "", timeout: float = 3.0) -> Union[str, bool]:
@@ -36,6 +32,7 @@ class DeviceBase(ElementBase):
         if hasattr(expected_toast, "for_platform"):
             expected_toast = expected_toast.for_platform(self._platform_name)
 
+        LocatorPlatformManager.set_thread_platform(self._platform_name)
         locator = self._resolve_locator(CommonLocator.TOAST_MSG)
         logger.info(f"{LogIcon.WAIT} 开始监听提示框 (期望值: '{expected_toast}', 超时: {timeout}s)")
 
@@ -64,7 +61,7 @@ class DeviceBase(ElementBase):
                     EC.presence_of_element_located(locator)
                 )
                 try:
-                    toast_text = self.read_element_attr(element, "text") or (element.text or "")
+                    toast_text = self.read_element_attr(element, "text")
                 except Exception:
                     toast_text = ""
 
@@ -88,7 +85,7 @@ class DeviceBase(ElementBase):
         if expected_toast:
             logger.info(f"{LogIcon.WAIT} XML 快速探测结束，未匹配到目标，开始执行 OCR 兜底扫描...")
             try:
-                ocr = OcrUtils(self.driver)
+                ocr = OcrUtils(self.driver, base_page=self)
                 ocr_list = ocr.get_all_text()
                 # 优化点：避免全局文本无间隔拼接引发误判，改为遍历每一行进行匹配
                 if any(expected_toast in text for text in ocr_list):

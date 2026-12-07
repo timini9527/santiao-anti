@@ -1,4 +1,3 @@
-import time
 from common.base_page import BasePage
 from locators.friend.add_friend.new_friend_locator import _NewFriendLocator
 from core.logger_utils import logger, LogIcon
@@ -178,10 +177,17 @@ class NewFriendPage(BasePage):
         """ 申请详情页 - 点击【接受/同意】按钮 """
         logger.info(f"{LogIcon.SETUP} 申请详情页 - 准备点击【接受/同意】按钮")
         try:
-            if not self.is_element_exist(_NewFriendLocator.APPLY_ADD_FRIEND_BTN, timeout=timeout):
+            apply_btn = self.find_element(
+                _NewFriendLocator.APPLY_ADD_FRIEND_BTN,
+                condition="clickable",
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if apply_btn is None:
                 logger.warning(f"{LogIcon.WARN} 申请详情页 - 未找到【接受/同意】按钮")
                 return False
-            self.click(_NewFriendLocator.APPLY_ADD_FRIEND_BTN, force_wait=True, timeout=timeout)
+            self.click_element(apply_btn, desc="申请详情页【接受/同意】按钮")
             logger.info(f"{LogIcon.SUCCESS} 申请详情页 - 点击【接受/同意】按钮")
             return True
         except Exception as e:

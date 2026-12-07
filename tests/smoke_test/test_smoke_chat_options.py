@@ -1,7 +1,6 @@
 import pytest
 import allure
 import pytest_check as check
-import time
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.chat.list.chat_list_page import ChatListPage

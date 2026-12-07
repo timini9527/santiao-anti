@@ -1,4 +1,3 @@
-import time
 import allure
 import pytest
 import pytest_check as check
@@ -6,7 +5,6 @@ from pages.chat.list.chat_list_page import ChatListPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat_options.videos.chat_video_page import ChatVideoPage
 from pages.main.main_page import MainPage
-from core.logger_utils import logger
 from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY
 from strategy.chat_options.video_strategy import VIDEO_SELECT_MODES, VIDEO_SEND_OPTIONS, BATCH_VIDEO_SCENARIOS, VideoSelectMode, VideoSendOption, BatchVideoScenario
 

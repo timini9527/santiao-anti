@@ -1,5 +1,3 @@
-import os
-import re
 import pytest
 import allure
 import time
@@ -13,7 +11,6 @@ from pages.groups.setting.manager.group_manager_page import GroupManagerPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.list.chat_list_page import ChatListPage
 from pages.common.contact_select_page import ContactSelectPage
-from pages.common.session_select_page import SessionSelectPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3, GROUP_STRATEGY

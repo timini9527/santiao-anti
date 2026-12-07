@@ -13,7 +13,7 @@ from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from pages.common.contact_select_page import ContactSelectPage
 from pages.common.session_select_page import SessionSelectPage
 from pages.chat_options.emojis.chat_emoji_package_page import ChatEmojiPackagePage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3, GROUP_STRATEGY
+from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY
 
 
 

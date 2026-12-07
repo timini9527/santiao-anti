@@ -1,8 +1,6 @@
 import time
-from typing import Optional, List
-import allure
+from typing import Optional
 from appium.webdriver.webelement import WebElement
-from appium.webdriver.common.appiumby import AppiumBy
 from pages.common.common_page import CommonPage
 from locators.common.contact_select_locator import ContactSelectLocator
 from core.logger_utils import logger, LogIcon

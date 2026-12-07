@@ -9,7 +9,6 @@ from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from pages.groups.public_group.public_group_page import PublicGroupPage
-from strategy.chat.chat_strategy import GROUP_STRATEGY
 
 
 @allure.epic('IM核心功能测试')

@@ -88,11 +88,6 @@ class RecoverableDriver:
 
         # 1. 鸿蒙与 iOS 探活：使用轻量级窗口命令探测 WebDriver Session 连通性
         if plat in ("harmonyos", "ios"):
-            if hasattr(driver, "is_healthy"):
-                if not driver.is_healthy(timeout=timeout):
-                    plat_name = "鸿蒙" if plat == "harmonyos" else "iOS"
-                    raise ConnectionError(f"{plat_name}设备服务异常 (设备: {getattr(driver, 'udid', '')})")
-                return
             driver.get_window_size()
             return
 

@@ -1,4 +1,3 @@
-import time
 import allure
 import pytest
 import pytest_check as check

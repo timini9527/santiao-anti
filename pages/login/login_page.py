@@ -4,7 +4,6 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.common.exceptions import (
     NoSuchElementException,
     StaleElementReferenceException,
-    TimeoutException,
 )
 from common.base_page import BasePage
 from common.toast_enums import ToastMsg
@@ -300,16 +299,15 @@ class LoginPage(BasePage):
             if not ele:
                 self.send_keys(LoginLocator.PHONE_NUMBER_EDIT, phone, clear=True)
                 return
-            ele = self._resolve_native_harmony_input(ele)
+            ele = self.resolve_native_harmony_input(ele)
             current_text = self.read_element_attr(ele, "text").strip()
             if current_text == str(phone).strip():
                 logger.info(f"{LogIcon.SUCCESS} 手机号输入框已为目标账号 {phone}，跳过清空与重复输入")
                 return
             if current_text:
-                self.clear_input_element(ele)
+                ele = self.clear_input_element(ele)
             if phone:
-                ele.send_keys(phone)
-                logger.info(f"{LogIcon.ACTION} 输入消息: {phone}")
+                self.send_keys_to_element(ele, phone, clear=False)
             return
 
         self.send_keys(LoginLocator.PHONE_NUMBER_EDIT, phone, clear=True)
@@ -325,9 +323,15 @@ class LoginPage(BasePage):
     def clear_phone_number(self) -> None:
         """ 点击手机号输入框右侧的 (x) 图标，一键清空内容 """
         logger.info(f"{LogIcon.SETUP} 准备一键清空当前输入的手机号")
-        if self.is_element_exist(LoginLocator.CLEAR_PHONE_NUMBER, timeout=2):
+        clear_btn = self.find_element(
+            LoginLocator.CLEAR_PHONE_NUMBER,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if clear_btn is not None:
             logger.info(f"{LogIcon.SETUP} 点击清空手机号图标")
-            self.click(LoginLocator.CLEAR_PHONE_NUMBER)
+            self.click_element(clear_btn, desc="清空手机号图标")
 
     def _dismiss_harmony_secure_keyboard(self) -> None:
         """
@@ -798,7 +802,7 @@ class LoginPage(BasePage):
             expect_missing=True,
         )
         if title_elem:
-            rect = title_elem.rect
+            rect = self.get_element_rect(title_elem)
             if rect and rect.get("height", 0) > 0:
                 click_x = max(10, int(rect["x"] - rect["height"] * 2.9))
                 click_y = int(rect["y"] + rect["height"])
@@ -904,7 +908,7 @@ class LoginPage(BasePage):
             if all(isinstance(getattr(el, "_ios_cached_rect", None), dict) for el in edit_texts):
                 edit_texts = sorted(edit_texts, key=lambda el: float(el._ios_cached_rect.get("x", 0.0)))
             logger.info(f"{LogIcon.SETUP} [iOS] 首格单次整串输入验证码: {code}")
-            edit_texts[0].send_keys(code)
+            self.send_keys_to_element(edit_texts[0], code, clear=False)
             return
 
         # 5. Android 逐格输入路径
@@ -913,7 +917,7 @@ class LoginPage(BasePage):
                 try:
                     logger.info(f"{LogIcon.SETUP} 点击并输入第 {i+1} 个验证码字符: {digit}")
                     self.click_element(edit_texts[i])
-                    edit_texts[i].send_keys(digit)
+                    self.send_keys_to_element(edit_texts[i], digit, clear=False)
                     if i < len(code) - 1:
                         time.sleep(0.2)
                 except Exception as e:

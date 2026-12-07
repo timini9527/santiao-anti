@@ -247,7 +247,7 @@ class ChatPage(BasePage):
             # 1. 记录粘贴前输入框原始文本；若有非空残留先清空，避免与粘贴内容拼接
             pre_text = self.read_element_attr(input_el, "text") or ""
             if pre_text.strip():
-                self.clear_input_element(input_el)
+                input_el = self.clear_input_element(input_el)
                 pre_text = ""
 
             # 2. 长按输入框唤起系统原生编辑菜单并点击【粘贴】（鸿蒙未弹菜单时自动回退 Ctrl+V 组合键）
@@ -451,10 +451,16 @@ class ChatPage(BasePage):
     def click_new_message_indicator(self, timeout: int = 2) -> None:
         """点击‘导航到底部新消息’指示器按钮，滚动到底部新消息处"""
         logger.info(f"{LogIcon.ACTION} 准备点击‘导航到底部新消息’指示器按钮")
-        if not self.is_element_exist(ChatLocator.NEW_MESSAGE_INDICATOR, timeout=timeout, expect_missing=True):
+        indicator = self.find_element(
+            ChatLocator.NEW_MESSAGE_INDICATOR,
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if indicator is None:
             logger.info(f"{LogIcon.ACTION} 未检测到底部新消息指示器，无需点击")
             return
-        self.click(ChatLocator.NEW_MESSAGE_INDICATOR)
+        self.click_element(indicator, desc="导航到底部新消息指示器")
 
     # 消息发送-发送一条文本消息并等待
     def send_message(self, message: str, fast: bool = False, wait_time: float = 0.5) -> None:
@@ -804,15 +810,11 @@ class ChatPage(BasePage):
         elems = self.find_child_elements(target_row, loc)
         return len(elems) > 0
 
-    @staticmethod
-    def _safe_element_rect(element: WebElement) -> Optional[dict]:
-        """优先读取 iOS 零开销缓存 rect，未命中时回退实时读取 element.rect。"""
-        cached = getattr(element, "_ios_cached_rect", None)
-        if isinstance(cached, dict) and float(cached.get("width", 0)) > 0 and float(cached.get("height", 0)) > 0:
-            return cached
+    def _safe_element_rect(self, element: WebElement) -> Optional[dict]:
+        """复用 BasePage.get_element_rect 安全读取元素矩形区域，无效或异常时返回 None。"""
         try:
-            rect = element.rect
-            if isinstance(rect, dict) and float(rect.get("width", 0)) > 0 and float(rect.get("height", 0)) > 0:
+            rect = self.get_element_rect(element)
+            if isinstance(rect, dict) and float(rect.get("width", 0) or 0) > 0 and float(rect.get("height", 0) or 0) > 0:
                 return rect
         except Exception:
             return None
@@ -983,7 +985,7 @@ class ChatPage(BasePage):
         if not bubble_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到已发送的消息元素")
             return ""
-        content = self.read_element_attr(bubble_elems[-1], "text") or bubble_elems[-1].text or ""
+        content = self.read_element_attr(bubble_elems[-1], "text")
         logger.info(f"{LogIcon.FIND} 获取已发送消息内容: {content}")
         return content
 
@@ -1012,16 +1014,18 @@ class ChatPage(BasePage):
 
         more_button = self.get_top_more_button()
         if more_button:
-            safe_top_ys = more_button.rect['y']
-            safe_top_ye = more_button.rect['y'] + more_button.rect['height'] + 5
+            more_rect = self.get_element_rect(more_button)
+            safe_top_ys = more_rect['y']
+            safe_top_ye = more_rect['y'] + more_rect['height'] + 5
         else:
             safe_top_ys = 118
             safe_top_ye = 239 + 5
 
         chat_input_container = self.get_chat_input_container()
         if chat_input_container:
-            safe_bottom_ys = chat_input_container.rect['y']
-            safe_bottom_ye = chat_input_container.rect['y'] + chat_input_container.rect['height']
+            input_rect = self.get_element_rect(chat_input_container)
+            safe_bottom_ys = input_rect['y']
+            safe_bottom_ye = input_rect['y'] + input_rect['height']
         else:
             safe_bottom_ys = 2213
             safe_bottom_ye = 2326
@@ -1041,7 +1045,7 @@ class ChatPage(BasePage):
             for container in re_elems:
                 try:
     
-                    c_rect = container.rect
+                    c_rect = self.get_element_rect(container)
                     elem_y = c_rect['y']
                     elem_h = c_rect['height']
                     elem_bottom = elem_y + elem_h
@@ -1050,7 +1054,7 @@ class ChatPage(BasePage):
                     if expect_text and not text_matched:
                         text_nodes = self.find_child_elements(container, ChatLocator.ROW_MESSAGE_CONTENT_ITEM)
                         if text_nodes:
-                            content = self.read_element_attr(text_nodes[0], "text") or text_nodes[0].text or ""
+                            content = self.read_element_attr(text_nodes[0], "text")
                             if expect_text in content:
                                 text_matched = True
                                 logger.info(f"{LogIcon.FIND} [索引:{global_index}] 成功在DOM中匹配到基准锚点文本 '{expect_text}' (Y={elem_y})")
@@ -1124,7 +1128,7 @@ class ChatPage(BasePage):
                     if row_elems:
                         try:
             
-                            first_rect = row_elems[0].rect
+                            first_rect = self.get_element_rect(row_elems[0])
                             first_y = first_rect['y']
                             first_bottom = first_y + first_rect['height']
                             if (first_y < safe_top_ye or first_bottom <= safe_top_ye) and len(row_elems) > 1:
@@ -1137,7 +1141,7 @@ class ChatPage(BasePage):
                             logger.warning(f"{LogIcon.WARN} 获取首选元素坐标异常: {e}，将采用兜底坐标")
 
                     if target_elem:
-                        elem_rect = target_elem.rect
+                        elem_rect = self.get_element_rect(target_elem)
                         start_x = int(elem_rect['x'] + elem_rect['width'] * 0.5)
                         start_y = int(elem_rect['y'] + elem_rect['height'] * 0.5)
                     else:
@@ -1170,7 +1174,7 @@ class ChatPage(BasePage):
         if not tx_elems:
             logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return []
-        txs = [self.read_element_attr(tx, "text") or tx.text or "" for tx in tx_elems]
+        txs = [self.read_element_attr(tx, "text") for tx in tx_elems]
         logger.info(f"{LogIcon.FIND} side={side} - 获取聊天页面所有文本消息内容: {txs}")
         return txs
 
@@ -1207,7 +1211,7 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 索引 {index} 超出范围，当前文本消息数为: {len(st_elems)}")
             return ""
         
-        raw_text = self.read_element_attr(st_elems[index], "text") or st_elems[index].text or ""
+        raw_text = self.read_element_attr(st_elems[index], "text")
         message_content = raw_text.replace("\uFFFC ", "").replace("\uFFFC", "").strip()
         logger.info(f"{LogIcon.FIND} 第 {index} 条文本消息内容: {message_content}")
         return message_content
@@ -1750,14 +1754,15 @@ class ChatPage(BasePage):
             # 1. 动态获取顶部“取消”按钮 (TOP_BACK_BUTTON) 的下边缘作为安全顶线
             top_back_elem = self.find_element(ChatLocator.TOP_IV_BACK_BTN, timeout=1, expect_missing=True)
             if top_back_elem:
-                min_y = top_back_elem.rect['y'] + top_back_elem.rect['height']
+                top_back_rect = self.get_element_rect(top_back_elem)
+                min_y = top_back_rect['y'] + top_back_rect['height']
             else:
                 min_y = int(window_size['height'] * 0.15)
 
             # 2. 动态获取底部“转发”按钮 (IV_SHARE) 的上边缘作为安全底线
             share_elem = self.find_element(ChatLocator.IV_SHARE, timeout=1, expect_missing=True)
             if share_elem:
-                max_y = share_elem.rect['y']
+                max_y = self.get_element_rect(share_elem)['y']
             else:
                 max_y = int(window_size['height'] * 0.86)
         except Exception:
@@ -1769,7 +1774,7 @@ class ChatPage(BasePage):
         for btn in check_btns:
             try:
 
-                rect = btn.rect
+                rect = self.get_element_rect(btn)
                 btn_top = rect['y']
                 btn_bottom = rect['y'] + rect['height']
 
@@ -1880,7 +1885,7 @@ class ChatPage(BasePage):
         if not state:
             logger.error(f"{LogIcon.FAIL} 最后一条消息未找到合并转发标识组件 (MERGE_CARD_KIND)")
             return False
-        kind_text = self.read_element_attr(state[0], "text") or state[0].text or "聊天记录"
+        kind_text = self.read_element_attr(state[0], "text") or "聊天记录"
         logger.info(f"{LogIcon.SUCCESS} 成功命中合并转发消息卡片，标识文案为: 【{kind_text}】")
         return True
 
@@ -1950,10 +1955,10 @@ class ChatPage(BasePage):
             logger.error(f"{LogIcon.FAIL} 未找到撤回等系统通知消息")
             return None
         target_cmd = cmd_elements[index] if abs(index) <= len(cmd_elements) else cmd_elements[-1]
-        withmsg = self.read_element_attr(target_cmd, "text") or target_cmd.text or ""
+        withmsg = self.read_element_attr(target_cmd, "text")
         normal_text_elements = self.get_message_elements('text', side='sent', expect_missing=True, limit_latest=1)
         smsg = (
-            self.read_element_attr(normal_text_elements[-1], "text") or normal_text_elements[-1].text or ""
+            self.read_element_attr(normal_text_elements[-1], "text")
             if normal_text_elements
             else ""
         )
@@ -2041,7 +2046,7 @@ class ChatPage(BasePage):
         cmd_elems = self.get_all_cmd_notifications(timeout=timeout)
         if not cmd_elems:
             return [] if index is None else ""
-        cmd_texts = [self.read_element_attr(cmd, "text") or cmd.text or "" for cmd in cmd_elems]
+        cmd_texts = [self.read_element_attr(cmd, "text") for cmd in cmd_elems]
         logger.info(f"{LogIcon.FIND} 获取聊天界面所有CMD通知消息texts内容: {cmd_texts}")
         if index is None:
             return cmd_texts

@@ -1,5 +1,5 @@
 import time
-from typing import Literal, Optional, List, Tuple, Union
+from typing import Literal
 from pages.common.common_page import CommonPage
 from pages.friend.profile.chat_contact_card_page import ChatContactCardPage
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
@@ -251,9 +251,15 @@ class ContactDetailPage(CommonPage):
     def cancel_two_btn_comment(self) -> None:
         """ 好友资料 - 取消操作 """
         logger.info(f"{LogIcon.SETUP} 好友资料 - 尝试执行取消操作")
-        if self.is_element_exist(_ContactDetailLocator.CANCEL_TWO_BTN, timeout=1, expect_missing=True):
+        cancel_btn = self.find_element(
+            _ContactDetailLocator.CANCEL_TWO_BTN,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if cancel_btn is not None:
             logger.info(f"{LogIcon.SETUP} 好友资料 - 点击取消操作按钮")
-            self.click(_ContactDetailLocator.CANCEL_TWO_BTN)
+            self.click_element(cancel_btn, desc="好友资料取消操作按钮")
         else:
             logger.info(f"{LogIcon.SETUP} 好友资料 - 无需取消操作")
 

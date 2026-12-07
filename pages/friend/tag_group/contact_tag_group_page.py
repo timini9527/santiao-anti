@@ -1,5 +1,5 @@
 import time
-from typing import List, Optional
+from typing import Optional
 from appium.webdriver.webelement import WebElement
 from common.base_page import BasePage
 from locators.friend.tag_group.contact_tag_group_locator import _ContactTagGroupLocator
@@ -114,8 +114,9 @@ class ContactTagGroupPage(BasePage):
         """ 管理分组页面 - 根据分组名称点击其右侧的【编辑】按钮 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试点击分组 '{group_name}' 的【编辑】按钮")
         locator = _ContactTagGroupLocator.get_group_item_edit_by_name(group_name)
-        if self.is_element_exist(locator, timeout=3):
-            self.click(locator)
+        edit_btn = self.find_element(locator, timeout=3, raise_exception=False, expect_missing=True)
+        if edit_btn is not None:
+            self.click_element(edit_btn, desc=f"分组 '{group_name}' 编辑按钮")
             logger.info(f"{LogIcon.SUCCESS} 成功点击分组 '{group_name}' 的【编辑】按钮")
             return True
         logger.error(f"{LogIcon.FAIL} 未能找到分组 '{group_name}' 的编辑按钮")
@@ -125,8 +126,14 @@ class ContactTagGroupPage(BasePage):
     def click_confirm_dialog(self) -> bool:
         """ 管理分组页面 - 二次确认删除分组 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试确认删除分组")
-        if self.is_element_exist(_ContactTagGroupLocator.DIALOG_CONFIRM_BTN, timeout=3):
-            self.click(_ContactTagGroupLocator.DIALOG_CONFIRM_BTN)
+        confirm_btn = self.find_element(
+            _ContactTagGroupLocator.DIALOG_CONFIRM_BTN,
+            timeout=3,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if confirm_btn is not None:
+            self.click_element(confirm_btn, desc="删除分组确认按钮")
             logger.info(f"{LogIcon.SUCCESS} 确认删除分组")
             return True
         logger.error(f"{LogIcon.FAIL} 未找到删除二次确认弹窗")
@@ -136,8 +143,14 @@ class ContactTagGroupPage(BasePage):
     def click_cancel_dialog(self) -> bool:
         """ 管理分组页面 - 二次取消删除分组 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 尝试取消删除分组")
-        if self.is_element_exist(_ContactTagGroupLocator.DIALOG_CANCEL_BTN, timeout=3):
-            self.click(_ContactTagGroupLocator.DIALOG_CANCEL_BTN)
+        cancel_btn = self.find_element(
+            _ContactTagGroupLocator.DIALOG_CANCEL_BTN,
+            timeout=3,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if cancel_btn is not None:
+            self.click_element(cancel_btn, desc="删除分组取消按钮")
             logger.info(f"{LogIcon.SUCCESS} 取消删除分组")
             return True
         logger.error(f"{LogIcon.FAIL} 未找到取消二次确认弹窗")
@@ -185,8 +198,14 @@ class ContactTagGroupPage(BasePage):
     def click_delete_subgroup(self) -> None:
         """ 管理分组页面 - 新建分组 - 点击【删除分组】按钮 """
         logger.info(f"{LogIcon.SETUP} 管理分组页面 - 新建分组 - 点击【删除分组】按钮")
-        if self.is_element_exist(_ContactTagGroupLocator.FB_DELETE, timeout=3):
-            self.click(_ContactTagGroupLocator.FB_DELETE)
+        delete_btn = self.find_element(
+            _ContactTagGroupLocator.FB_DELETE,
+            timeout=3,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if delete_btn is not None:
+            self.click_element(delete_btn, desc="【删除分组】按钮")
             logger.info(f"{LogIcon.SUCCESS} 成功点击【删除分组】按钮")
         else:
             logger.warning(f"{LogIcon.WARN} 管理分组页面 - 未找到【删除分组】按钮，请检查分组是否已删除")

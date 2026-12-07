@@ -2,7 +2,6 @@ import allure
 import pytest
 from pages.main.main_page import MainPage
 from pages.mine.collection.collection_page import CollectionPage
-from core.logger_utils import logger
 
 @pytest.mark.usefixtures('message_page')
 @allure.epic('IM核心功能测试')

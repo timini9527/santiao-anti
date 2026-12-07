@@ -9,7 +9,6 @@ from selenium.webdriver.remote.webelement import WebElement
 from common.base.gesture_base import GestureBase
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
-from utils.except_utils import catch_exception
 
 
 class InteractionBase(GestureBase):
@@ -61,7 +60,7 @@ class InteractionBase(GestureBase):
             logger.error(f"{LogIcon.FAIL} 点击失败，未找到元素: {locator}")
             raise NoSuchElementException(f"无法点击，元素未找到: {locator}")
 
-    def _resolve_native_harmony_input(self, ele: WebElement) -> WebElement:
+    def resolve_native_harmony_input(self, ele: WebElement) -> WebElement:
         """
         将鸿蒙端通过 XPath 查到的伪控件 XpathWidget 自动升级为同一坐标的原生 UiComponent（Component_*）。
         背景：appium-harmonyos-driver 对 XPath 返回 XpathWidget，其 clearText() 按静态 XML 的 text.length
@@ -135,7 +134,12 @@ class InteractionBase(GestureBase):
             pass
         return False
 
-    def clear_input_element(self, ele: WebElement, force_select_all: bool = False) -> None:
+    def clear_input_element(
+        self,
+        ele: WebElement,
+        force_select_all: bool = False,
+        _harmony_resolved: bool = False,
+    ) -> WebElement:
         """
         跨平台高效清空输入框内容：
         - Android / iOS：执行标准 ele.clear()；
@@ -145,20 +149,21 @@ class InteractionBase(GestureBase):
           才调用原生 UiComponent.clearText() 兜底确保不残留旧密码。
         :param ele: 已定位的输入框 WebElement
         :param force_select_all: 是否为密文密码框等无法通过 text 判空的场景
+        :return: 清空所用的目标 WebElement（鸿蒙下为升级后的原生 UiComponent）
         """
         if self._platform_name != "harmonyos":
             ele.clear()
             setattr(ele, "_ios_cached_text", None)
-            return
+            return ele
 
-        target_ele = self._resolve_native_harmony_input(ele)
+        target_ele = ele if _harmony_resolved else self.resolve_native_harmony_input(ele)
         is_native_component = str(getattr(target_ele, "id", "") or "").startswith("Component_")
 
         # 1. 普通明文框先实时判空短路：本身无内容时零耗时直接放行
         if not force_select_all:
             try:
                 if not self.read_element_attr(target_ele, "text").strip():
-                    return
+                    return target_ele
             except Exception:
                 pass
 
@@ -174,9 +179,9 @@ class InteractionBase(GestureBase):
             if not force_select_all:
                 try:
                     if not self.read_element_attr(target_ele, "text").strip():
-                        return
+                        return target_ele
                 except Exception:
-                    return
+                    return target_ele
         except Exception as err:
             logger.warning(f"{LogIcon.WARN} 鸿蒙 Ctrl+A + DEL 清空异常，回退原生 clear() 兜底: {err}")
 
@@ -188,15 +193,64 @@ class InteractionBase(GestureBase):
                 f"(id={getattr(target_ele, 'id', '')}, force_select_all={force_select_all})"
             )
             target_ele.clear()
-            return
+            return target_ele
 
         # 极端兜底：元素未能升级为原生 UiComponent 且为密文框（XpathWidget.clearText 在密文框 text.length=0 不生效）
         if force_select_all:
             self.driver.execute_script("mobile: pressKey", {"keycode": 2082})
             for _ in range(24):
                 self.driver.execute_script("mobile: pressKey", {"keycode": 2055})
-            return
+            return target_ele
         target_ele.clear()
+        return target_ele
+
+    def _type_text_to_element(self, target_el: WebElement, content: str) -> None:
+        """向目标元素写入文本，统一兼容 iOS 长文本 20 字分片防截断并自动失效文本缓存。"""
+        if self._platform_name == "ios" and len(content) > 20:
+            # iOS XCTest 单次 typeText 超过 30 字符易被静默截断丢尾，按 20 字分片追加输入（WDA shouldClear=NO）
+            for start in range(0, len(content), 20):
+                target_el.send_keys(content[start : start + 20])
+        else:
+            target_el.send_keys(content)
+        setattr(target_el, "_ios_cached_text", None)
+
+    def send_keys_to_element(
+        self,
+        ele: WebElement,
+        text: str,
+        clear: bool = False,
+        force_select_all: bool = False,
+    ) -> None:
+        """
+        向已定位的输入框 WebElement 安全输入文本（三端统一入口）：
+        - 自动处理鸿蒙原生 UiComponent 升级；
+        - 按需执行跨平台安全清空（iOS 自动判空短路并防清空后吞字）；
+        - iOS 超长文本自动分片防截断，并自动失效 _ios_cached_text 缓存。
+        """
+        if self._platform_name == "harmonyos":
+            ele = self.resolve_native_harmony_input(ele)
+        did_clear_ios = False
+        if clear:
+            if self._platform_name == "ios":
+                if force_select_all or not self._is_ios_input_empty(ele):
+                    self.clear_input_element(ele, force_select_all=force_select_all)
+                    did_clear_ios = True
+            else:
+                ele = self.clear_input_element(
+                    ele,
+                    force_select_all=force_select_all,
+                    _harmony_resolved=(self._platform_name == "harmonyos"),
+                )
+        if text:
+            if did_clear_ios:
+                time.sleep(0.2)
+            self._type_text_to_element(ele, text)
+            if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
+                logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
+                self._fast_click_element(ele)
+                time.sleep(0.15)
+                self._type_text_to_element(ele, text)
+        logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
 
     @allure.step("input -> 输入文本: {text}")
     def send_keys(
@@ -231,7 +285,7 @@ class InteractionBase(GestureBase):
             logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
             raise NoSuchElementException(f"未找到元素: {locator}")
         if self._platform_name == "harmonyos":
-            ele = self._resolve_native_harmony_input(ele)
+            ele = self.resolve_native_harmony_input(ele)
         did_clear_ios = False
         if clear and not append:
             if self._platform_name == "ios":
@@ -239,7 +293,11 @@ class InteractionBase(GestureBase):
                     self.clear_input_element(ele, force_select_all=force_select_all)
                     did_clear_ios = True
             else:
-                self.clear_input_element(ele, force_select_all=force_select_all)
+                ele = self.clear_input_element(
+                    ele,
+                    force_select_all=force_select_all,
+                    _harmony_resolved=(self._platform_name == "harmonyos"),
+                )
         if text:
             if did_clear_ios:
                 # iOS WDA 在 waitForIdleTimeout=0 下 clear() 返回时，退格队列与键盘/输入栏重排动画可能尚未稳定，
@@ -249,24 +307,14 @@ class InteractionBase(GestureBase):
                 if refreshed is not None:
                     ele = refreshed
 
-            def _type_text(target_el: WebElement, content: str) -> None:
-                if self._platform_name == "ios" and len(content) > 20:
-                    # iOS XCTest 单次 typeText 超过 30 字符易被静默截断丢尾，按 20 字分片追加输入（WDA shouldClear=NO）
-                    for start in range(0, len(content), 20):
-                        target_el.send_keys(content[start : start + 20])
-                else:
-                    target_el.send_keys(content)
-                setattr(target_el, "_ios_cached_text", None)
-
-            _type_text(ele, text)
+            self._type_text_to_element(ele, text)
             if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
                 logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
                 self._fast_click_element(ele)
                 time.sleep(0.15)
-                _type_text(ele, text)
+                self._type_text_to_element(ele, text)
         logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
 
-    @catch_exception
     @allure.step("input -> W3C ActionChains 物理键盘事件流输入: {text}")
     def send_keys_by_actions(
         self,
@@ -282,14 +330,14 @@ class InteractionBase(GestureBase):
         :param text: 待输入的文本内容
         :param clear: 是否在输入前先清空已有内容
         :param timeout: 元素查找超时时间
-        :return: 输入成功返回 True
+        :return: 输入成功返回 True，未找到元素抛出 NoSuchElementException
         """
         ele = target if isinstance(target, WebElement) else self.find_element(target, timeout=timeout)
         if not ele:
             logger.error(f"{LogIcon.FAIL} 物理按键输入失败，未找到元素: {target}")
             raise NoSuchElementException(f"无法输入，元素未找到: {target}")
         if clear:
-            self.clear_input_element(ele)
+            ele = self.clear_input_element(ele)
         ActionChains(self.driver).click(ele).send_keys(text).perform()
         setattr(ele, "_ios_cached_text", None)
         logger.info(f"{LogIcon.ACTION} ActionChains 物理键盘按键输入成功: {text}")
@@ -299,19 +347,19 @@ class InteractionBase(GestureBase):
     def fast_send_keys(self, locator: Any, text: str) -> None:
         """
         利用驱动底层极速接口直接注入文本，绕过输入法逐字模拟按键：
-        - HarmonyOS: 走 HMNextAuto 原生 Socket 整串文本直发注入，极速且不锁输入法。
+        - HarmonyOS: 升级原生 UiComponent 后直接调用 Component.inputText 整串注入；
+        - iOS: 走分片防截断安全写入并失效文本缓存；
         - Android: 走 UiAutomator2 底层 replaceElementValue 接口直接内存注入。
         """
         ele = self.find_element(locator)
         if not ele:
             logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
             raise NoSuchElementException(f"未找到元素: {locator}")
-        if self._platform_name == "harmonyos" or getattr(ele, "_is_harmony_element", False):
-            ele.send_keys(text)
+        if self._platform_name == "harmonyos":
+            ele = self.resolve_native_harmony_input(ele)
+            self._type_text_to_element(ele, text)
         elif self._platform_name == "ios":
-            # iOS XCUITest 标准安全输入通道
-            ele.send_keys(text)
-            setattr(ele, "_ios_cached_text", None)
+            self._type_text_to_element(ele, text)
         else:
             element_id = getattr(ele, "id", None) or getattr(ele, "_id", "")
             self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
@@ -321,11 +369,11 @@ class InteractionBase(GestureBase):
     def back(self, prefer_ui: bool = True, timeout: float = 0.3) -> None:
         """
         三端统一智能安全返回（以应用 UI 导航栈为核心，兼容 Android / iOS / HarmonyOS）：
-        1. 软键盘抑制：检测到软键盘打开时先行尝试收起，防止遮挡页面控件；
+        1. 软键盘抑制：检测到软键盘打开时先行尝试收起，防止遮挡页面控件或鸿蒙 driver.back() 仅收起键盘；
         2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
         3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
         """
-        # 1. 软键盘若开启则先轻量收起（仅 Android 支持标准 is_keyboard_shown/hide_keyboard；iOS/鸿蒙跳过避免超时或不支持报错）
+        # 1. 软键盘若开启则先轻量收起（仅 Android 支持标准 is_keyboard_shown；鸿蒙在未命中顶部 UI 返回、即将调用 driver.back() 前再按需收起，避免常规 UI 返回额外触发 hidumper）
         if self._platform_name == "android":
             try:
                 if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
@@ -366,6 +414,10 @@ class InteractionBase(GestureBase):
             except Exception as swipe_err:
                 logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
             return
+
+        # 鸿蒙走系统 driver.back() 前先按需收起软键盘，防止首次 back 仅收起键盘而非退出页面
+        if self._platform_name == "harmonyos":
+            self.hide_keyboard_robust(max_retries=1)
 
         try:
             self.driver.back()

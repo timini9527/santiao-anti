@@ -1,7 +1,5 @@
-import allure
 import time
-from typing import Optional, Literal
-from appium.webdriver.common.appiumby import AppiumBy
+from typing import Optional
 from selenium.webdriver.remote.webelement import WebElement
 from pages.chat.core.chat_page import ChatPage
 from core.logger_utils import logger, LogIcon
@@ -32,11 +30,20 @@ class ChatFilePage(ChatPage):
     def enter_file_page(self) -> None:
         """寻找文件入口并点击，如当前页未找到则向左滑动面板后点击"""
         logger.info(f"{LogIcon.FIND} 寻找文件入口...")
-        if not self.is_element_exist(_ChatFileLocator.FILE_ROOT, timeout=2, raise_exception=False):
+        file_entry = self.find_element(
+            _ChatFileLocator.FILE_ROOT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if file_entry is None:
             logger.info(f"{LogIcon.FIND} 当前面板未找到文件按钮，尝试向左滑动快捷面板...")
             self.swip_input_more_page('left', duration=400)
-        logger.info(f"{LogIcon.ACTION} 准备点击文件按钮进入系统文件选择页面...")
-        self.click(_ChatFileLocator.FILE_ROOT, timeout=2)
+            logger.info(f"{LogIcon.ACTION} 准备点击文件按钮进入系统文件选择页面...")
+            self.click(_ChatFileLocator.FILE_ROOT, timeout=2)
+        else:
+            logger.info(f"{LogIcon.ACTION} 准备点击文件按钮进入系统文件选择页面...")
+            self.click_element(file_entry, desc="文件入口按钮")
         logger.info(f"{LogIcon.ACTION} 进入系统文件选择页面完成")
 
     # 打开加号面板并点击文件按钮
@@ -364,9 +371,15 @@ class ChatFilePage(ChatPage):
             logger.info(f"{LogIcon.ACTION} 当前设备为 OPPO/ColorOS 卡片模式文件管理器，无需抽屉展开，直接使用界面分类入口")
             return False
 
-        if self.is_element_exist(_ChatFileLocator.DRAWER_MENU_BTN, timeout=1, raise_exception=False):
+        drawer_btn = self.find_element(
+            _ChatFileLocator.DRAWER_MENU_BTN,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if drawer_btn is not None:
             logger.info(f"{LogIcon.ACTION} 准备点击文件左上角抽屉菜单按钮...")
-            self.click(_ChatFileLocator.DRAWER_MENU_BTN)
+            self.click_element(drawer_btn, desc="文件左上角抽屉菜单按钮")
             logger.info(f"{LogIcon.ACTION} 点击文件左上角抽屉菜单按钮完成")
             return True
         return False
@@ -388,9 +401,10 @@ class ChatFilePage(ChatPage):
         logger.info(f"{LogIcon.FIND} 准备点击子菜单/分类 Item: {item_name}...")
         # 1. 优先尝试直接在当前页面点击对应名称的卡片/Tab（OPPO ColorOS 模式）
         target_locator = _ChatFileLocator.get_recently_page_top_nav_bar(item_name)
-        if self.is_element_exist(target_locator, timeout=1, raise_exception=False):
+        target_tab = self.find_element(target_locator, timeout=1, raise_exception=False, expect_missing=True)
+        if target_tab is not None:
             logger.info(f"{LogIcon.ACTION} 准备点击分类卡片/Tab: {item_name}...")
-            self.click(target_locator)
+            self.click_element(target_tab, desc=f"分类卡片/Tab {item_name}")
             logger.info(f"{LogIcon.ACTION} 成功直达点击分类卡片/Tab: {item_name}")
             time.sleep(0.2)
             return True
@@ -428,11 +442,12 @@ class ChatFilePage(ChatPage):
     def click_file_search_button(self, timeout: int = 2) -> bool:
         """ 点击文件选择页搜索按钮 """
         logger.info(f"{LogIcon.FIND} 检索文件选择页搜索按钮...")
-        if not self.is_element_exist(_ChatFileLocator.SEARCH_BTN, timeout=timeout):
+        search_btn = self.find_element(_ChatFileLocator.SEARCH_BTN, timeout=timeout, raise_exception=False, expect_missing=True)
+        if search_btn is None:
             logger.error(f"{LogIcon.FAIL} 未找到搜索按钮")
             return False
         logger.info(f"{LogIcon.ACTION} 准备点击文件选择页搜索按钮...")
-        self.click(_ChatFileLocator.SEARCH_BTN)
+        self.click_element(search_btn, desc="文件选择页搜索按钮")
         logger.info(f"{LogIcon.ACTION} 点击文件选择页搜索按钮完成")
         return True
 
@@ -445,8 +460,7 @@ class ChatFilePage(ChatPage):
             logger.error(f"{LogIcon.FAIL} 未找到搜索输入框")
             return False
         logger.info(f"{LogIcon.ACTION} 准备在搜索框中输入文件名: {file_name}...")
-        self.clear_input_element(search_input)
-        search_input.send_keys(file_name)
+        self.send_keys_to_element(search_input, file_name, clear=True)
         logger.info(f"{LogIcon.ACTION} 搜索框输入文件名完成: {file_name}")
         return True
 

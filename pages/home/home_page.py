@@ -168,9 +168,16 @@ class HomePage(BasePage):
     # 主页 - 检查并在存在时安全退出搜索覆盖层
     def exit_search_if_present(self, timeout: int = 1) -> bool:
         """ 主页 - 若当前停留在搜索结果覆盖层，主动点击右侧取消按钮退出搜索回到主会话列表 """
-        if self.is_element_exist(HomeLocator.SEARCH_CANCEL, timeout=timeout):
+        cancel_btn = self.find_element(
+            HomeLocator.SEARCH_CANCEL,
+            condition="clickable",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if cancel_btn is not None:
             logger.info(f"{LogIcon.ACTION} 检测到搜索结果覆盖层，点击右侧取消按钮退出搜索回到主页...")
-            self.click(HomeLocator.SEARCH_CANCEL, force_wait=True)
+            self.click_element(cancel_btn, desc="搜索结果覆盖层取消按钮")
             return True
         return False
 
@@ -260,6 +267,16 @@ class HomePage(BasePage):
         result = self.find_element(HomeLocator.get_conver_by_name(name), timeout=2)
         logger.info(f"{LogIcon.ACTION} 主页 - 获取特定名称会话: {name}")
         return result
+
+    # 主页 - 按名称安全点击指定会话
+    def click_conversation_by_name(self, name: str, timeout: int = 2) -> bool:
+        """主页 - 按会话名称查找并安全点击（封装判空与三端点击加速）。"""
+        conversation = self.find_element(HomeLocator.get_conver_by_name(name), timeout=timeout, raise_exception=False)
+        if conversation is None:
+            logger.warning(f"{LogIcon.WARN} 主页未找到目标会话: 【{name}】")
+            return False
+        self.click_element(conversation, desc=f"主页会话 {name}")
+        return True
 
     # 主页 - 获取第一个会话时间
     def get_conversation_time(self, index: int = 0) -> str:
@@ -484,11 +501,15 @@ class HomePage(BasePage):
 
         # 底部安全边界：底部 EXPAND_MENU 的顶部 Y 坐标；若无则兜底为屏幕高度
         bottom_item = self.find_element(HomeLocator.EXPAND_MENU, timeout=1, raise_exception=False)
-        safe_bottom_boundary = bottom_item.rect['y'] if bottom_item else screen_height
+        safe_bottom_boundary = self.get_element_rect(bottom_item)['y'] if bottom_item else screen_height
 
         # 顶部安全边界：顶部导航标题的底部 Y 坐标，防止顶部遮挡误判
         top_item = self.find_element(HomeLocator.MIDDLE_TITLE, timeout=1, raise_exception=False)
-        safe_top_boundary = (top_item.rect['y'] + top_item.rect['height']) if top_item else 0
+        if top_item:
+            top_rect = self.get_element_rect(top_item)
+            safe_top_boundary = top_rect['y'] + top_rect['height']
+        else:
+            safe_top_boundary = 0
 
         # 2. 动态探查与智能自适应微调
         for attempt in range(max_attempts):
@@ -503,7 +524,7 @@ class HomePage(BasePage):
                 logger.info(f"{LogIcon.FAIL} 当前页未找到会话【{session_name}】，且已限制滑动，跳过。")
                 return False
 
-            element_rect = session_item.rect
+            element_rect = self.get_element_rect(session_item)
             element_top_y = element_rect['y']
             element_bottom_y = element_top_y + element_rect['height']
 
@@ -650,12 +671,12 @@ class HomePage(BasePage):
 
         # 获取折叠条自身在屏幕中的位置（Y 轴）
         try:
-            fold_rect = fold_elem.rect
+            fold_rect = self.get_element_rect(fold_elem)
             fold_bottom = fold_rect.get('y', 0) + fold_rect.get('height', 0)
             # 获取第一个会话项的位置
             first_conver = self.find_element(HomeLocator.CONVERSATION_ITEM, timeout=1, raise_exception=False)
             if first_conver:
-                first_y = first_conver.rect.get('y', 0)
+                first_y = self.get_element_rect(first_conver).get('y', 0)
                 logger.debug(f"{LogIcon.FIND} 折叠条 bottom: {fold_bottom}, 首个会话 y: {first_y}, 置顶数: {fold_count}")
         except Exception:
             pass

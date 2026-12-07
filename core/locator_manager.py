@@ -4,7 +4,6 @@
 """
 import inspect
 import threading
-import os
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional, Tuple, Type
 
@@ -231,13 +230,18 @@ class LocatorPlatformManager:
                     return str(p_attr).strip().lower()
 
                 # 3. 鸿蒙原生驱动判断
-                if hasattr(driver, "is_healthy") or "harmony" in type(driver).__name__.lower():
+                if "harmony" in type(driver).__name__.lower():
                     return "harmonyos"
 
                 # 4. Appium Capabilities 判断
                 caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None)
                 if isinstance(caps, dict):
-                    p_cap = caps.get("platformName") or caps.get("automationName")
+                    p_cap = (
+                        caps.get("platformName")
+                        or caps.get("appium:platformName")
+                        or caps.get("automationName")
+                        or caps.get("appium:automationName")
+                    )
                     if p_cap:
                         p_str = str(p_cap).strip().lower()
                         if p_str in ("harmonyos", "openharmony", "hos"):

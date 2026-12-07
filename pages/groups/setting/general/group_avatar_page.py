@@ -1,4 +1,3 @@
-import time
 from selenium.webdriver.remote.webelement import WebElement
 from core.logger_utils import logger, LogIcon
 from pages.groups.setting.general.group_setting_page import GroupSettingPage

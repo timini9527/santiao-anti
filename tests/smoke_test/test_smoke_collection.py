@@ -13,7 +13,7 @@ from pages.mine.collection.chat_collection_page import ChatCollectionPage
 from pages.home.side_slip_page import SideSlipPage
 from pages.chat_options.images.chat_image_page import ChatImagePage
 from core.logger_utils import logger, LogIcon
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3
+from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3
 from common.toast_enums import ToastMsg
 
 class BaseSmokeCollectionSingle:

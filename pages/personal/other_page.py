@@ -1,7 +1,6 @@
 import re
 import time
 from selenium.common.exceptions import NoSuchElementException
-from locators.common.common_locator import CommonLocator
 from pages.personal.personal_page import PersonalPage
 from locators.personal.personal_locator import _PersonalLocator
 from locators.personal.other_locator import _OtherLocator
@@ -84,8 +83,14 @@ class OtherPage(PersonalPage, CommonPage):
     def get_qrcode_nickname(self) -> str:
         """获取二维码页面显示的昵称"""
         logger.info(f"{LogIcon.ACTION} 获取二维码昵称")
-        if self.is_element_exist(_OtherLocator.ME_QRCODE_NAME, timeout=2):
-            text = self.get_attribute(_OtherLocator.ME_QRCODE_NAME, 'text')
+        name_elem = self.find_element(
+            _OtherLocator.ME_QRCODE_NAME,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if name_elem is not None:
+            text = self.read_element_attr(name_elem, 'text')
             if text:
                 logger.info(f"{LogIcon.SUCCESS} 获取二维码昵称成功: {text}")
                 return text

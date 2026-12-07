@@ -12,7 +12,7 @@ from pages.home.home_page import HomePage
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.chat.setting.chat_setting_page import ChatSettingPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_DISABLE1, PRIVATE_DISABLE2, GROUP_STRATEGY
+from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_DISABLE1, PRIVATE_DISABLE2
 
 
 
@@ -78,10 +78,7 @@ class TestGroupCreate:
                     exclude_names.append(user)
             self.chatPage.click_more_button()
             self.groupCreatePage.wait_for_setting_page_load()
-            friend_headers = self.groupCreatePage.get_friend_headers()
-            if friend_headers and len(friend_headers) >= 2:
-                friend_headers[-2].click()
-            else:
+            if not self.groupCreatePage.click_add_friend_header(is_admin=True, fallback_last=False):
                 logger.warning(f'{LogIcon.WARN} 无法找到添加成员按钮，退出循环')
                 break
             selected_count, clicked_names, initial_new = self.groupCreatePage.select_x_friends_with_exclusion(current_batch_need, exclude_names, initial)

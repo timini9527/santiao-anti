@@ -7,7 +7,7 @@ from pages.main.main_page import MainPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.list.chat_list_page import ChatListPage
 from utils.file_reader.data_loader import load_yaml_data
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3
+from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3
 
 CHAT_DATA = load_yaml_data('chat/chat.yaml').get('test_data')
 

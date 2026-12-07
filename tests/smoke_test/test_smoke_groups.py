@@ -1,7 +1,6 @@
 import pytest
 import allure
 import pytest_check as check
-import time
 from datetime import datetime
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage

@@ -28,8 +28,14 @@ class CommonAlbumPage(BasePage):
         Returns:
             int: 选中的数量
         """
-        if self.is_element_exist(_CommonAlbumLocator.PHOTO_SELECTED_COUNT_TEXT, timeout=2):
-            text = self.get_attribute(_CommonAlbumLocator.PHOTO_SELECTED_COUNT_TEXT, "text")
+        count_elem = self.find_element(
+            _CommonAlbumLocator.PHOTO_SELECTED_COUNT_TEXT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if count_elem is not None:
+            text = self.read_element_attr(count_elem, "text")
             try:
                 count = int(text)
                 logger.info(f"{LogIcon.FIND} [CommonAlbumPage] 当前已选图片数量: {count}")
@@ -126,14 +132,20 @@ class CommonAlbumPage(BasePage):
             status: True 表示勾选，False 表示取消勾选
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备切换“原图”状态为: {status}")
-        if not self.is_element_exist(_CommonAlbumLocator.PHOTO_ORIGINAL_TEXT, timeout=2):
+        original_elem = self.find_element(
+            _CommonAlbumLocator.PHOTO_ORIGINAL_TEXT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if original_elem is None:
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 当前页面不存在“原图”勾选控件，跳过设置")
             return
-            
-        current_status = str(self.get_attribute(_CommonAlbumLocator.PHOTO_ORIGINAL_TEXT, "checked")).lower() == 'true'
+
+        current_status = str(self.read_element_attr(original_elem, "checked")).lower() == 'true'
         if current_status != status:
             logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 执行切换“原图”勾选状态为: {status}")
-            self.click(_CommonAlbumLocator.PHOTO_ORIGINAL_TEXT)
+            self.click_element(original_elem, desc="相册原图勾选控件")
         else:
             logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] “原图”状态已为 {status}，无需重复点击")
         time.sleep(0.5)
@@ -142,12 +154,22 @@ class CommonAlbumPage(BasePage):
     def click_send_or_complete(self) -> None:
         """ 点击右下角“发送/完成”按钮提交选择 """
         logger.info(f"{LogIcon.SUCCESS} 💾 [CommonAlbumPage] 点击【发送/完成】按钮")
-        locator = _CommonAlbumLocator.PHOTO_SEND_TEXT
-        if not self.is_element_exist(locator, timeout=2):
-            locator = _CommonAlbumLocator.PHOTO_SEND_CONTAINER
+        send_elem = self.find_element(
+            _CommonAlbumLocator.PHOTO_SEND_TEXT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if send_elem is None:
+            send_elem = self.find_element(
+                _CommonAlbumLocator.PHOTO_SEND_CONTAINER,
+                timeout=1,
+                raise_exception=False,
+                expect_missing=True,
+            )
 
-        if self.is_element_exist(locator, timeout=1):
-            self.click(locator)
+        if send_elem is not None:
+            self.click_element(send_elem, desc="相册发送/完成按钮")
         else:
             raise RuntimeError("❌ [CommonAlbumPage] 未找到【发送/完成】按钮")
         time.sleep(1)
@@ -165,14 +187,26 @@ class CommonAlbumPage(BasePage):
         logger.info(f"{LogIcon.ACTION} ✂️ [CommonAlbumPage] 确认图片裁剪或保存图片")
         
         # 1. 优先尝试点击右上角完成/操作按钮 (FB_ACTION)
-        if self.is_element_exist(_CommonAlbumLocator.TOP_IV_ACTION_BTN, timeout=2):
+        action_btn = self.find_element(
+            _CommonAlbumLocator.TOP_IV_ACTION_BTN,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if action_btn is not None:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击右上角完成/操作按钮")
-            self.click(_CommonAlbumLocator.TOP_IV_ACTION_BTN)
+            self.click_element(action_btn, desc="右上角完成/操作按钮")
         else:
             # 2. 兜底尝试点击系统或第三方裁剪库的确认按钮（定位器已收口至 _CommonAlbumLocator）
-            if self.is_element_exist(_CommonAlbumLocator.SYSTEM_CROP_CONFIRM_BTN, timeout=2):
+            confirm_btn = self.find_element(
+                _CommonAlbumLocator.SYSTEM_CROP_CONFIRM_BTN,
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if confirm_btn is not None:
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击系统裁剪确认按钮")
-                self.click(_CommonAlbumLocator.SYSTEM_CROP_CONFIRM_BTN)
+                self.click_element(confirm_btn, desc="系统裁剪确认按钮")
             else:
                 logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 未检测到明显的裁剪确认或保存按钮，跳过直接进行下一步")
         time.sleep(1)
@@ -181,9 +215,15 @@ class CommonAlbumPage(BasePage):
     def cancel_crop_action(self) -> None:
         """ 取消图片裁剪操作 """
         logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 准备取消图片裁剪")
-        if self.is_element_exist(_CommonAlbumLocator.SYSTEM_CROP_CANCEL_BTN, timeout=2):
+        cancel_btn = self.find_element(
+            _CommonAlbumLocator.SYSTEM_CROP_CANCEL_BTN,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if cancel_btn is not None:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击裁剪取消按钮")
-            self.click(_CommonAlbumLocator.SYSTEM_CROP_CANCEL_BTN)
+            self.click_element(cancel_btn, desc="裁剪取消按钮")
         else:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 未找到取消按钮，执行物理 Back 返回")
             self.back()
@@ -193,15 +233,28 @@ class CommonAlbumPage(BasePage):
     def click_album_cancel(self) -> None:
         """ 在相册图片选择界面点击取消返回 """
         logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 点击取消/返回退出相册选择")
-        if self.is_element_exist(_CommonAlbumLocator.TOP_BACK_BUTTON, timeout=2):
+        back_btn = self.find_element(
+            _CommonAlbumLocator.TOP_BACK_BUTTON,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if back_btn is not None:
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击左上角返回按钮")
-            self.click(_CommonAlbumLocator.TOP_BACK_BUTTON)
-        elif self.is_element_exist(_CommonAlbumLocator.TOP_IV_BACK_BTN, timeout=2):
-            logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击通用返回按钮")
-            self.click(_CommonAlbumLocator.TOP_IV_BACK_BTN)
+            self.click_element(back_btn, desc="相册左上角返回按钮")
         else:
-            logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行物理 Back 返回")
-            self.back()
+            common_back = self.find_element(
+                _CommonAlbumLocator.TOP_IV_BACK_BTN,
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if common_back is not None:
+                logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击通用返回按钮")
+                self.click_element(common_back, desc="相册通用返回按钮")
+            else:
+                logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 执行物理 Back 返回")
+                self.back()
         time.sleep(1)
 
     # 相册-处理超过张数限制（例如选择超过10张）的弹窗警告
@@ -212,8 +265,14 @@ class CommonAlbumPage(BasePage):
             Tuple[bool, str]: (是否成功拦截并点击确认, 弹窗提示信息)
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 检测是否存在限额弹窗警告")
-        if self.is_element_exist(_CommonAlbumLocator.TV_CONTENT, timeout=2):
-            msg = self.get_attribute(_CommonAlbumLocator.TV_CONTENT, "text")
+        content_elem = self.find_element(
+            _CommonAlbumLocator.TV_CONTENT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if content_elem is not None:
+            msg = self.read_element_attr(content_elem, "text")
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 检测到限额弹窗警告: '{msg}'")
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击限额弹窗确认按钮")
             self.click(_CommonAlbumLocator.BTN_OK)

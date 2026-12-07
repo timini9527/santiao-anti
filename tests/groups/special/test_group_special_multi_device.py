@@ -3,7 +3,7 @@ import allure
 import pytest
 import threading
 import concurrent.futures
-from typing import List, Dict, Tuple, Any, Optional
+from typing import Optional
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from utils.file_reader.data_loader import load_csv_data

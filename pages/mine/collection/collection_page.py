@@ -1,10 +1,7 @@
-import io
 import os
 import time
 from dateutil import parser
 from datetime import datetime
-import imagehash
-from PIL import Image
 from config import DATA_DIR
 from locators.mine.collection.collection_locator import CollectionLocator
 from selenium.common import StaleElementReferenceException
@@ -96,10 +93,11 @@ class CollectionPage(ChatCollectionPage):
                         logger.error(f"{LogIcon.FAIL} 获取详情元素文本失败: {e}")
 
             logger.info(f"{LogIcon.ACTION} 当前屏未满足条件，上滑查找... ({i + 1}/{max_scrolls})")
-            source_before = self.driver.page_source
+            _, source_before = self.is_page_source_changed("")
             self.swipe_page('up', duration=500)
             time.sleep(0.5)
-            if source_before == self.driver.page_source:
+            changed, _ = self.is_page_source_changed(source_before)
+            if not changed:
                 logger.warning(f"{LogIcon.FAIL} 已滑到底部，未找到指定元素")
                 break
         if index == 1:
@@ -269,7 +267,7 @@ class CollectionPage(ChatCollectionPage):
     def _swipe_item_left(self, elem: WebElement) -> bool:
         """ 辅助函数：将特定的收藏卡片项向左侧滑（按屏幕宽度固定比例滑行，兼容极短/极长文本条目） """
         try:
-            rect = getattr(elem, "_ios_cached_rect", None) or elem.rect
+            rect = self.get_element_rect(elem)
             win = self.get_window_size_cached()
             y = int(rect["y"] + rect["height"] * 0.5)
             start_x = int(win["width"] * 0.82)

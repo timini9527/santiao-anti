@@ -1,5 +1,5 @@
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from locators.groups.public_group.public_group_locator import _PublicGroupLocator

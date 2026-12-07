@@ -177,7 +177,9 @@ class GroupBotPage(BasePage):
     def clear_keywords(self) -> None:
         """关键词-清空关键词输入框"""
         logger.info(f"{LogIcon.SETUP} 清空关键词输入框")
-        self.clear_input_element(self.get_keywords_element())
+        element = self.get_keywords_element()
+        if element is not None:
+            self.clear_input_element(element)
 
     # 关键词-若弹窗处于显示状态则取消关闭
     def cancel_keyword_dialog_if_displayed(self) -> None:
@@ -197,6 +199,8 @@ class GroupBotPage(BasePage):
         """关键词-获取关键词输入框中的文本"""
         logger.info(f"{LogIcon.SETUP} 正在获取关键词输入框中文本...")
         element = self.get_keywords_element()
+        if element is None:
+            return ""
         text = self.read_element_attr(element, "text")
         logger.info(f"{LogIcon.SETUP} 获取关键词输入框中文本: {text}")
         return text
@@ -206,8 +210,8 @@ class GroupBotPage(BasePage):
         """关键词-向关键词输入框填入文本"""
         logger.info(f"{LogIcon.SETUP} 向关键词输入框填入文本: {text}")
         element = self.get_keywords_element()
-        self.clear_input_element(element)
-        element.send_keys(text)
+        if element is not None:
+            self.send_keys_to_element(element, text, clear=True)
     
     # 关键词-获取所有关键词所在的行（包含删除图标）的WebElement列表
     def get_keyword_row_element(self, timeout: float | int = 2, raise_exception: bool = True) -> list[WebElement]:
@@ -396,11 +400,19 @@ class GroupBotPage(BasePage):
     # 关键词-点击警告语设置进入警告语页面
     def click_warning_msg_setting(self) -> None:
         """关键词-点击警告语设置进入警告语页面"""
-        is_exist = self.find_element(_GroupBotLocator.TV_CONTENT, timeout=2)
-        if not is_exist:
+        content_elem = self.find_element(
+            _GroupBotLocator.TV_CONTENT,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if content_elem is None:
             self.select_action_rule(rule_name="警告")
-        logger.info(f"{LogIcon.SETUP} 点击进入【警告语】配置列表")
-        self.click(_GroupBotLocator.TV_CONTENT)
+            logger.info(f"{LogIcon.SETUP} 点击进入【警告语】配置列表")
+            self.click(_GroupBotLocator.TV_CONTENT)
+        else:
+            logger.info(f"{LogIcon.SETUP} 点击进入【警告语】配置列表")
+            self.click_element(content_elem, desc="警告语配置入口")
 
     # 关键词-等待警告语面板加载
     def wait_warning_msg_panel(self, timeout: int = 10) -> WebElement | None:
@@ -459,7 +471,7 @@ class GroupBotPage(BasePage):
             logger.warning(f"{LogIcon.SETUP} 警告语面板未加载")
             return msg_texts
             
-        panel_rect = elem.rect
+        panel_rect = self.get_element_rect(elem)
         
         while swipe_max > 0:
             current_elements = self.get_visible_warning_msg_elements(timeout=2)
@@ -531,8 +543,7 @@ class GroupBotPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 输入自定义警告语: {msg}")
         element = self.get_warning_msg_input_element()
         if element:
-            self.clear_input_element(element)
-            element.send_keys(msg)
+            self.send_keys_to_element(element, msg, clear=True)
     
     # 关键词-点击确认按钮
     def click_custom_warning_msg_confirm_btn(self) -> None:
@@ -664,7 +675,7 @@ class GroupBotPage(BasePage):
             logger.warning(f"{LogIcon.SETUP} 警告语面板未加载")
             return
 
-        self.swipe_to_distance(slid_type="down", rect=elem.rect, duration=100)
+        self.swipe_to_distance(slid_type="down", rect=self.get_element_rect(elem), duration=100)
         logger.info(f"{LogIcon.SETUP} 警告语列表向下滑动完成")
 
     # 关键词-获取设置禁言时长文本
@@ -672,10 +683,16 @@ class GroupBotPage(BasePage):
         """关键词-获取设置禁言时长文本"""
         logger.info(f"{LogIcon.SETUP} 正在获取当前设置的禁言时长文本...")
         time.sleep(1)
-        if not self.is_element_exist(_GroupBotLocator.TV_SUMMARY, timeout=2):
+        summary_elem = self.find_element(
+            _GroupBotLocator.TV_SUMMARY,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if summary_elem is None:
             logger.info(f"{LogIcon.SETUP} 未显示禁言时长 summary 元素，可能当前未选择禁言规则")
             return None
-        txt = self.get_attribute(_GroupBotLocator.TV_SUMMARY, "text")
+        txt = self.read_element_attr(summary_elem, "text")
         logger.info(f"{LogIcon.SETUP} 当前设置禁言时长为: {txt}")
         return txt
 
@@ -702,8 +719,14 @@ class GroupBotPage(BasePage):
         # 如果选择器未显示，点击 TV_SUMMARY 以唤起滚轮选择弹窗
         if not picker_visible:
             logger.info(f"{LogIcon.SETUP} 滚轮选择器未显示，尝试点击 TV_SUMMARY 展开")
-            if self.is_element_exist(_GroupBotLocator.TV_SUMMARY, timeout=2):
-                self.click(_GroupBotLocator.TV_SUMMARY)
+            summary_elem = self.find_element(
+                _GroupBotLocator.TV_SUMMARY,
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if summary_elem is not None:
+                self.click_element(summary_elem, desc="禁言时长展开入口")
                 picker_visible = self.is_element_exist(_GroupBotLocator.PICKER_DURATION, timeout=5)
 
         if not picker_visible:
@@ -711,13 +734,16 @@ class GroupBotPage(BasePage):
             return False
 
         picker_element = self.find_element(_GroupBotLocator.PICKER_DURATION)
+        if picker_element is None:
+            logger.error(f"{LogIcon.FAIL} 找不到禁言时长选择器 picker_duration")
+            return False
         options = self.MUTE_DURATION_OPTIONS
 
         if rule_time not in options:
             rule_time = options[0]
         target_index = options.index(rule_time)
 
-        rect = picker_element.rect
+        rect = self.get_element_rect(picker_element)
         slide_distance = int(rect['height'] * 0.18)  # 一格行高约占控件高度 18%
 
         # 1. 确定当前滚轮位置：未知时重置归零至顶端【10分钟】
@@ -780,11 +806,11 @@ class GroupBotPage(BasePage):
             else:
                 logger.info(f"{LogIcon.FAIL} ℹ️ 当前视图中未找到需要切换的限制项，继续滑动扫描")
             
-            last_source = self.driver.page_source
+            _, last_source = self.is_page_source_changed("")
             self.swipe_page(slid_type='up', duration=500)
             time.sleep(0.5)
-            current_source = self.driver.page_source
-            if current_source == last_source:
+            changed, _ = self.is_page_source_changed(last_source)
+            if not changed:
                 logger.info(f"{LogIcon.SUCCESS} 页面已滚动至最底部，停止扫描")
                 break
 
@@ -961,9 +987,7 @@ class GroupBotPage(BasePage):
         # 清空并输入欢迎语内容
         input_field = self.find_element(_GroupBotLocator.WELCOME_INPUT)
         if input_field is not None:
-            self.clear_input_element(input_field)
-            if content:
-                input_field.send_keys(content)
+            self.send_keys_to_element(input_field, content, clear=True)
 
         # 点击完成保存
         logger.info(f"{LogIcon.SETUP} 点击【完成】保存欢迎语")
@@ -992,8 +1016,7 @@ class GroupBotPage(BasePage):
         # 输入文本
         input_field = self.find_element(_GroupBotLocator.TIMED_MSG_INPUT)
         if input_field is not None:
-            self.clear_input_element(input_field)
-            input_field.send_keys(content)
+            self.send_keys_to_element(input_field, content, clear=True)
 
         # 设置时间
         self.click(_GroupBotLocator.TIMED_MSG_TIME_ROW)

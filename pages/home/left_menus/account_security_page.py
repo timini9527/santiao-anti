@@ -1,11 +1,9 @@
-from common.base_page import BasePage
 from pages.common.common_page import CommonPage
 from core.logger_utils import logger, LogIcon
 from locators.home.left_menus.account_security_locator import _AccountSecurityLocator
-import time
 
 
-class AccountSecurityPage(BasePage):
+class AccountSecurityPage(CommonPage):
     """
     账号安全详情页面对象
     入口路径：首页侧边栏 -> 设置中心 (SettingsCenterPage) -> 账号安全 (item_account_security)
@@ -19,13 +17,13 @@ class AccountSecurityPage(BasePage):
     def click_back(self) -> None:
         """账号安全页面点击左上角返回按钮"""
         logger.info(f"{LogIcon.SETUP} 账号安全页面点击左上角返回按钮")
-        CommonPage(self.driver).click_iv_back_button()
+        self.click_iv_back_button()
 
     # 顶部导航 - 获取页面标题文本
     def get_page_title(self) -> str:
         """获取账号安全页面标题文本"""
         logger.info(f"{LogIcon.FIND} 正在获取账号安全页面标题...")
-        title = CommonPage(self.driver).get_top_middle_title()
+        title = self.get_top_middle_title()
         logger.info(f"{LogIcon.SETUP} 获取账号安全页面标题: {title}")
         return title
     
@@ -33,7 +31,7 @@ class AccountSecurityPage(BasePage):
     def click_action_button(self) -> None:
         """账号安全页面点击右上角操作按钮"""
         logger.info(f"{LogIcon.SETUP} 账号安全页面点击右上角操作按钮")
-        CommonPage(self.driver).click_action_button()
+        super().click_action_button()
 
     # ==========================
     # 实名认证

@@ -11,7 +11,7 @@ from pages.groups.setting.notice.group_notice_page import GroupNoticePage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.list.chat_list_page import ChatListPage
 from pages.common.contact_select_page import ContactSelectPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, GROUP_STRATEGY
+from strategy.chat.chat_strategy import GROUP_STRATEGY
 from utils.file_reader.data_loader import load_yaml_data
 
 

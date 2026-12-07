@@ -167,10 +167,7 @@ class TestGroupBotInteraction:
         """内部辅助方法：群主（发送方）进入群设置邀请指定成员重回群聊"""
         self.chatS.click_more_button()
         self.settingS.wait_for_setting_page_load()
-        friend_headers = self.settingS.get_friend_headers()
-        if friend_headers and len(friend_headers) >= 2:
-            friend_headers[-2].click()
-        else:
+        if not self.settingS.click_add_friend_header(is_admin=True, fallback_last=False):
             raise Exception("❌ 未找到群详情页面的添加成员【+】按钮")
         
         # self.sessionSelectS.wait_for_session_page_load() # TODO: 这里需要加

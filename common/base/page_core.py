@@ -21,7 +21,7 @@ class BasePageCore:
         plat = getattr(driver, "_platform_name", None)
         if plat:
             return str(plat).strip().lower()
-        if hasattr(driver, "is_healthy") or "harmony" in type(driver).__name__.lower():
+        if "harmony" in type(driver).__name__.lower():
             return "harmonyos"
         caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None)
         if isinstance(caps, dict):

@@ -2,7 +2,6 @@ from typing import Union, List, Optional
 from common.base_page import BasePage
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
 from core.logger_utils import logger, LogIcon
-from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
 from business_helpers.verify_color import VerifyColor
 import time
@@ -116,11 +115,10 @@ class RemarkSettingPage(BasePage):
             if index < len(elems):
                 elem = elems[index]
                 self.click_element(elem)
-                self.clear_input_element(elem)
                 if by_action:
-                    self.send_keys_by_actions(elem, phone)
+                    self.send_keys_by_actions(elem, phone, clear=True)
                 else:
-                    elem.send_keys(phone)
+                    self.send_keys_to_element(elem, phone, clear=True)
                 return True
             logger.error(f"{LogIcon.FAIL} 好友资料页 - 电话输入框索引溢出: {index} >= {len(elems)}")
             return False
@@ -518,8 +516,9 @@ class RemarkSettingPage(BasePage):
         """ 共同群聊 - 点击指定名称的共同群聊 """
         logger.info(f"{LogIcon.SETUP} 准备点击共同群聊: '{group_name}'")
         locator = _ContactDetailLocator.get_common_group_by_name(group_name)
-        if self.is_element_exist(locator, timeout=2):
-            self.click(locator)
+        group_elem = self.find_element(locator, timeout=2, raise_exception=False, expect_missing=True)
+        if group_elem is not None:
+            self.click_element(group_elem, desc=f"共同群聊 {group_name}")
             logger.info(f"{LogIcon.SETUP} 共同群聊 - 成功点击共同群聊: '{group_name}'")
             return True
         logger.error(f"{LogIcon.FAIL} 未找到共同群聊: '{group_name}'")

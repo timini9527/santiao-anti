@@ -1,10 +1,8 @@
 from rapidocr_onnxruntime import RapidOCR
 from core.logger_utils import logger, LogIcon
-from common.base_page import BasePage as BP
 import threading
-import time
 import os
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 from PIL import Image
 
 
@@ -17,10 +15,19 @@ class OcrUtils:
     _shared_ocr: Optional[RapidOCR] = None
     _ocr_lock = threading.Lock()
 
-    def __init__(self, driver):
+    def __init__(self, driver: Any, base_page: Optional[Any] = None) -> None:
         self.driver = driver
-        self._base_page = BP(driver)
+        self._base_page_instance: Optional[Any] = base_page
         self._last_image_size: Optional[Tuple[int, int]] = None
+
+    @property
+    def _base_page(self) -> Any:
+        """按需懒加载 BasePage 实例，避免仅识别文字时在 BasePage 内部重复构造。"""
+        if self._base_page_instance is None:
+            from common.base_page import BasePage
+
+            self._base_page_instance = BasePage(self.driver)
+        return self._base_page_instance
 
     def _pixel_to_driver_point(self, px: float, py: float) -> Tuple[float, float]:
         """

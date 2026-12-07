@@ -8,8 +8,8 @@ from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.home.left_menus.privacy_protection_page import PrivacyProtectionPage
 from pages.chat.core.chat_long_press_page import ChatLongPressPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY, PRIVATE_USER2, GROUP_STRATEGY2
-from utils.data_loader import resolve_login_vars
+from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY, PRIVATE_USER2
+from utils.account_pool import resolve_login_vars
 
 @allure.epic('IM核心功能测试')
 @allure.feature('聊天模块-单聊设置')
@@ -93,7 +93,7 @@ class TestChatSetting:
             )
             check.is_in('******', content, '❌ 聊天密码未生效，内容未加密')
         with allure.step('4、重新进入单聊输入聊天密码'):
-            self.homePage.get_conversation_by_name(chat_strategy.name).click()
+            assert self.homePage.click_conversation_by_name(chat_strategy.name), f'❌ 主页未找到加密会话: {chat_strategy.name}'
             self.homePage.input_chat_password('111111')
         with allure.step('5、获取新的聊天密码开关状态'):
             self.chatSettingPage.click_more_button()

@@ -1,6 +1,5 @@
 import pytest
 import allure
-import time
 from datetime import datetime, timedelta
 import pytest_check as check
 from pages.chat.core.chat_page import ChatPage

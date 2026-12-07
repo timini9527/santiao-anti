@@ -1,9 +1,8 @@
 import time
-from typing import Optional, List, Tuple
+from typing import Optional
 from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
-from locators.common.common_locator import CommonLocator
 from locators.moments.moments_locator import _MomentsLocator
 
 
@@ -177,9 +176,14 @@ class MomentsPage(BasePage):
     def click_new_message(self, raise_exception: bool = True) -> None:
         """ 动态 - 点击新消息提醒 """
         logger.info(f"{LogIcon.SETUP} 准备点击新消息提醒")
-        if self.is_element_exist(_MomentsLocator.TV_NEW_MESSAGE_TEXT, raise_exception=raise_exception):
+        remind_elem = self.find_element(
+            _MomentsLocator.TV_NEW_MESSAGE_TEXT,
+            raise_exception=raise_exception,
+            expect_missing=not raise_exception,
+        )
+        if remind_elem is not None:
             logger.info(f"{LogIcon.ACTION} 点击新消息提醒")
-            self.click(_MomentsLocator.TV_NEW_MESSAGE_TEXT)
+            self.click_element(remind_elem, desc="朋友圈新消息提醒")
         else:
             logger.warning(f"{LogIcon.WARN} 未找到新消息提醒")
 
@@ -206,9 +210,15 @@ class MomentsPage(BasePage):
         """ 动态 - 尝试发布空内容，返回是否仍停留在发布编辑页 """
         logger.info(f"{LogIcon.SETUP} 尝试发布空内容")
         self.click_post_moments()
-        if self.is_element_exist(_MomentsLocator.TV_SEND, timeout=1, raise_exception=False):
+        send_btn = self.find_element(
+            _MomentsLocator.TV_SEND,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if send_btn is not None:
             logger.info(f"{LogIcon.SETUP} 点击发送空内容按钮")
-            self.click(_MomentsLocator.TV_SEND)
+            self.click_element(send_btn, desc="朋友圈发送空内容按钮")
             time.sleep(1)
         is_still_editing = self.is_publish_editor_displayed()
         logger.info(f"{LogIcon.FIND} 空内容发表后是否仍停留编辑页: {is_still_editing}")

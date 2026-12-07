@@ -33,8 +33,8 @@ class GestureBase(ElementBase):
                 logger.warning(f"{LogIcon.WARN} 未能获取到足够的元素进行布局计算")
                 return {}
 
-            c_rect = container.rect
-            i_rect = item.rect
+            c_rect = self.get_element_rect(container)
+            i_rect = self.get_element_rect(item)
 
             # 核心几何计算
             pkg_per_row = c_rect["width"] // i_rect["width"]
@@ -65,7 +65,7 @@ class GestureBase(ElementBase):
         :param element: 目标元素
         :return: (x, y) 坐标元组
         """
-        rect = element.rect
+        rect = self.get_element_rect(element)
         return int(rect["x"] + rect["width"] / 2), int(rect["y"] + rect["height"] / 2)
 
     @allure.step("通过坐标进行点击: {x}, {y}")
@@ -104,14 +104,11 @@ class GestureBase(ElementBase):
             logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 原生长按失败: {e}，尝试 W3C Action 坐标长按")
             try:
                 x, y = self.get_element_center(found_ele)
-                actions = ActionBuilder(self.driver)
-                finger = PointerInput(interaction.POINTER_TOUCH, "finger")
-                actions.add_device(finger)
-
-                actions.pointer_action.move_to_location(x, y)
-                actions.pointer_action.pointer_down()
-                actions.pointer_action.pause(hold_time / 1000.0)
-                actions.pointer_action.pointer_up()
+                actions, _ = self.init_w3c_actions()
+                actions.w3c_actions.pointer_action.move_to_location(x, y)
+                actions.w3c_actions.pointer_action.pointer_down()
+                actions.w3c_actions.pointer_action.pause(hold_time / 1000.0)
+                actions.w3c_actions.pointer_action.pointer_up()
                 actions.perform()
                 logger.info(f"{LogIcon.SUCCESS} [{self._platform_name}] 使用 W3C Action 坐标长按成功")
             except Exception as w3c_err:
@@ -216,7 +213,7 @@ class GestureBase(ElementBase):
         try:
             if click_elem:
                 # 1. 获取元素的坐标矩形区域 (x, y, width, height)
-                rect = click_elem.rect
+                rect = self.get_element_rect(click_elem)
                 if not rect or rect.get("width", 0) <= 0 or rect.get("height", 0) <= 0:
                     raise ValueError(f"元素矩形区域无效，无法计算中心坐标: {rect}")
                 # 2. 计算元素的中心点坐标
@@ -230,15 +227,6 @@ class GestureBase(ElementBase):
                 return
 
             logger.info(f"{LogIcon.ACTION} 模拟手指点击屏幕坐标: ({center_x}, {center_y})")
-
-            if getattr(self.driver, "supports_native_gestures", False):
-                # HarmonyDriver 不实现 W3C execute 协议，直接使用设备原生坐标手势。
-                self.driver.tap(
-                    [(int(center_x), int(center_y))],
-                    duration=duration,
-                )
-                logger.info(f"{LogIcon.SUCCESS} 鸿蒙原生坐标点击执行完毕")
-                return
 
             if self._platform_name == "harmonyos":
                 # appium-harmonyos-driver 将 W3C ActionChains 当作局部 swipe 处理，点击需走原生 mobile 手势绕开 Component.click 5s Idle 等待
@@ -256,6 +244,14 @@ class GestureBase(ElementBase):
                 logger.info(f"{LogIcon.SUCCESS} 鸿蒙原生手势坐标点击执行完毕: ({tap_x}, {tap_y})")
                 return
 
+            if self._platform_name == "ios" and duration < 500:
+                self.driver.execute_script(
+                    "mobile: tap",
+                    {"x": round(float(center_x), 1), "y": round(float(center_y), 1)},
+                )
+                logger.info(f"{LogIcon.SUCCESS} [ios] mobile: tap 坐标点击执行完毕: ({center_x:.1f}, {center_y:.1f})")
+                return
+
             # 3. 使用 W3C ActionChains 执行物理点击 (兼容 Appium 2.x)
             actions, _ = self.init_w3c_actions()
             actions.w3c_actions.pointer_action.move_to_location(center_x, center_y)
@@ -267,9 +263,6 @@ class GestureBase(ElementBase):
             logger.info(f"{LogIcon.SUCCESS} 坐标强点执行完毕")
 
         except Exception as e:
-            if getattr(self.driver, "supports_native_gestures", False):
-                # 原生动作结果未知时禁止再调用 click()，避免一次操作被重复注入。
-                raise
             logger.warning(f"{LogIcon.WARN} 坐标强点失败，尝试退回原生 click() 兜底: {e}")
             if click_elem:
                 click_elem.click()
@@ -313,7 +306,7 @@ class GestureBase(ElementBase):
                 for el in children:
                     try:
                         text = self.read_element_attr(el, "text")
-                        y = (el.rect or {}).get("y", 0)
+                        y = self.get_element_rect(el).get("y", 0)
                         features.append(f"{text}_{y}")
                     except Exception:
                         continue
@@ -342,16 +335,6 @@ class GestureBase(ElementBase):
         :param duration: 滑动持续时间，默认 500 毫秒
         :param toptime: 按下起点后的短暂贴合停顿时间(ms)，默认 50 毫秒（严防触发 Android 500ms 长按阈值）
         """
-        if getattr(self.driver, "supports_native_gestures", False):
-            # 鸿蒙走原生滑动，避免 Selenium ActionBuilder 调用不存在的 execute 接口。
-            logger.info(
-                f"{LogIcon.ACTION} 鸿蒙原生滑动: ({start_x}, {start_y}) -> "
-                f"({end_x}, {end_y}) | 时长: {duration}ms"
-            )
-            self.driver.swipe(start_x, start_y, end_x, end_y, duration)
-            time.sleep(0.1)
-            return
-
         if self._platform_name == "harmonyos":
             # appium-harmonyos-driver 的 performActions 仅识别 pointer id='touch'（ActionChains 默认为 'finger' 会静默空跑），
             # 且底层 uidriver.swipe 第 5 参数为滑动速度 speed (px/s)，需由滑动距离与 duration(ms) 换算。
@@ -465,7 +448,13 @@ class GestureBase(ElementBase):
         """元素内滑动：提取元素物理 rect 后转交 swipe_to_distance 处理。"""
         if element is None:
             raise ValueError("必须提供有效的元素对象")
-        self.swipe_to_distance(slid_type=slid_type, rect=element.rect, duration=duration, times=1, toptime=toptime)
+        self.swipe_to_distance(
+            slid_type=slid_type,
+            rect=self.get_element_rect(element),
+            duration=duration,
+            times=1,
+            toptime=toptime,
+        )
 
     @allure.step("以指定固定区域(rect)的偏移中心点为起滑基准，按给定的 X/Y 偏移量进行精确滑动")
     def swipe_by_offset(

@@ -459,7 +459,7 @@ class AvatarPage(PersonalPage, CommonPage):
         avatar = self.find_element(self.ME_AVATAR)
         if avatar is not None:
             logger.info(f"{LogIcon.CAMERA} 点击头像入口")
-            self.click(self.ME_AVATAR)
+            self.click_element(avatar, desc="个人头像入口")
         self.take_photos_1_retry()
 
     # 头像 - 重新从相册选取照片
@@ -477,7 +477,7 @@ class AvatarPage(PersonalPage, CommonPage):
         avatar = self.find_element(self.ME_AVATAR)
         if avatar is not None:
             logger.info(f"{LogIcon.CAMERA} 点击头像入口")
-            self.click(self.ME_AVATAR)
+            self.click_element(avatar, desc="个人头像入口")
         self.take_select_photo_retry()
 
     # 头像 - 点击保存头像

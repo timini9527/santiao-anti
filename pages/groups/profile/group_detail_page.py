@@ -1,7 +1,5 @@
-import time
 import re
-from typing import List, Optional
-from selenium.webdriver.remote.webelement import WebElement
+from typing import Optional
 from common.base_page import BasePage
 from locators.groups.profile.group_detail_locator import _GroupDetailLocator
 from core.logger_utils import logger, LogIcon

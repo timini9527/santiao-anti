@@ -1,6 +1,5 @@
 import pytest
 import allure
-import time
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage

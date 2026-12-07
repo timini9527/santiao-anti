@@ -11,7 +11,7 @@ from pages.groups.setting.manager.group_manager_page import GroupManagerPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.list.chat_list_page import ChatListPage
 from pages.common.contact_select_page import ContactSelectPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, GROUP_STRATEGY
+from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY
 
 @allure.epic('IM核心功能测试')
 @allure.feature('群聊模块-群管理')

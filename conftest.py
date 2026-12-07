@@ -7,12 +7,9 @@ except Exception:
     pass
 
 import os
-import sys
 import pytest
-import time
 import yaml
 import allure
-import socket
 from core.driver_factory import DriverFactory
 from pages.main.main_page import MainPage
 from core.logger_utils import logger, LogIcon

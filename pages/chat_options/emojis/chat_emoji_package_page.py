@@ -163,14 +163,13 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
             logger.info(f"{LogIcon.FIND} 滑动到表情包面板底部以获取最后一个贴图...")
             package_container = self._get_package_container()
             
-            current_source = self.driver.page_source
+            _, current_source = self.is_page_source_changed("")
             for _ in range(5):
                 self.swipe_on_element(package_container, 'up', duration=500)
-                new_source = self.driver.page_source
-                if new_source == current_source:
+                changed, current_source = self.is_page_source_changed(current_source)
+                if not changed:
                     logger.info(f"{LogIcon.ACTION} 已到达面板底部，停止滑动")
                     break
-                current_source = new_source
             bottom_emojis = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
             if not bottom_emojis:
                 logger.error(f"{LogIcon.FAIL} 滑动到底部后未找到任何贴图")
@@ -341,8 +340,11 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         :param count: 期望添加的数量
         :return: (成功添加的个数, 每个 index 的状态字典 {"item_1": True, "item_2": False})
         """
-        from pages.chat.core.chat_page import ChatPage
+        from pages.chat.core.chat_long_press_page import ChatLongPressPage
         from pages.common.common_page import CommonPage
+
+        long_press_page = ChatLongPressPage(self.driver)
+        common_page = CommonPage(self.driver)
         
         target_elems = emoji_pkg_elems[:count]
         logger.info(f"{LogIcon.ACTION} 准备长按添加表情，目标件数: {count}，实际可用件数: {len(target_elems)}")
@@ -357,12 +359,12 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 self.long_press_action(emoji_pkg_elem)
                 
                 # 2. 点击添加到表情面板 (弹窗操作)
-                ChatPage(self.driver).click_add_emoji()
+                long_press_page.click_add_emoji()
                 
                 # 3. 结果验证机制：通过抓取 Toast 进行立即判定
                 # 注意：如果 Toast 抛出异常没截取到，使用 try 保护以免整个 loop 被阻断
                 try:
-                    toast_text = CommonPage(self.driver).get_toast_message_common()
+                    toast_text = common_page.get_toast_message_common()
                 except Exception as e:
                     toast_text = None
                     logger.debug(f"{LogIcon.FIND} 未能抓取到 Toast，可能是隐藏过快: {e}")
@@ -430,8 +432,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
             
             if is_changed:
                 # 策略优化：同一排高度一致且对齐，只需校验首个元素即可决定是否处理整行
-                first_it = pkg_items[0]
-                if abs(first_it.rect['height'] - pkg_height) <= 10 and first_it.rect['y'] >= container_top_y - 5:
+                first_rect = self.get_element_rect(pkg_items[0])
+                if abs(first_rect['height'] - pkg_height) <= 10 and first_rect['y'] >= container_top_y - 5:
                     pkg_click_items = pkg_items[:pkg_per_row]
                 else:
                     logger.info(f"{LogIcon.STEP} Step {step+1}: 首排处于边缘区域，跳过以待滑动对齐")

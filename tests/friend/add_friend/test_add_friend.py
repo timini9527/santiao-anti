@@ -1,6 +1,5 @@
 import allure
 import pytest
-import time
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
@@ -8,7 +7,7 @@ from pages.home.home_page import HomePage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
 from pages.common.contact_select_page import ContactSelectPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3, PRIVATE_USER4
+from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3, PRIVATE_USER4
 from common.toast_enums import ToastMsg
 
 @allure.epic('IM核心功能测试')

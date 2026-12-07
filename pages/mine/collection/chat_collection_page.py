@@ -1,11 +1,9 @@
 import time
-import datetime
 from appium.webdriver.webelement import WebElement
 from locators.mine.collection.collection_locator import CollectionLocator
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
-from dateutil import parser
 
 
 

@@ -67,9 +67,15 @@ class ChatSettingPage(ChatPage):
     def click_search_chat_record(self) -> None:
         """点击查找聊天记录（自适应：群聊快捷【搜索记录】与私聊【查找聊天记录】）"""
         logger.info(f"{LogIcon.FIND} ChatSettingPage - 准备点击查找聊天记录...")
-        if self.is_element_exist(ChatSettingLocator.GROUP_QUICK_SEARCH, timeout=1, raise_exception=False):
+        quick_search = self.find_element(
+            ChatSettingLocator.GROUP_QUICK_SEARCH,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if quick_search is not None:
             logger.info(f"{LogIcon.FIND} ChatSettingPage - 准备点击群聊快捷【搜索记录】...")
-            self.click(ChatSettingLocator.GROUP_QUICK_SEARCH)
+            self.click_element(quick_search, desc="群聊快捷【搜索记录】")
             logger.info(f"{LogIcon.FIND} ChatSettingPage - 点击群聊快捷【搜索记录】已完成")
         else:
             logger.info(f"{LogIcon.FIND} ChatSettingPage - 准备点击私聊【查找聊天记录】...")
@@ -99,9 +105,15 @@ class ChatSettingPage(ChatPage):
     def click_switch_top(self) -> None:
         """点击置顶聊天（自适应：群聊快捷置顶块 quick_pin 与私聊 CheckBox）"""
         logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 准备点击置顶聊天...")
-        if self.is_element_exist(ChatSettingLocator.GROUP_QUICK_PIN, timeout=1, raise_exception=False):
+        quick_pin = self.find_element(
+            ChatSettingLocator.GROUP_QUICK_PIN,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if quick_pin is not None:
             logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 点击群聊快捷【置顶聊天/取消置顶】")
-            self.click(ChatSettingLocator.GROUP_QUICK_PIN)
+            self.click_element(quick_pin, desc="群聊快捷【置顶聊天/取消置顶】")
         else:
             logger.info(f"{LogIcon.ACTION} 🎚️ [Action] ChatSettingPage - 切换私聊【置顶聊天】")
             self.click(ChatSettingLocator.SETTING_TOP_CHAT_BTN, timeout=1)

@@ -1,5 +1,5 @@
 import time
-from typing import Any, List, Tuple, Union, Optional
+from typing import Any, List, Tuple, Optional
 from selenium.webdriver.remote.webelement import WebElement
 
 from common.base_page import BasePage
@@ -37,7 +37,7 @@ class ChatEmojiPanelBase(BasePage):
         panel_elem = self.find_element(_ChatEmojiLocator.EMOJI_PANEL_IN, 'visibility', timeout=3)
         if not panel_elem:
             raise RuntimeError("表情面板未能加载")
-        return panel_elem, panel_elem.rect
+        return panel_elem, self.get_element_rect(panel_elem)
 
     # [内部方法] 获取已下载表情包容器
     def _get_package_container(self) -> WebElement:
@@ -164,7 +164,7 @@ class ChatEmojiPanelBase(BasePage):
     # [内部方法] 绝对坐标点击（用于精准点击表情）
     def _click_single_emoji(self, element: WebElement) -> None:
         """ 计算坐标并点击指定的表情元素 """
-        rect = element.rect
+        rect = self.get_element_rect(element)
         click_x = rect['x'] + 5
         click_y = rect['y'] + 5
         logger.info(f"{LogIcon.ACTION} 准备点击表情，坐标: ({click_x}, {click_y})")
@@ -182,7 +182,7 @@ class ChatEmojiPanelBase(BasePage):
         logger.info(f"{LogIcon.FIND} 执行动态对齐滑动表情...")
         if parent_elem is None:
             raise ValueError("请提供有效的父元素和子元素对象")
-        p_rect = parent_elem.rect
+        p_rect = self.get_element_rect(parent_elem)
 
         # 获取所有表情外层容器元素与度量区域
         def get_grid_metrics() -> tuple[WebElement, dict]:
@@ -190,12 +190,12 @@ class ChatEmojiPanelBase(BasePage):
             grid_emoji = self.find_element(_ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2)
             if grid_emoji is None:
                 raise ValueError("未定位到所有表情外层容器元素")
-            c_rect = grid_emoji.rect
+            c_rect = self.get_element_rect(grid_emoji)
             logger.info(f"{LogIcon.ACTION} 父元素区域：{p_rect['x'], p_rect['y'], p_rect['width'], p_rect['height']}")
             logger.info(f"{LogIcon.ACTION} 子元素区域：{c_rect['x'], c_rect['y'], c_rect['width'], c_rect['height']}")
             return grid_emoji, c_rect
 
-        _, c_rect = get_grid_metrics()
+        grid_emoji, c_rect = get_grid_metrics()
         distance = c_rect['y'] - p_rect['y']
         gu_size = c_rect.get('height')
 
@@ -222,7 +222,7 @@ class ChatEmojiPanelBase(BasePage):
         else:
             final_emoji = self.find_element(_ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2)
             logger.warning(f"{LogIcon.WARN} 警告: 达到最大微调次数 {max_adjust}，可能仍有轻微偏差，偏移量: {distance}px")
-            return final_emoji, final_emoji.rect if final_emoji else ({'x': 0, 'y': 0, 'width': 0, 'height': 0})
+            return final_emoji, self.get_element_rect(final_emoji) if final_emoji else ({'x': 0, 'y': 0, 'width': 0, 'height': 0})
 
     # [内部方法] 基础滑动（用于滑动表情）
     def _swipe_to_distance_2(self, slid_type: str = "up", parent_rect: Optional[dict] = None, child_rect: Optional[dict] = None, duration: int = 400) -> None:
@@ -369,8 +369,8 @@ class ChatEmojiPanelBase(BasePage):
                 
             if is_changed:
                 # 校验首排是否合格，合格则累加一行
-                first_it = current_items[0]
-                if abs(first_it.rect['height'] - pkg_height) <= 10 and first_it.rect['y'] >= container_top_y - 5:
+                first_rect = self.get_element_rect(current_items[0])
+                if abs(first_rect['height'] - pkg_height) <= 10 and first_rect['y'] >= container_top_y - 5:
                     new_found = len(current_items[:pkg_per_row])
                 else:
                     logger.debug(f"{LogIcon.FIND} Step {step+1}: 首排边缘偏移，本轮不计数")

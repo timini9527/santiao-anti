@@ -4,7 +4,6 @@ from typing import Optional
 from core.logger_utils import logger, LogIcon
 from common.base_page import BasePage
 from appium.webdriver.webelement import WebElement
-from appium.webdriver.common.appiumby import AppiumBy
 from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
 
 class GroupSettingPage(BasePage):
@@ -62,13 +61,15 @@ class GroupSettingPage(BasePage):
         return elements
 
     # 群成员-点击群成员头像【+】按钮 (管理员/群主倒数第二个为+号，非管理员倒数第一个为+号)
-    def click_add_friend_header(self, is_admin: Optional[bool] = None) -> None:
+    def click_add_friend_header(self, is_admin: Optional[bool] = None, fallback_last: bool = True) -> bool:
         """
         点击群成员【+】添加成员按钮
         - 默认或具有群主/管理员权限时：倒数第二个为【+】按钮 (存在【-】移除按钮)
         - 非管理员权限时：倒数第一个为【+】按钮 (无【-】移除按钮)
         
         :param is_admin: 是否为群主或管理员权限。若为 None 则优先根据页面【群管理】入口自动识别；未识别到时默认视为 True。
+        :param fallback_last: 管理员模式下头像数量不足 2 个时是否容错点击末尾按钮，默认 True。
+        :return: 是否成功点击到【+】添加成员按钮。
         """
         logger.info(f"{LogIcon.SETUP} 点击群成员【+】添加成员按钮")
         if is_admin is None:
@@ -78,16 +79,20 @@ class GroupSettingPage(BasePage):
         headers = self.get_friend_headers()
         if not headers:
             logger.warning(f"{LogIcon.WARN} 群成员头像列表为空，未能点击【+】按钮")
-            return
+            return False
 
         target_index = -2 if is_admin else -1
         if abs(target_index) <= len(headers):
             self.click_element(headers[target_index], desc="群成员【+】添加成员按钮")
             role_desc = "群主/管理员(倒数第2个)" if is_admin else "非管理员(倒数第1个)"
             logger.info(f"{LogIcon.SUCCESS} 已按【{role_desc}】点击群成员【+】添加成员按钮")
-        else:
+            return True
+        if fallback_last:
             self.click_element(headers[-1], desc="群成员末尾头像按钮")
             logger.info(f"{LogIcon.SUCCESS} 成员头像数量仅 {len(headers)} 个，容错点击末尾头像按钮")
+            return True
+        logger.warning(f"{LogIcon.WARN} 群成员头像数量不足 ({len(headers)} 个)，未找到添加成员【+】按钮")
+        return False
 
     # 群成员-点击群成员头像【-】移除成员按钮
     def click_remove_friend_header(self) -> None:
@@ -282,25 +287,49 @@ class GroupSettingPage(BasePage):
     def click_clear_group_chat_message(self) -> None:
         """点击【清空聊天记录】（若未展示可先点击更多菜单）"""
         logger.info(f"{LogIcon.SUCCESS} 点击【清空聊天记录】")
-        if not self.is_element_exist(_GroupSettingLocator.GROUP_MORE_CLEAR_CHAT, timeout=1, raise_exception=False):
+        clear_btn = self.find_element(
+            _GroupSettingLocator.GROUP_MORE_CLEAR_CHAT,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if clear_btn is None:
             self.click_quick_more()
-        self.click(_GroupSettingLocator.GROUP_MORE_CLEAR_CHAT)
+            self.click(_GroupSettingLocator.GROUP_MORE_CLEAR_CHAT)
+        else:
+            self.click_element(clear_btn, desc="【清空聊天记录】")
 
     # 更多操作-点击【删除并退出】
     def click_delete_and_out(self) -> None:
         """点击【删除并退出】（若未展示可先点击更多菜单）"""
         logger.info(f"{LogIcon.SUCCESS} 点击【删除并退出】")
-        if not self.is_element_exist(_GroupSettingLocator.GROUP_MORE_DELETE_EXIT, timeout=1, raise_exception=False):
+        exit_btn = self.find_element(
+            _GroupSettingLocator.GROUP_MORE_DELETE_EXIT,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if exit_btn is None:
             self.click_quick_more()
-        self.click(_GroupSettingLocator.GROUP_MORE_DELETE_EXIT)
+            self.click(_GroupSettingLocator.GROUP_MORE_DELETE_EXIT)
+        else:
+            self.click_element(exit_btn, desc="【删除并退出】")
 
     # 更多操作-点击【举报】群聊
     def click_report_group(self) -> None:
         """点击【举报】群聊"""
         logger.info(f"{LogIcon.SUCCESS} 点击【举报】群聊")
-        if not self.is_element_exist(_GroupSettingLocator.GROUP_MORE_REPORT, timeout=1, raise_exception=False):
+        report_btn = self.find_element(
+            _GroupSettingLocator.GROUP_MORE_REPORT,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if report_btn is None:
             self.click_quick_more()
-        self.click(_GroupSettingLocator.GROUP_MORE_REPORT)
+            self.click(_GroupSettingLocator.GROUP_MORE_REPORT)
+        else:
+            self.click_element(report_btn, desc="【举报】群聊")
     
     # 群设置 - 点击群成员列表
     def click_to_member_list(self) -> None:

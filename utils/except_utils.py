@@ -1,9 +1,5 @@
-import os
-import time
 import inspect
-import re
 from functools import wraps
-import allure
 from selenium.common.exceptions import (
     NoSuchElementException,
     TimeoutException,
@@ -14,59 +10,23 @@ from core.logger_utils import logger, LogIcon
 
 
 # ==========================================
-# 辅助函数：抽取独立的截图逻辑，保持装饰器整洁
-# ==========================================
-def _take_screenshot_on_failure(driver, locator):
-    """发生异常时，保存本地截图并附加到 Allure 报告"""
-    try:
-        # 1. 生成安全的文件名 (去掉特殊符号)
-        clean_locator = re.sub(r'[^a-zA-Z0-9_]', '_', str(locator))
-        nowtime = time.strftime("%Y-%m-%d_%H%M%S")
-        file_name = f"Error_{nowtime}_{clean_locator[:30]}.png"  # 限制文件名长度
-
-        # 2. 附加到 Allure 报告 (直接取二进制，不用存本地也能传)
-        png_data = driver.get_screenshot_as_png()
-        allure.attach(
-            png_data,
-            name=f"失败截图: {clean_locator}",
-            attachment_type=allure.attachment_type.PNG,
-        )
-        # 3. 保存到本地 (可选，根据你的需求保留)
-        from config import SCREENSHOT_DIR
-        screenshot_dir = str(SCREENSHOT_DIR)
-        os.makedirs(screenshot_dir, exist_ok=True)
-        file_path = os.path.join(screenshot_dir, file_name)
-        with open(file_path, "wb") as screenshot_file:
-            screenshot_file.write(png_data)
-
-        logger.info(f"{LogIcon.CAMERA} 已保存异常截图至: {file_path}")
-    except (HTTPError, WebDriverException) as e:
-        logger.warning(f"{LogIcon.FAIL} 自动截图失败: {e}")
-        raise
-
-
-# ==========================================
 # 内部辅助函数：从被装饰函数的参数中解析公共参数
 # ==========================================
-def _extract_common_args(func, self_arg, args, kwargs):
+def _extract_common_args(sig, self_arg, args, kwargs):
     """
     统一解析被装饰方法的参数，提取 locator / raise_exception / expect_missing
-    :param func: 被装饰的原始函数
+    :param sig: 装饰阶段预解析并缓存的 inspect.Signature 对象
     :param self_arg: 实例对象 (即 self)
     :param args: 位置参数
     :param kwargs: 关键字参数
     :return: (locator, raise_exception, expect_missing) 元组
     """
-    sig = inspect.signature(func)
     bound_args = sig.bind(self_arg, *args, **kwargs)
     bound_args.apply_defaults()
 
     locator = bound_args.arguments.get('locator', '未知定位符')
     raise_err = bound_args.arguments.get('raise_exception', True)
     expect_missing = bound_args.arguments.get('expect_missing', False)
-    # timeout = bound_args.arguments.get('timeout', 10)
-
-    # return locator, raise_err, expect_missing, timeout
     return locator, raise_err, expect_missing
 
 
@@ -87,9 +47,11 @@ def catch_exception(func):
     │ 任意             │ True           │ INFO 日志 (预期缺失) + 返回 None     │
     └──────────────────┴────────────────┴───────────────────────────────────────┘
     """
+    sig = inspect.signature(func)
+
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        locator, raise_err, expect_missing = _extract_common_args(func, self, args, kwargs)
+        locator, raise_err, expect_missing = _extract_common_args(sig, self, args, kwargs)
 
         try:
             return func(self, *args, **kwargs)
@@ -104,10 +66,8 @@ def catch_exception(func):
                 logger.warning(f"{LogIcon.WARN} 元素未找到 (静默模式开启): {locator}")
                 return None
 
-            # 场景 3：默认模式 → 真正的异常，记 ERROR + 截图
+            # 场景 3：默认模式 → 记 ERROR 日志并返回 None（规避底层探测触发真机防截屏通知）
             logger.error(f"{LogIcon.FAIL} 查找元素失败: {locator} | 原因: {type(e).__name__}")
-            if hasattr(self, 'driver') and self.driver:
-                pass  # 规避底层查找时频繁触发真机系统截屏，防止 IM 插入防截屏通知
             return None
         except HTTPError as error:
             logger.error(
@@ -143,9 +103,11 @@ def catch_elements_exception(func):
 
     参数行为矩阵: (同 catch_exception，返回值为 [] 而非 None)
     """
+    sig = inspect.signature(func)
+
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        locator, raise_err, expect_missing = _extract_common_args(func, self, args, kwargs)
+        locator, raise_err, expect_missing = _extract_common_args(sig, self, args, kwargs)
 
         try:
             return func(self, *args, **kwargs)
@@ -169,13 +131,6 @@ def catch_elements_exception(func):
                 f"{LogIcon.FAIL} 元素列表等待超时或未找到: "
                 f"{LogIcon.FAIL} {locator} | {type(error).__name__}"
             )
-
-            if hasattr(self, "driver") and self.driver:
-                pass  # 规避列表探测时触发真机截屏
-
-
-
-
             return []
 
         except HTTPError as error:
@@ -202,28 +157,4 @@ def catch_elements_exception(func):
             )
             raise
 
-    return wrapper
-
-
-# ==========================================
-# 装饰器 3：检查元素是否存在 (返回 Bool)
-# ==========================================
-def check_element_status(func):
-    """
-    用于包裹返回元素存在状态的探测方法：
-    - 找到或返回真值时返回 True，超时/缺失返回 False；
-    - 通信异常（HTTPError）或驱动会话异常（WebDriverException）直接上抛，严禁伪装成元素不存在。
-    """
-    @wraps(func)
-    def wrapper(self, *args, **kwargs):
-        locator, _, _ = _extract_common_args(func, self, args, kwargs)
-        try:
-            result = func(self, *args, **kwargs)
-            return bool(result)
-        except (TimeoutException, NoSuchElementException):
-            logger.warning(f"{LogIcon.WAIT} 元素不存在 (正常超时): {locator}")
-            return False
-        except (HTTPError, WebDriverException) as e:
-            logger.error(f"{LogIcon.FAIL} 检查元素状态时发生通信/驱动异常: {locator} | {type(e).__name__}: {e}")
-            raise
     return wrapper

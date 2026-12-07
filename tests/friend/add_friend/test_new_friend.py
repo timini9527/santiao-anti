@@ -1,5 +1,3 @@
-import os
-
 import allure
 import pytest
 import pytest_check as check

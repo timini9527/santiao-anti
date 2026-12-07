@@ -2,8 +2,6 @@ from locators.home.side_slip_locator import SideSlipLocator
 from core.logger_utils import logger, LogIcon
 from pages.home.home_page import HomePage
 from pages.home.left_menus.settings_center_page import SettingsCenterPage
-from pages.home.left_menus.account_security_page import AccountSecurityPage
-from pages.home.left_menus.privacy_protection_page import PrivacyProtectionPage
 
 
 

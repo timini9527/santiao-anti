@@ -3,7 +3,7 @@ import io
 import os
 import time
 from dataclasses import dataclass
-from typing import Optional, Protocol, Literal, Union, List
+from typing import Optional, Protocol, Literal, List
 from PIL import Image
 import imagehash
 
@@ -127,7 +127,8 @@ class ScreenshotUtils:
         计算全屏截图物理像素与元素 rect 坐标系的缩放比例。
         优先复用 Driver 上缓存的窗口尺寸，避免每次截图都发起额外的 get_window_size RPC。
         """
-        win_size = getattr(driver, "_cached_window_size", None)
+        raw_driver = getattr(driver, "raw_driver", driver)
+        win_size = getattr(raw_driver, "_cached_window_size", None)
         if isinstance(win_size, dict):
             win_w = win_size.get("width", 0) or 0
             win_h = win_size.get("height", 0) or 0
@@ -140,7 +141,7 @@ class ScreenshotUtils:
                 win_size = driver.get_window_size()
                 if isinstance(win_size, dict):
                     try:
-                        setattr(driver, "_cached_window_size", win_size)
+                        setattr(raw_driver, "_cached_window_size", win_size)
                     except Exception:
                         pass
             except Exception as e:

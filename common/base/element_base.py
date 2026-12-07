@@ -215,14 +215,14 @@ class ElementBase(BasePageCore):
         """
         logger.info(f"{LogIcon.FIND} 探查元素状态: {locator} (模式: {condition}, 超时: {timeout}s)")
 
-        elements = self.find_elements(
+        element = self.find_element(
             locator=locator,
             timeout=timeout,
             condition=condition,
             raise_exception=raise_exception,
             expect_missing=expect_missing,
         )
-        is_exist = len(elements) > 0
+        is_exist = element is not None
         if is_exist:
             logger.info(f"{LogIcon.SUCCESS} 元素存在: {locator}")
         else:
@@ -236,6 +236,7 @@ class ElementBase(BasePageCore):
         :param timeout: 最大等待时间
         :return: 元素成功消失返回 True，超时仍存在返回 False
         """
+        LocatorPlatformManager.set_thread_platform(self._platform_name)
         resolved_locator = self._resolve_locator(locator)
         try:
             logger.info(f"{LogIcon.WAIT} 等待元素消失: {resolved_locator}")
@@ -266,7 +267,16 @@ class ElementBase(BasePageCore):
         :param text: 可选，要求元素文本包含此子串才算命中（用于等"特定内容"的消息）
         :return: 命中返回 True，超时未命中返回 False
         """
+        LocatorPlatformManager.set_thread_platform(self._platform_name)
         resolved_locator = self._resolve_locator(locator)
+        query_locator = resolved_locator
+        ios_pushed_visible = False
+        if self._platform_name == "ios":
+            fast_loc = self._build_ios_single_pass_locator(resolved_locator, require_enabled=False)
+            if fast_loc is not None:
+                query_locator = fast_loc
+                ios_pushed_visible = True
+
         logger.info(
             f"{LogIcon.WAIT} 轮询等待元素出现: {resolved_locator} (总超时 {timeout}s, 间隔 {interval}s"
             f"{', 文本含 ' + repr(text) if text else ''})"
@@ -274,8 +284,10 @@ class ElementBase(BasePageCore):
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                elements = self.driver.find_elements(*resolved_locator)
+                elements = self.driver.find_elements(*query_locator)
                 for el in elements:
+                    if not ios_pushed_visible and not el.is_displayed():
+                        continue
                     if text is None:
                         logger.info(f"{LogIcon.SUCCESS} 已检测到目标元素: {resolved_locator}")
                         return True
@@ -291,6 +303,20 @@ class ElementBase(BasePageCore):
             f"{'（文本含 ' + repr(text) + '）' if text else ''}"
         )
         return False
+
+    def get_element_rect(self, element: WebElement) -> dict[str, Any]:
+        """获取元素矩形区域；iOS 1.5s 内优先命中 WDA 附带的热缓存 _ios_cached_rect，免去额外 rect RPC。"""
+        if self._platform_name == "ios":
+            cached_rect = getattr(element, "_ios_cached_rect", None)
+            cached_ts = getattr(element, "_ios_cached_rect_ts", 0.0)
+            if (
+                isinstance(cached_rect, dict)
+                and (time.monotonic() - cached_ts) <= 1.5
+                and float(cached_rect.get("width", 0) or 0) > 0
+                and float(cached_rect.get("height", 0) or 0) > 0
+            ):
+                return cached_rect
+        return element.rect or {}
 
     def read_element_attr(self, element: WebElement, attr: str = "text") -> str:
         """从已定位的 WebElement 读取属性，统一兼容三端 text / content-desc / id(resource-id) / checked 属性差异。"""
@@ -343,7 +369,8 @@ class ElementBase(BasePageCore):
                 return "false"
             selected = str(element.get_attribute("selected") or "").strip().lower()
             return "true" if selected in ("1", "true") else "false"
-        return element.get_attribute(attr) or ""
+        val = element.get_attribute(attr)
+        return "" if val is None else str(val)
 
     def _filter_elements_within_parent(
         self,

@@ -1,6 +1,5 @@
 import time
 import random
-from typing import Tuple, List, Optional
 from core.logger_utils import logger, LogIcon
 from selenium.webdriver.remote.webelement import WebElement
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator

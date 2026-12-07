@@ -1,11 +1,8 @@
 import time
 import random
-from typing import Optional, Literal
 from selenium.common import NoSuchElementException
 from core.logger_utils import logger, LogIcon
-from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webelement import WebElement
-from locators.chat.core.chat_locator import ChatLocator
 from locators.chat_options.images.chat_image_locator import _ChatImageLocator
 from pages.chat.core.chat_page import ChatPage
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, CropRect
@@ -366,7 +363,8 @@ class ChatImagePage(ChatPage):
 
             # 🌟 零开销触底探测：比对末尾元素物理坐标，若滑动前后未发生任何位移，说明已达相册最底部
             try:
-                current_bottom_fingerprint = (check_buttons[-1].rect['x'], check_buttons[-1].rect['y'])
+                last_rect = self.get_element_rect(check_buttons[-1])
+                current_bottom_fingerprint = (last_rect['x'], last_rect['y'])
             except Exception:
                 current_bottom_fingerprint = None
 
@@ -380,7 +378,7 @@ class ChatImagePage(ChatPage):
             unselected_buttons = []
             for btn in check_buttons:
                 try:
-                    btn_text = self.read_element_attr(btn, 'text') or btn.text or ""
+                    btn_text = self.read_element_attr(btn, 'text')
                     if not btn_text.isdigit():
                         unselected_buttons.append(btn)
                 except Exception:

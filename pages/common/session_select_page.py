@@ -1,6 +1,5 @@
 import time
-from typing import Optional, List
-from appium.webdriver.common.appiumby import AppiumBy
+from typing import Optional
 from pages.common.common_page import CommonPage
 from common.toast_enums import ToastMsg
 from locators.common.session_select_locator import _SessionSelectLocator

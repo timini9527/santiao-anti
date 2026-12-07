@@ -11,7 +11,7 @@ from pages.groups.setting.qrcode.group_qrcode_page import GroupQrCodePage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.list.chat_list_page import ChatListPage
 from pages.common.contact_select_page import ContactSelectPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, GROUP_STRATEGY
+from strategy.chat.chat_strategy import GROUP_STRATEGY
 from common.toast_enums import ToastMsg
 
 @allure.epic('IM核心功能测试')

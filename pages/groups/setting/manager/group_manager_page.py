@@ -758,13 +758,16 @@ class GroupManagerPage(BasePage):
             return True
 
         picker_element = self.find_element(_GroupManagerLocator.LOOP_SELECTOR, timeout=5)
+        if picker_element is None:
+            logger.error(f"{LogIcon.FAIL} 未找到禁言时长滚轮选择器 LOOP_SELECTOR")
+            return False
         options = MUTE_DURATION_OPTIONS
 
         old_index = options.index(old_summary) if old_summary in options else len(options)
         rule_time = rule_time if rule_time in options else options[0]
         target_index = options.index(rule_time)
 
-        rect = picker_element.rect
+        rect = self.get_element_rect(picker_element)
         slide_distance = int(rect['height'] * 0.18)  # 经验值：一格行高约占控件高度 18%
 
         if old_index > 0:

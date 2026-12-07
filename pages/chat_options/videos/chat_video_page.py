@@ -1,7 +1,6 @@
 import random
 import time
-from typing import Optional, Tuple
-from selenium.common import NoSuchElementException
+from typing import Tuple
 from locators.chat_options.videos.chat_video_locator import _ChatVideoLocator
 from pages.chat_options.images.chat_image_page import ChatImagePage
 from core.logger_utils import logger, LogIcon
@@ -121,7 +120,11 @@ class ChatVideoPage(ChatImagePage):
                     return True
 
                 try:
-                    current_fingerprint = (cur_buttons[-1].rect['x'], cur_buttons[-1].rect['y']) if cur_buttons else None
+                    if cur_buttons:
+                        last_rect = self.get_element_rect(cur_buttons[-1])
+                        current_fingerprint = (last_rect['x'], last_rect['y'])
+                    else:
+                        current_fingerprint = None
                 except Exception:
                     current_fingerprint = None
 
@@ -170,7 +173,8 @@ class ChatVideoPage(ChatImagePage):
 
             # 🌟 零开销触底探测：比对末尾视频按钮物理坐标，若滑动前后未发生任何位移，说明已达列表最底部
             try:
-                current_bottom_fingerprint = (video_checks[-1].rect['x'], video_checks[-1].rect['y'])
+                last_rect = self.get_element_rect(video_checks[-1])
+                current_bottom_fingerprint = (last_rect['x'], last_rect['y'])
             except Exception:
                 current_bottom_fingerprint = None
 
@@ -183,7 +187,7 @@ class ChatVideoPage(ChatImagePage):
             unselected_buttons = []
             for btn in video_checks:
                 try:
-                    btn_text = self.read_element_attr(btn, 'text') or btn.text or ""
+                    btn_text = self.read_element_attr(btn, 'text')
                     if not btn_text.isdigit():
                         unselected_buttons.append(btn)
                 except Exception:

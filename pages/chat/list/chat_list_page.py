@@ -183,9 +183,16 @@ class ChatListPage(ChatPage):
             logger.info(f"{LogIcon.WARN} [场景B] enter_session 查找失败，开始尝试使用文本直接定位点击会话: {chat_name}")
             try:
                 text_locator = HL.get_conver_by_name(chat_name)
-                if self.is_element_exist(text_locator, timeout=timeout):
+                session_elem = self.find_element(
+                    text_locator,
+                    condition="clickable",
+                    timeout=timeout,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                if session_elem is not None:
                     logger.info(f"{LogIcon.FIND} 点击文本定位匹配的会话: 【{chat_name}】...")
-                    self.click(text_locator, force_wait=True)
+                    self.click_element(session_elem, desc=f"文本匹配会话 {chat_name}")
                     self.wait_for_chat_page_load()
                     logger.info(f"{LogIcon.SUCCESS} [备用兜底] 通过文本直接定位并成功进入: {chat_name}")
                     return

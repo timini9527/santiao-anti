@@ -97,10 +97,8 @@ class BaseSmokeChat:
 
     def _unlock_and_open_setting(self, target_name: str, password: str) -> bool:
         """从主页点击已加锁会话、输入聊天密码解锁并进入聊天信息设置页。"""
-        conversation = self.homePage.get_conversation_by_name(target_name)
-        if conversation is None:
+        if not self.homePage.click_conversation_by_name(target_name):
             return False
-        self.homePage.click_element(conversation, desc=f"加密会话 {target_name}")
         self.homePage.input_chat_password(password)
         self._open_setting_from_chat()
         return True

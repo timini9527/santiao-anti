@@ -57,8 +57,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
         total_clicked = 0
         last_source = ""
 
-        out_elem = self.find_element(_ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2)
-        out_elem_height = out_elem.rect['height']
+        out_elem_height = metrics['item_height']
         logger.info(f"{LogIcon.ACTION} 第一行表情元素初始高度: {out_elem_height}px")
 
         last_y_signature = []        # 用于判定单行是否滑动的指纹
@@ -80,18 +79,20 @@ class ChatEmojiPage(ChatEmojiPanelBase):
             is_changed = (current_bottom_signature != last_bottom_signature)
             
             # 2. 单行滑动检测指纹：如果当前可见元素的所有 Y 坐标集合没变，说明这一步滑动没生效
-            current_y_signature = [e.rect['y'] for e in emoji_elems]
+            current_y_signature = [self.get_element_rect(e)['y'] for e in emoji_elems]
             
             if is_changed or current_y_signature != last_y_signature:
                 out_elem_new = self.find_element(_ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2, raise_exception=False)
                 if out_elem_new:
-                    out_elem_new_height = out_elem_new.rect['height']
+                    out_new_rect = self.get_element_rect(out_elem_new)
+                    out_elem_new_height = out_new_rect['height']
+                    out_elem_new_y = out_new_rect['y']
                     is_height_valid = (abs(out_elem_new_height - out_elem_height) <= 25) or (out_elem_new_height >= 80)
-                    is_position_valid = out_elem_new.rect['y'] >= (container_top_y - 20)
+                    is_position_valid = out_elem_new_y >= (container_top_y - 20)
                     if is_height_valid and is_position_valid:
                         click_items = emoji_elems[:pkg_per_row]
                     else:
-                        logger.warning(f"{LogIcon.WARN} Step {step + 1}: 首排处于边缘残缺区域，跳过以待滑动对齐，当前高度：{out_elem_new_height}px, Y={out_elem_new.rect['y']}")
+                        logger.warning(f"{LogIcon.WARN} Step {step + 1}: 首排处于边缘残缺区域，跳过以待滑动对齐，当前高度：{out_elem_new_height}px, Y={out_elem_new_y}")
                         click_items = []
                 else:
                     out_elem_new_height = out_elem_height

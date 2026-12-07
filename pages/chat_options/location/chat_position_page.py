@@ -1,8 +1,6 @@
-import random
 import re
 import time
-from typing import Any, List, Union, Tuple, Optional
-from appium.webdriver.common.appiumby import AppiumBy
+from typing import List, Tuple, Optional
 from selenium.webdriver.remote.webelement import WebElement
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage

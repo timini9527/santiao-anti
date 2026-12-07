@@ -1,4 +1,3 @@
-import time
 import allure
 import pytest
 import pytest_check as check
@@ -11,7 +10,7 @@ from pages.friend.profile.contact_detail_page import ContactDetailPage
 from pages.common.contact_select_page import ContactSelectPage
 from pages.friend.profile.remark_setting_page import RemarkSettingPage
 from pages.chat.core.chat_page import ChatPage
-from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3
+from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3
 
 
 
