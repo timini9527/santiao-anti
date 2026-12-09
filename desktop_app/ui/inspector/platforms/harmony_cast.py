@@ -43,89 +43,119 @@ def cleanup_harmony_port(worker: Any) -> None:
 
 
 def capture_harmony_single_silent_frame(cache_cls: Any, udid: str = "", timeout: float = 4.5) -> Optional[bytes]:
-    """鸿蒙硬件录屏通道按需抓取单帧图像（0 截屏广播）"""
+    """鸿蒙硬件录屏通道按需抓取单帧最新图像（0 截屏广播，优先复用已存活的 scrcpy_grpc_socket）"""
     import av
     import grpc
 
-    if cache_cls.latest_frame_bytes and (time.time() - cache_cls.latest_frame_time < 4.0):
+    # 仅在实时投屏活跃且设备一致时复用最新内存帧，未投屏时每次都实时拉取最新画面
+    if (
+        getattr(cache_cls, "is_active", False)
+        and (not udid or getattr(cache_cls, "latest_udid", "") == udid)
+        and cache_cls.latest_frame_bytes
+        and (time.time() - cache_cls.latest_frame_time < 1.5)
+    ):
         return cache_cls.latest_frame_bytes
 
-    ensure_harmony_scrcpy_env(udid)
+    def _grab_once(force_restart: bool, read_timeout: float) -> Optional[bytes]:
+        if force_restart:
+            clean_harmony_scrcpy_fports(udid)
+        socket_ready = bool(ensure_harmony_scrcpy_env(udid, force_restart=force_restart))
 
-    for _ in range(25):
-        chk = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], udid, timeout=1.0)
-        if "scrcpy_grpc_socket" in chk:
-            break
-        time.sleep(0.08)
+        if not socket_ready:
+            for _ in range(25):
+                chk = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], udid, timeout=1.0)
+                if "scrcpy_grpc_socket" in chk:
+                    socket_ready = True
+                    break
+                time.sleep(0.08)
+        if not socket_ready:
+            return None
 
-    port = HarmonyRpcLayoutClient._find_available_port()
-    fres = run_hdc(["fport", f"tcp:{port}", "localabstract:scrcpy_grpc_socket"], udid, timeout=2.0)
-    if "fail" in fres.lower() or "error" in fres.lower():
-        return None
+        port = HarmonyRpcLayoutClient._find_available_port()
+        fres = run_hdc(["fport", f"tcp:{port}", "localabstract:scrcpy_grpc_socket"], udid, timeout=2.0)
+        if "fail" in fres.lower() or "error" in fres.lower():
+            return None
 
-    channel = None
-    try:
-        channel = grpc.insecure_channel(f"127.0.0.1:{port}")
-        start_stream = channel.unary_stream(
-            "/ScrcpyService/onStart",
-            request_serializer=lambda x: b"",
-            response_deserializer=lambda x: x,
-        )
-        req_idr = channel.unary_unary(
-            "/ScrcpyService/onRequestIDRFrame",
-            request_serializer=lambda x: b"",
-            response_deserializer=lambda x: x,
-        )
-        stream = start_stream(b"")
+        channel = None
+        stream = None
+        done_evt = threading.Event()
+        try:
+            channel = grpc.insecure_channel(f"127.0.0.1:{port}")
+            start_stream = channel.unary_stream(
+                "/ScrcpyService/onStart",
+                request_serializer=lambda x: b"",
+                response_deserializer=lambda x: x,
+            )
+            req_idr = channel.unary_unary(
+                "/ScrcpyService/onRequestIDRFrame",
+                request_serializer=lambda x: b"",
+                response_deserializer=lambda x: x,
+            )
+            stream = start_stream(b"")
 
-        def send_idr() -> None:
-            time.sleep(0.12)
-            with contextlib.suppress(Exception):
-                req_idr(b"")
+            def send_idr() -> None:
+                for delay in (0.10, 0.35):
+                    if done_evt.wait(delay):
+                        return
+                    with contextlib.suppress(Exception):
+                        req_idr(b"")
 
-        threading.Thread(target=send_idr, daemon=True).start()
+            threading.Thread(target=send_idr, daemon=True).start()
 
-        captured_bytes: Optional[bytes] = None
-        codec = av.CodecContext.create("h264", "r")
+            captured_bytes: Optional[bytes] = None
+            codec = av.CodecContext.create("h264", "r")
 
-        def stream_reader() -> None:
-            nonlocal captured_bytes
-            try:
-                for resp in stream:
-                    nalu = extract_harmony_nalu(resp)
-                    if not nalu:
-                        continue
-                    for packet in codec.parse(nalu):
-                        for f in codec.decode(packet):
-                            rgb_array = f.to_ndarray(format="rgb24")
-                            h, w, _ = rgb_array.shape
-                            qimg = QImage(bytes(rgb_array.data), w, h, 3 * w, QImage.Format.Format_RGB888).copy()
-                            buf = QByteArray()
-                            buffer_io = QBuffer(buf)
-                            buffer_io.open(QBuffer.OpenModeFlag.WriteOnly)
-                            qimg.save(buffer_io, "JPEG", 85)
-                            captured_bytes = bytes(buf)
-                            cache_cls.latest_image = qimg
-                            cache_cls.latest_frame_bytes = captured_bytes
-                            cache_cls.latest_frame_time = time.time()
-                            cache_cls.latest_udid = udid
-                            return
-            except Exception:
-                pass
+            def stream_reader() -> None:
+                nonlocal captured_bytes
+                try:
+                    for resp in stream:
+                        nalu = extract_harmony_nalu(resp)
+                        if not nalu:
+                            continue
+                        for packet in codec.parse(nalu):
+                            for f in codec.decode(packet):
+                                rgb_array = f.to_ndarray(format="rgb24")
+                                h, w, _ = rgb_array.shape
+                                qimg = QImage(
+                                    rgb_array.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888
+                                ).copy()
+                                buf = QByteArray()
+                                buffer_io = QBuffer(buf)
+                                buffer_io.open(QBuffer.OpenModeFlag.WriteOnly)
+                                qimg.save(buffer_io, "JPEG", 85)
+                                captured_bytes = bytes(buf)
+                                cache_cls.latest_image = qimg
+                                cache_cls.latest_frame_bytes = captured_bytes
+                                cache_cls.latest_frame_time = time.time()
+                                cache_cls.latest_udid = udid
+                                done_evt.set()
+                                return
+                except Exception:
+                    pass
 
-        read_thread = threading.Thread(target=stream_reader, daemon=True)
-        read_thread.start()
-        read_thread.join(timeout=timeout)
-        return captured_bytes
-    except Exception:
-        return None
-    finally:
-        if channel:
-            with contextlib.suppress(Exception):
-                channel.close()
-        if port > 0 and udid:
-            with contextlib.suppress(Exception):
-                run_hdc(["fport", "rm", f"tcp:{port}", "localabstract:scrcpy_grpc_socket"], udid, timeout=1.0)
+            read_thread = threading.Thread(target=stream_reader, daemon=True)
+            read_thread.start()
+            read_thread.join(timeout=read_timeout)
+            return captured_bytes
+        except Exception:
+            return None
+        finally:
+            done_evt.set()
+            if stream is not None:
+                with contextlib.suppress(Exception):
+                    stream.cancel()
+            if channel:
+                with contextlib.suppress(Exception):
+                    channel.close()
+            if port > 0 and udid:
+                with contextlib.suppress(Exception):
+                    run_hdc(["fport", "rm", f"tcp:{port}", "localabstract:scrcpy_grpc_socket"], udid, timeout=1.0)
+
+    # 先无损复用已在线的 scrcpy_grpc_socket（不杀守护进程）；若首次连接失败再重启守护进程重试一次
+    frame = _grab_once(force_restart=False, read_timeout=min(timeout, 2.5))
+    if frame:
+        return frame
+    return _grab_once(force_restart=True, read_timeout=max(2.5, timeout))
 
 
 def run_harmony_scrcpy_stream(worker: Any, cache_cls: Any) -> bool:
@@ -134,15 +164,15 @@ def run_harmony_scrcpy_stream(worker: Any, cache_cls: Any) -> bool:
     import grpc
 
     clean_harmony_scrcpy_fports(worker.udid)
-    ensure_harmony_scrcpy_env(worker.udid)
+    socket_ready = bool(ensure_harmony_scrcpy_env(worker.udid))
 
-    socket_ready = False
-    for _ in range(30):
-        chk = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], worker.udid, timeout=1.0)
-        if "scrcpy_grpc_socket" in chk:
-            socket_ready = True
-            break
-        time.sleep(0.1)
+    if not socket_ready:
+        for _ in range(30):
+            chk = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], worker.udid, timeout=1.0)
+            if "scrcpy_grpc_socket" in chk:
+                socket_ready = True
+                break
+            time.sleep(0.1)
     if not socket_ready:
         logger.warning("[投屏引擎] 守护进程 unix socket 初始化超时或已退出")
         worker.error_occurred.emit("鸿蒙底层投屏服务未能就绪，请确认设备屏幕已解锁并授权调试。")
@@ -216,6 +246,7 @@ def run_harmony_scrcpy_stream(worker: Any, cache_cls: Any) -> bool:
                         h, w, _ = rgb_array.shape
                         qimg = QImage(rgb_array.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888).copy()
                         cache_cls.latest_image = qimg
+                        cache_cls.latest_frame_bytes = None
                         cache_cls.latest_frame_time = now
                         cache_cls.latest_udid = worker.udid
                         worker.frame_ready.emit(qimg, b"")

@@ -110,11 +110,10 @@ def dispatch_ios_hid(cache_cls: Any, action: str, **kwargs: Any) -> bool:
 
 
 def capture_single_ios_frame(cache_cls: Any, udid: str = "", timeout: float = 4.5) -> Optional[bytes]:
-    """iOS CoreDevice 单帧静默截屏（优先复用投屏内存帧，避免隧道冲突）"""
-    if cache_cls.latest_image is not None and not cache_cls.latest_image.isNull():
+    """iOS CoreDevice 单帧静默截屏（仅在实时投屏活跃时复用内存帧，避免非投屏态返回旧画面）"""
+    if cache_cls.is_active and cache_cls.latest_image is not None and not cache_cls.latest_image.isNull():
         if not udid or not cache_cls.latest_udid or cache_cls.latest_udid == udid:
-            if cache_cls.is_active or (time.time() - cache_cls.latest_frame_time < 5.0):
-                return cache_cls.get_latest_jpeg_bytes(udid)
+            return cache_cls.get_latest_jpeg_bytes(udid)
 
     if cache_cls.is_active:
         for _ in range(40):
@@ -716,6 +715,29 @@ def _apply_wda_mjpeg_settings(wda_url: str, framerate: int = 20) -> None:
         logger.debug(f"[iOS投屏] 下发 WDA MJPEG settings 异常: {e}")
 
 
+def _build_mjpeg_relay_candidates(udid: str) -> List[List[str]]:
+    """构造 9100 MJPEG 端口转发候选命令（macOS 优先 pymobiledevice3，Windows 优先 tidevice，互相兜底）"""
+    td_cmd = _resolve_tidevice_cmd(udid, "relay", "9100", "9100")
+
+    if getattr(sys, "frozen", False):
+        pmd_cmd = [sys.executable, "--internal-pmd3", "usbmux", "forward", "9100", "9100"]
+    else:
+        pmd_cmd = [sys.executable, "-u", "-m", "pymobiledevice3", "usbmux", "forward", "9100", "9100"]
+    if udid and not udid.startswith("wda_localhost"):
+        pmd_cmd.extend(["--serial", udid])
+
+    candidates: List[List[str]] = []
+    if sys.platform == "darwin":
+        candidates.append(pmd_cmd)
+        if td_cmd:
+            candidates.append(td_cmd)
+    else:
+        if td_cmd:
+            candidates.append(td_cmd)
+        candidates.append(pmd_cmd)
+    return candidates
+
+
 def run_ios_legacy_fallback_stream(worker: Any, cache_cls: Any, is_ios_17_plus: bool = True) -> bool:
     """WDA MJPEG (9100) -> WDA /screenshot 轮询 -> 进程内 DvtProvider/ScreenshotService"""
     emitted_any = False
@@ -724,30 +746,39 @@ def run_ios_legacy_fallback_stream(worker: Any, cache_cls: Any, is_ios_17_plus: 
         wda_url = "http://127.0.0.1:8100"
 
     if worker.udid and not worker.udid.startswith("wda_localhost"):
-        relay_cmd = _resolve_tidevice_cmd(worker.udid, "relay", "9100", "9100")
-        if relay_cmd:
+        creationflags = 0x08000000 if sys.platform == "win32" else 0
+        for relay_cmd in _build_mjpeg_relay_candidates(worker.udid):
+            if not worker._is_running:
+                break
             try:
                 IosWdaManager.kill_relays((9100,))
-                creationflags = 0x08000000 if sys.platform == "win32" else 0
-                worker._ios_mjpeg_relay_proc = subprocess.Popen(
+                proc = subprocess.Popen(
                     relay_cmd,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=creationflags,
                 )
-                # 等待 9100 端口实际进入 LISTENING 状态，避免打包态子进程冷启动较慢导致误降级
-                _wait_tcp_port_ready(
+                worker._ios_mjpeg_relay_proc = proc
+                # 等待 9100 端口实际进入 LISTENING 状态；若当前通道未就绪或早退，自动切换下一候选通道
+                ready = _wait_tcp_port_ready(
                     "127.0.0.1",
                     9100,
                     timeout=2.5,
-                    stop_check=lambda: bool(
-                        worker._is_running
-                        and worker._ios_mjpeg_relay_proc is not None
-                        and worker._ios_mjpeg_relay_proc.poll() is None
-                    ),
+                    stop_check=lambda p=proc: bool(worker._is_running and p.poll() is None),
                 )
+                if ready:
+                    logger.info(f"[iOS投屏] 9100 MJPEG 端口转发已就绪: {' '.join(relay_cmd[:4])}")
+                    break
+                with contextlib.suppress(Exception):
+                    proc.terminate()
+                    proc.wait(timeout=0.4)
+                with contextlib.suppress(Exception):
+                    if proc.poll() is None:
+                        proc.kill()
+                worker._ios_mjpeg_relay_proc = None
             except Exception:
-                pass
+                worker._ios_mjpeg_relay_proc = None
+                continue
 
     wda_online = IosWdaManager.test_wda_status(wda_url, timeout=0.35)
     if wda_online:

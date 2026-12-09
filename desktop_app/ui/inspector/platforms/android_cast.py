@@ -184,6 +184,7 @@ def run_android_scrcpy_stream(worker: Any, cache_cls: Any) -> bool:
                     h, w, _ = rgb_array.shape
                     qimg = QImage(rgb_array.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888).copy()
                     cache_cls.latest_image = qimg
+                    cache_cls.latest_frame_bytes = None
                     cache_cls.latest_frame_time = now
                     cache_cls.latest_udid = worker.udid
                     worker.frame_ready.emit(qimg, b"")

@@ -1118,7 +1118,12 @@ class HarmonyAppiumInspector(QMainWindow):
             """)
 
     def _on_ios_service_timer_tick(self) -> None:
-        if self.current_platform != "ios" or not self.btn_ios_service.isVisible() or self._ios_service_running_action:
+        if (
+            self.current_platform != "ios"
+            or not self.btn_ios_service.isVisible()
+            or self._ios_service_running_action
+            or self.is_screencasting
+        ):
             return
         self.refresh_ios_service_status()
 
@@ -1331,7 +1336,18 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def on_capture_success(self, local_png: str, layout_file: str, platform: str) -> None:
         self._reset_capture_buttons()
-        is_real_shot = os.path.exists(local_png) and os.path.getsize(local_png) > 40000
+        is_real_shot = False
+        if os.path.exists(local_png):
+            fsize = os.path.getsize(local_png)
+            if fsize > 40000:
+                is_real_shot = True
+            elif fsize > 2000:
+                try:
+                    with open(local_png, "rb") as _fh:
+                        # 鸿蒙 -scale 2 白底页面 JPEG 常在 15~38KB；占位图固定为 PNG，凭 JPEG 魔数精准区分
+                        is_real_shot = _fh.read(2) == b"\xff\xd8"
+                except Exception:
+                    pass
         if is_real_shot:
             self.current_screenshot_path = local_png
 

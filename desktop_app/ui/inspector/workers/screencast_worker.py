@@ -99,24 +99,27 @@ class ScreenCastWorker(QThread):
 
     @classmethod
     def get_latest_jpeg_bytes(cls, target_udid: str = "") -> Optional[bytes]:
-        """按需从内存最新 QImage 压缩为 JPEG 字节流"""
-        if target_udid and cls.latest_udid and cls.latest_udid != target_udid:
+        """按需从内存最新 QImage 压缩为 JPEG 字节流（局部变量快照防并发 clear_cache 竞态）"""
+        cur_udid = cls.latest_udid
+        if target_udid and cur_udid and cur_udid != target_udid:
             return None
-        max_age = 60.0 if cls.is_active else 3.0
-        if cls.latest_frame_bytes and (time.time() - cls.latest_frame_time < max_age):
-            return cls.latest_frame_bytes
-        if (
-            cls.latest_image
-            and not cls.latest_image.isNull()
-            and (cls.is_active or (time.time() - cls.latest_frame_time < max_age))
-        ):
+        is_active = cls.is_active
+        frame_time = cls.latest_frame_time
+        max_age = 60.0 if is_active else 3.0
+        raw_bytes = cls.latest_frame_bytes
+        if raw_bytes and (time.time() - frame_time < max_age):
+            return raw_bytes
+        img = cls.latest_image
+        if img is not None and not img.isNull() and (is_active or (time.time() - frame_time < max_age)):
             try:
                 buf = QByteArray()
                 buffer_io = QBuffer(buf)
                 buffer_io.open(QBuffer.OpenModeFlag.WriteOnly)
-                cls.latest_image.save(buffer_io, "JPEG", 85)
-                cls.latest_frame_bytes = bytes(buf)
-                return cls.latest_frame_bytes
+                img.save(buffer_io, "JPEG", 85)
+                encoded = bytes(buf)
+                if cls.latest_image is img:
+                    cls.latest_frame_bytes = encoded
+                return encoded
             except Exception:
                 pass
         return None

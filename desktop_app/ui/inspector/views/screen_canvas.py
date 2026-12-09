@@ -363,20 +363,26 @@ class AppiumScreenView(QWidget):
         painter.setPen(QPen(QColor("#cbd5e1"), 2))
         painter.drawPath(shell_path)
 
-        # 2. 直接绘制当前视口尺寸的预缩放圆角缓存底图
-        cached_pix = self._get_cached_rounded_pixmap(draw_rect.size())
-        if cached_pix is not None:
-            painter.drawPixmap(draw_rect.topLeft(), cached_pix)
-        else:
+        # 2. 实时投屏帧直绘（跳过 Mac Retina DPR=2.0 每帧 6MB 离屏 QPixmap 分配与二次拷贝）；静态底图继续走圆角预缩放缓存
+        if self.screen_image and not self.screen_image.isNull():
             screen_path = QPainterPath()
             screen_path.addRoundedRect(QRectF(draw_rect), 10, 10)
             painter.save()
             painter.setClipPath(screen_path)
-            if self.screen_image and not self.screen_image.isNull():
-                painter.drawImage(draw_rect, self.screen_image)
-            elif self.pixmap and not self.pixmap.isNull():
-                painter.drawPixmap(draw_rect, self.pixmap)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+            painter.drawImage(draw_rect, self.screen_image)
             painter.restore()
+        else:
+            cached_pix = self._get_cached_rounded_pixmap(draw_rect.size())
+            if cached_pix is not None:
+                painter.drawPixmap(draw_rect.topLeft(), cached_pix)
+            elif self.pixmap and not self.pixmap.isNull():
+                screen_path = QPainterPath()
+                screen_path.addRoundedRect(QRectF(draw_rect), 10, 10)
+                painter.save()
+                painter.setClipPath(screen_path)
+                painter.drawPixmap(draw_rect, self.pixmap)
+                painter.restore()
 
         scale_x = draw_rect.width() / max(1, self.layout_w)
         scale_y = draw_rect.height() / max(1, self.layout_h)

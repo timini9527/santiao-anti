@@ -4,9 +4,9 @@
 按平台协调截图采集与 DOM 树抓取，优先复用投屏活跃内存帧，具体底层实现全部委托给 platforms/{harmony,android,ios}.py。
 """
 import json
+import logging
 import os
 import random
-import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -18,7 +18,11 @@ from desktop_app.ui.inspector.platforms.android import (
     inject_android_toast_xml,
 )
 from desktop_app.ui.inspector.platforms.base import create_placeholder_screenshot
-from desktop_app.ui.inspector.platforms.harmony import dump_harmony_layout, run_hdc
+from desktop_app.ui.inspector.platforms.harmony import (
+    dump_harmony_layout,
+    ensure_harmony_scrcpy_env,
+    run_hdc,
+)
 from desktop_app.ui.inspector.platforms.ios import (
     capture_ios_fallback_screen,
     dump_ios_hierarchy,
@@ -26,6 +30,8 @@ from desktop_app.ui.inspector.platforms.ios import (
 )
 from desktop_app.ui.inspector.platforms.ios_service import IosWdaManager
 from desktop_app.ui.inspector.workers.screencast_worker import ScreenCastWorker
+
+logger = logging.getLogger("Inspector")
 
 
 class CaptureWorker(QThread):
@@ -45,10 +51,11 @@ class CaptureWorker(QThread):
 
     @staticmethod
     def _silent_capture_harmony_screen(udid: str, local_png: str) -> bool:
-        """鸿蒙静默截屏：投屏内存帧复用 -> 本地磁盘缓存 -> snapshot_display -> 单帧录屏通道"""
+        """鸿蒙静默截屏：活跃投屏内存帧复用 -> 硬件录屏单帧通道(0截屏广播) -> snapshot_display(极端兜底)"""
         norm_local_path = os.path.normpath(os.path.abspath(local_png))
         os.makedirs(os.path.dirname(norm_local_path), exist_ok=True)
 
+        # 1. 若实时投屏活跃，0ms 复用最新内存帧（0 截屏广播）
         if ScreenCastWorker.is_active and (ScreenCastWorker.latest_udid == udid or not ScreenCastWorker.latest_udid):
             for _ in range(30):
                 latest_bytes = ScreenCastWorker.get_latest_jpeg_bytes(udid)
@@ -59,25 +66,22 @@ class CaptureWorker(QThread):
                         return True
                     except Exception:
                         pass
+                if not ScreenCastWorker.is_active:
+                    break
                 time.sleep(0.05)
 
-        latest_bytes = ScreenCastWorker.get_latest_jpeg_bytes(udid)
-        if latest_bytes:
-            try:
+        # 2. 优先走 scrcpy_server.so 硬件录屏单帧通道（0 截屏广播，绝不触发 IM「您在聊天中进行了截屏」）
+        try:
+            frame_bytes = ScreenCastWorker.capture_single_silent_frame(udid, timeout=4.5)
+            if frame_bytes and len(frame_bytes) > 100:
                 with open(norm_local_path, "wb") as f_out:
-                    f_out.write(latest_bytes)
+                    f_out.write(frame_bytes)
                 return True
-            except Exception:
-                pass
+        except Exception as e:
+            logger.warning(f"[鸿蒙静默抓屏] 硬件录屏单帧通道异常，将降级兜底: {e}")
 
-        cached_cast = os.path.join(os.path.dirname(norm_local_path), "screencast_last_harmony.jpeg")
-        if os.path.exists(cached_cast) and (time.time() - os.path.getmtime(cached_cast) < 5.0):
-            try:
-                shutil.copyfile(cached_cast, norm_local_path)
-                return True
-            except Exception:
-                pass
-
+        # 3. 极端兜底：仅当硬件录屏通道彻底不可用时才回退 snapshot_display（会触发系统截屏事件）
+        logger.warning("[鸿蒙静默抓屏] 硬件录屏单帧通道未返回有效帧，降级使用 snapshot_display")
         uid = f"{int(time.time() * 1000)}_{random.randint(1000, 9999)}"
         remote_jpeg = f"/data/local/tmp/santiao_shot_{uid}.jpeg"
         try:
@@ -93,15 +97,6 @@ class CaptureWorker(QThread):
                 run_hdc(["shell", f"rm -f {remote_jpeg}"], udid, timeout=1.0)
             except Exception:
                 pass
-
-        try:
-            frame_bytes = ScreenCastWorker.capture_single_silent_frame(udid, timeout=3.0)
-            if frame_bytes and len(frame_bytes) > 100:
-                with open(norm_local_path, "wb") as f_out:
-                    f_out.write(frame_bytes)
-                return True
-        except Exception:
-            pass
 
         return False
 
@@ -147,7 +142,10 @@ class CaptureWorker(QThread):
                 self.failed.emit("获取组件层级树失败，请确认设备已连接且 uitest 守护进程活跃。")
             return
 
-        # 全量同步模式：截屏与 DOM 树并行抓取，同时异步发送亮屏保活，耗时从两者之和降至最大值
+        # 全量同步模式：未开启实时投屏时先确保 scrcpy 守护就绪（避免与并行抓 DOM 互杀守护进程），再并行抓图与 DOM
+        if not ScreenCastWorker.is_active:
+            ensure_harmony_scrcpy_env(self.udid, force_restart=False)
+
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="HarmonySync") as pool:
             fut_wake = pool.submit(run_hdc, ["shell", "power-shell wakeup"], self.udid, 0.6)
             fut_layout = pool.submit(

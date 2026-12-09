@@ -562,10 +562,21 @@ def kill_harmony_scrcpy_daemons(udid: str = "") -> None:
         pass
 
 
-def ensure_harmony_scrcpy_env(udid: str = "") -> None:
-    """确保鸿蒙真机已部署 agent.so 与 scrcpy_server.so 并拉起干净的守护会话"""
+def ensure_harmony_scrcpy_env(udid: str = "", force_restart: bool = True) -> bool:
+    """
+    确保鸿蒙真机已部署 agent.so 与 scrcpy_server.so 并拉起干净的守护会话。
+    当 force_restart=False 且 scrcpy_grpc_socket 已在线时直接复用并返回 True（不杀守护进程）。
+    """
     if not udid:
-        return
+        return False
+
+    if not force_restart:
+        try:
+            chk_sock = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], udid, timeout=1.0)
+            if "scrcpy_grpc_socket" in chk_sock:
+                return True
+        except Exception:
+            pass
 
     try:
         chk = run_hdc(["shell", "[ -f /data/local/tmp/agent.so ] && echo 'yes' || echo 'no'"], udid, timeout=1.5)
@@ -630,6 +641,11 @@ def ensure_harmony_scrcpy_env(udid: str = "") -> None:
             "-encodeType 0 -iFrameInterval 500 -repeatInterval 33 >/dev/null 2>&1 &)"
         )
         run_hdc(["shell", cmd_start], udid, timeout=2.5)
-        time.sleep(0.2)
+        for _ in range(22):
+            time.sleep(0.08)
+            chk_ready = run_hdc(["shell", "cat /proc/net/unix | grep scrcpy_grpc_socket"], udid, timeout=1.0)
+            if "scrcpy_grpc_socket" in chk_ready:
+                return True
     except Exception:
         pass
+    return False
