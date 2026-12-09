@@ -1,6 +1,7 @@
 import time
 import random
 from selenium.common import NoSuchElementException
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
 from locators.chat_options.images.chat_image_locator import _ChatImageLocator
@@ -365,6 +366,8 @@ class ChatImagePage(ChatPage):
             try:
                 last_rect = self.get_element_rect(check_buttons[-1])
                 current_bottom_fingerprint = (last_rect['x'], last_rect['y'])
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 current_bottom_fingerprint = None
 
@@ -381,6 +384,8 @@ class ChatImagePage(ChatPage):
                     btn_text = self.read_element_attr(btn, 'text')
                     if not btn_text.isdigit():
                         unselected_buttons.append(btn)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     unselected_buttons.append(btn)
 
@@ -407,6 +412,8 @@ class ChatImagePage(ChatPage):
                         self.click_element(btn, desc="图片勾选框")
                         time.sleep(0.05)
                         selected_count += 1
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 点击图片勾选按钮异常: {e}")
 

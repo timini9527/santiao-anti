@@ -12,7 +12,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
-from common.base.page_core import BasePageCore
+from common.base.page_core import BasePageCore, FATAL_DRIVER_EXCEPTIONS
 from core.locator_manager import LocatorPlatformManager
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
@@ -122,7 +122,7 @@ class ElementBase(BasePageCore):
             def _first_usable_element(driver: Any) -> WebElement | bool:
                 # 1. 优先走单元素短路查找，确保常规唯一定位场景零额外树扫描开销
                 first_el = driver.find_element(*locator)
-                if first_el.is_displayed() and (not require_enabled or first_el.is_enabled()):
+                if first_el is not None and first_el.is_displayed() and (not require_enabled or first_el.is_enabled()):
                     return first_el
 
                 # 2. 若首个匹配节点处于隐藏层（如后台 Fragment 同名节点），穿透检索后续可见同名节点
@@ -244,6 +244,8 @@ class ElementBase(BasePageCore):
                 EC.invisibility_of_element_located(resolved_locator)
             )
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             logger.warning(f"{LogIcon.WARN} 元素在 {timeout}s 内未能从页面消失: {resolved_locator}")
             return False
@@ -294,6 +296,8 @@ class ElementBase(BasePageCore):
                     if text in self.read_element_attr(el, "text"):
                         logger.info(f"{LogIcon.SUCCESS} 已检测到包含文本【{text}】的元素")
                         return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 # 探测期间的 stale / 查找异常都忽略，继续下一轮轮询
                 pass
@@ -387,9 +391,11 @@ class ElementBase(BasePageCore):
         parent_rect = getattr(parent_el, "_hos_cached_rect", None)
         if not isinstance(parent_rect, dict):
             try:
-                parent_rect = parent_el.rect
-                if isinstance(parent_rect, dict):
+                parent_rect = self.get_element_rect(parent_el)
+                if isinstance(parent_rect, dict) and parent_rect:
                     setattr(parent_el, "_hos_cached_rect", parent_rect)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as exc:
                 logger.debug(f"{LogIcon.FIND} [harmonyos] 读取父容器 rect 失败，无法按边界过滤: {exc}")
                 return []
@@ -409,7 +415,7 @@ class ElementBase(BasePageCore):
         scoped: list[WebElement] = []
         for el in elements:
             try:
-                rect = el.rect
+                rect = self.get_element_rect(el)
                 if not isinstance(rect, dict):
                     continue
                 ew = float(rect.get("width", 0))
@@ -420,6 +426,8 @@ class ElementBase(BasePageCore):
                 cy = float(rect.get("y", 0)) + eh / 2.0
                 if left_bound <= cx <= right_bound and top_bound <= cy <= bottom_bound:
                     scoped.append(el)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 continue
         return scoped
@@ -433,6 +441,8 @@ class ElementBase(BasePageCore):
             if self._platform_name == "harmonyos" and elements:
                 return self._filter_elements_within_parent(parent_el, elements)
             return elements
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.debug(f"{LogIcon.FIND} 容器内子元素查找异常 ({resolved_locator}): {e}")
             return []
@@ -475,7 +485,8 @@ class ElementBase(BasePageCore):
         poll_frequency: float = 0.2,
     ) -> bool:
         """
-        通用底层函数：在指定时间内轮询探测元素的 text 文本，直至匹配预期条件。
+        通用底层函数：在指定时间内轻量轮询探测可见元素的 text 文本，直至匹配预期条件
+        （避免在高频轮询循环内反复触发 get_attribute 的嵌套 Allure 步骤与冗余日志）。
         :param locator: 定位器元组或 LazyLocator
         :param expected_text: 期望的文本（支持单字符串、或包含多个可选值的列表/元组）
         :param timeout: 超时时间（秒）
@@ -483,31 +494,41 @@ class ElementBase(BasePageCore):
         :param poll_frequency: 轮询探测频率（秒）
         :return: 匹配成功返回 True，超时未匹配返回 False
         """
+        LocatorPlatformManager.set_thread_platform(self._platform_name)
+        resolved_locator = self._resolve_locator(locator)
+        query_locator = resolved_locator
+        ios_pushed_visible = False
+        if self._platform_name == "ios":
+            fast_loc = self._build_ios_single_pass_locator(resolved_locator, require_enabled=False)
+            if fast_loc is not None:
+                query_locator = fast_loc
+                ios_pushed_visible = True
+
         end_time = time.time() + timeout
         expected_list = [expected_text] if isinstance(expected_text, str) else expected_text
 
         while time.time() < end_time:
             try:
-                text = self.get_attribute(
-                    locator,
-                    "text",
-                    timeout=poll_frequency,
-                    raise_exception=False,
-                    expect_missing=True,
-                )
-                if text:
-                    for exp in expected_list:
-                        if exp in text:
-                            logger.info(
-                                f"{LogIcon.SUCCESS} [BasePage-wait_element_text] 成功匹配文本: '{text}' (预期包含: '{exp}')"
-                            )
-                            return True
+                elements = self.driver.find_elements(*query_locator)
+                for el in elements:
+                    if not ios_pushed_visible and not el.is_displayed():
+                        continue
+                    text = self.read_element_attr(el, "text")
+                    if text:
+                        for exp in expected_list:
+                            if exp in text:
+                                logger.info(
+                                    f"{LogIcon.SUCCESS} [BasePage-wait_element_text] 成功匹配文本: '{text}' (预期包含: '{exp}')"
+                                )
+                                return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             time.sleep(poll_frequency)
 
         if raise_exception:
-            logger.error(f"{LogIcon.FAIL} [BasePage-wait_element_text] 超时 {timeout}s 未等到 {locator} 匹配文本: {expected_text}")
+            logger.error(f"{LogIcon.FAIL} [BasePage-wait_element_text] 超时 {timeout}s 未等到 {resolved_locator} 匹配文本: {expected_text}")
         else:
             logger.warning(f"{LogIcon.WARN} [BasePage-wait_element_text] 未在 {timeout}s 内匹配到文本: {expected_text} (探测判定不存在)")
         return False

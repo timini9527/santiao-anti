@@ -7,6 +7,7 @@ from locators.mine.collection.collection_locator import CollectionLocator
 from selenium.common import StaleElementReferenceException
 from selenium.webdriver.remote.webelement import WebElement
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 
 
@@ -89,6 +90,8 @@ class CollectionPage(ChatCollectionPage):
                             if index == 0:
                                 return details_results[0]
                             return details_results
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception as e:
                         logger.error(f"{LogIcon.FAIL} 获取详情元素文本失败: {e}")
 
@@ -200,6 +203,8 @@ class CollectionPage(ChatCollectionPage):
             formatted_time = dt.strftime("%Y/%m/%d %H:%M:%S")
             logger.info(f"{LogIcon.WAIT} 获取设备时间：{device_time}，格式化成功：{formatted_time}")
             return formatted_time
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 获取或解析设备时间失败: {e}")
             formatted_time = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
@@ -275,6 +280,8 @@ class CollectionPage(ChatCollectionPage):
             self.swipe(start_x, y, end_x, y, duration=400)
             time.sleep(0.2)
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 卡片向左侧滑执行失败: {e}")
             return False
@@ -298,6 +305,8 @@ class CollectionPage(ChatCollectionPage):
         except StaleElementReferenceException as e:
             logger.warning(f"{LogIcon.WARN} 第 {index} 条 {share_type} 收藏元素引用过期，分享失败: {e}")
             return False
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 第 {index} 条 {share_type} 收藏数据分享失败: {e}")
             return False
@@ -330,6 +339,8 @@ class CollectionPage(ChatCollectionPage):
         except StaleElementReferenceException as e:
             logger.warning(f"{LogIcon.WARN} 第 {index} 条 {del_type} 收藏元素引用过期，删除失败: {e}")
             return False
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 第 {index} 条 {del_type} 收藏删除失败: {e}")
             return False

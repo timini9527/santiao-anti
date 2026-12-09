@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _AddFriendLocator:
     """添加朋友页面定位器 (基于最新 XML 布局树重构)"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 1. 顶部导航栏元素
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 返回按钮

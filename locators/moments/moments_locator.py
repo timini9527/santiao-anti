@@ -1,14 +1,14 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _MomentsLocator:
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部元素
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回图标
     TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                     # 动态标题
-    TV_MOMENTS_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{CommonLocator.TOP_TV_TITLE_ID}" and @text="朋友圈"]')
+    TV_MOMENTS_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and @text="朋友圈"]')
     IV_CAMERA = (AppiumBy.ID, f'{PACKAGE_ID}/iv_camera')        # 发布朋友圈按钮 (相机图标)        # 发布朋友圈按钮 (相机图标)
 
     IV_BG = (AppiumBy.ID, f'{PACKAGE_ID}/iv_bg')                # 背景图片

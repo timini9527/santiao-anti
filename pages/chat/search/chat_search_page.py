@@ -1,6 +1,6 @@
 import time
 from typing import Any, Optional
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from locators.chat.search.chat_search_locator import ChatSearchLocator
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
@@ -105,6 +105,8 @@ class ChatSearchPage(BasePage):
                 ):
                     logger.info(f"{LogIcon.SUCCESS} {page_name}加载完成（当前无数据空态）")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             if time.monotonic() >= deadline:
@@ -177,7 +179,7 @@ class ChatSearchPage(BasePage):
         判断日历中某天是否呈现为灰色（代表当天无消息记录）
         """
         logger.info(f"{LogIcon.FIND} 检查日历日期是否为灰色...")
-        from business_helpers.verify_color import VerifyColor, FigmaColorToken
+        from business_helpers.verify_color import FigmaColorToken
         if not element:
             logger.warning(f"{LogIcon.WARN} 未找到日期元素，无法判断是否为灰色")
             return False
@@ -206,6 +208,8 @@ class ChatSearchPage(BasePage):
                 return 0
             logger.info(f"{LogIcon.SUCCESS} 找到 {len(items)} 个媒体/文件项")
             return len(items)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             logger.warning(f"{LogIcon.WARN} 统计媒体/文件项数量失败")
             return 0
@@ -221,6 +225,8 @@ class ChatSearchPage(BasePage):
                 return 0
             logger.info(f"{LogIcon.SUCCESS} 找到 {len(items)} 个文件项")
             return len(items)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             logger.warning(f"{LogIcon.WARN} 统计文件项数量失败")
             return 0
@@ -271,6 +277,8 @@ class ChatSearchPage(BasePage):
                 return 0
             logger.info(f"{LogIcon.SUCCESS} 找到 {len(items)} 个群成员")
             return len(items)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             logger.warning(f"{LogIcon.WARN} 统计群成员数量失败")
             return 0

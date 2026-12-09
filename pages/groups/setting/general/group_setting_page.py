@@ -2,7 +2,7 @@ import time
 import re
 from typing import Optional
 from core.logger_utils import logger, LogIcon
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from appium.webdriver.webelement import WebElement
 from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
 
@@ -178,6 +178,8 @@ class GroupSettingPage(BasePage):
             res = ImageComparator.compare_similarity(template_bytes, element_bytes, threshold=30)
             logger.info(f"{LogIcon.SETUP} 对比删除按钮截图结果: {res}")
             return res
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 对比删除按钮截图失败: {e}")
             return False

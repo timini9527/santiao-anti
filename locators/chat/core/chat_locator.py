@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _ChatLocatorAndroid:
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==================================================================================================================
     # 聊天页面基础列表与行容器

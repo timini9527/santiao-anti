@@ -3,6 +3,7 @@ import time
 from typing import Tuple
 from locators.chat_options.videos.chat_video_locator import _ChatVideoLocator
 from pages.chat_options.images.chat_image_page import ChatImagePage
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 
 
@@ -125,6 +126,8 @@ class ChatVideoPage(ChatImagePage):
                         current_fingerprint = (last_rect['x'], last_rect['y'])
                     else:
                         current_fingerprint = None
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     current_fingerprint = None
 
@@ -175,6 +178,8 @@ class ChatVideoPage(ChatImagePage):
             try:
                 last_rect = self.get_element_rect(video_checks[-1])
                 current_bottom_fingerprint = (last_rect['x'], last_rect['y'])
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 current_bottom_fingerprint = None
 
@@ -190,6 +195,8 @@ class ChatVideoPage(ChatImagePage):
                     btn_text = self.read_element_attr(btn, 'text')
                     if not btn_text.isdigit():
                         unselected_buttons.append(btn)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     unselected_buttons.append(btn)
 
@@ -215,6 +222,8 @@ class ChatVideoPage(ChatImagePage):
                         self.click_element(btn, desc="视频勾选框")
                         time.sleep(0.05)
                         selected_count += 1
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 点击视频勾选按钮异常: {e}")
 
@@ -260,6 +269,8 @@ class ChatVideoPage(ChatImagePage):
                 if any(ext in title_text.lower() for ext in ['.mp4', '.mov', '.m4v', '.3gp', '视频', '1/']):
                     logger.info(f"{LogIcon.SUCCESS} [Video-Preview] 视频预览页标题特征匹配成功: {title_text}")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             time.sleep(0.3)

@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _GroupBotLocator:
     """群助手功能定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
 
     # 群详情/群管理中的入口
@@ -26,7 +26,7 @@ class _GroupBotLocator:
     TV_SETTING = (AppiumBy.ID, f'{PACKAGE_ID}/tv_setting')      # 每个功能的右侧的开关状态
     
     # 共同/主页面元素
-    TV_TITLE_ID = CommonLocator.TOP_TV_TITLE_ID                 # 页面标题ID
+    TV_TITLE_ID = _CommonLoactroAndroid.TOP_TV_TITLE_ID                 # 页面标题ID
     TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                       # 页面标题
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回按钮
     TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                  # 右上角保存按钮

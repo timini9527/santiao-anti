@@ -1,5 +1,6 @@
 import time
 import re
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.groups.create.group_create_locator import _GroupCreateLocator
 from appium.webdriver.webelement import WebElement
@@ -126,6 +127,8 @@ class GroupCreatePage(GroupSettingPage):
                     if selected_contacts == x:
                         logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 成功完成本批次选择，共 {selected_contacts} 个")
                         return selected_contacts, clicked_names, initial_letter
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     continue
 

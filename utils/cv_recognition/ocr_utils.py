@@ -5,7 +5,7 @@ import os
 from typing import Any, Optional, Tuple
 from PIL import Image
 
-
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from config import SCREENSHOT_DIR
 
 
@@ -47,6 +47,8 @@ class OcrUtils:
                 sx = win_w / float(img_w)
                 sy = win_h / float(img_h)
                 return round(px * sx, 1), round(py * sy, 1)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
         return px, py

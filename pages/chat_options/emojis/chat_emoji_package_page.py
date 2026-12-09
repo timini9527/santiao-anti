@@ -1,5 +1,6 @@
 import time
 from typing import List
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 import random
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
@@ -149,6 +150,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 try:
                     self._click_single_emoji(target)
                     sent_info.append({"index": 0, "attempt": i + 1, "strategy": "spam"})
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 第 {i + 1} 次连击失败: {e}，重新获取元素...")
                     emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
@@ -193,6 +196,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 self._click_single_emoji(elem)
                 sent_info.append({"index": idx, "strategy": strategy})
                 logger.info(f"{LogIcon.SUCCESS} 成功发送第 {idx + 1}/{len(target_elems)} 个贴图")
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 点击第 {idx + 1} 个贴图失败: {e}，尝试重新获取元素...")
                 fresh_list = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
@@ -341,10 +346,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         :return: (成功添加的个数, 每个 index 的状态字典 {"item_1": True, "item_2": False})
         """
         from pages.chat.core.chat_long_press_page import ChatLongPressPage
-        from pages.common.common_page import CommonPage
 
         long_press_page = ChatLongPressPage(self.driver)
-        common_page = CommonPage(self.driver)
         
         target_elems = emoji_pkg_elems[:count]
         logger.info(f"{LogIcon.ACTION} 准备长按添加表情，目标件数: {count}，实际可用件数: {len(target_elems)}")
@@ -364,7 +367,9 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 # 3. 结果验证机制：通过抓取 Toast 进行立即判定
                 # 注意：如果 Toast 抛出异常没截取到，使用 try 保护以免整个 loop 被阻断
                 try:
-                    toast_text = common_page.get_toast_message_common()
+                    toast_text = self.get_toast_text()
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     toast_text = None
                     logger.debug(f"{LogIcon.FIND} 未能抓取到 Toast，可能是隐藏过快: {e}")
@@ -380,6 +385,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 # 给予缓冲，避免动作过于连贯导致系统拒绝响应或者 Toast 发生重叠
                 time.sleep(1.5)
                 
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} 第 {i+1} 个表情包操作期间发生异常崩溃: {e}")
                 status_dict[f"item_{i+1}"] = False
@@ -452,6 +459,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                     if last_msg:
                         self.long_press_emoji_package_and_add([last_msg], count=1)
                         total_success += 1
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 操作表情包过程中发生非致命异常（可能元素失效）: {e}")
                     continue

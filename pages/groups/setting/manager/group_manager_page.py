@@ -1,7 +1,7 @@
 import time
 from typing import Optional
 from core.logger_utils import logger, LogIcon
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from locators.groups.setting.manager.group_manager_locator import _GroupManagerLocator
 from selenium.webdriver.remote.webelement import WebElement
 
@@ -549,6 +549,8 @@ class GroupManagerPage(BasePage):
                         logger.info(f"{LogIcon.SETUP} 准备点击切换【{desc}】开关")
                         self.click_element(elem, desc=f"【{desc}】群管理开关")
                         time.sleep(0.5)
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 点击开关失败: {e}")
                         break

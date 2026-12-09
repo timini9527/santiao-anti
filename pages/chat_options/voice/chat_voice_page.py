@@ -1,6 +1,7 @@
 import time
 from typing import Optional
 from appium.webdriver.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from locators.chat_options.voice.chat_voice_locator import _ChatVoiceLocator
@@ -289,6 +290,8 @@ class ChatVoicePage(ChatPage):
             }
             logger.info(f"{LogIcon.CAMERA} [{role}] 语音消息列表快照：count={snapshot['count']}, last_id={snapshot['last_elem_id']}")
             return snapshot
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 获取语音消息快照时异常: {e}")
             return {"count": 0, "last_elem_id": None}
@@ -344,6 +347,8 @@ class ChatVoicePage(ChatPage):
                     return False
                 logger.info(f"{LogIcon.SUCCESS} 验证通过：预期取消发送，语音消息列表未发生变化")
                 return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 验证语音气泡时发生异常: {e}")
             return False
@@ -362,6 +367,8 @@ class ChatVoicePage(ChatPage):
             else:
                 logger.warning(f"{LogIcon.WARN} 未检测到播放/暂停按钮，可能尚未进入试听模式")
                 return False
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             logger.warning(f"{LogIcon.WARN} 试听模式检测异常，判定未进入试听模式")
             return False

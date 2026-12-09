@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 """ 更新头像元素 """
 class _AvatarLocator(CommonLocator):
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 拍照相关
     PHOTO_ID = (AppiumBy.ID, f'{PACKAGE_ID}/tv_take_photo')

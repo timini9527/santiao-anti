@@ -26,13 +26,12 @@ class ChatContactCardPage(ChatPage):
             bool: True 表示加载成功，False 表示超时
         """
         logger.info(f"{LogIcon.WAIT} 等待群聊名片页加载完成，超时时间 {timeout} 秒")
-        try:
-            self.find_element(_ChatContactCardLocator.GROUP_CARD_NAME, timeout=timeout)
+        is_loaded = self.is_element_exist(_ChatContactCardLocator.GROUP_CARD_NAME, timeout=timeout)
+        if is_loaded:
             logger.info(f"{LogIcon.SUCCESS} 群聊名片页加载完成")
-            return True
-        except Exception:
+        else:
             logger.error(f"{LogIcon.FAIL} 群聊名片页加载超时")
-            return False
+        return is_loaded
 
 
     # 获取群头像

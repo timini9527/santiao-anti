@@ -1,5 +1,6 @@
 import time
 from typing import Literal
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.common.common_page import CommonPage
 from pages.friend.profile.chat_contact_card_page import ChatContactCardPage
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
@@ -273,6 +274,8 @@ class ContactDetailPage(CommonPage):
             self.confirm_two_btn_comment()
             logger.info(f"{LogIcon.SETUP} 好友资料 - 点击右上角更多并删除好友成功")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友资料 - 点击右上角更多并删除好友失败: {e}")
             return False
@@ -320,6 +323,8 @@ class ContactDetailPage(CommonPage):
             logger.info(f"{LogIcon.SUCCESS} 设置好友备注成功")
             time.sleep(1)
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 设置好友备注失败: {e}")
             return False
@@ -331,7 +336,7 @@ class ContactDetailPage(CommonPage):
     def click_all_phone_numbers(self) -> bool:
         """ 好友详情 - 点击 全部 获取号码 """
         logger.info(f"{LogIcon.SETUP} 好友详情页 - 准备点击 [全部] 识别号码")
-        result = OcrUtils(self.driver).click_text_by_ocr("全部", exact_match=False)
+        result = OcrUtils(self.driver, base_page=self).click_text_by_ocr("全部", exact_match=False)
         if result:
             logger.info(f"{LogIcon.SETUP} 好友详情页 - 点击 全部 获取号码成功")
         else:
@@ -491,6 +496,8 @@ class ContactDetailPage(CommonPage):
             self.click_iv_back()
             logger.info(f"{LogIcon.SETUP} 好友资料 - 成功将好友{action_name}黑名单")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友资料 - 将好友{action_name}黑名单失败: {e}")
             return False

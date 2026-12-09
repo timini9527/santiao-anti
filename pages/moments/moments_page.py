@@ -1,5 +1,6 @@
 import time
 from typing import Optional
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
@@ -16,13 +17,12 @@ class MomentsPage(BasePage):
     def wait_for_moments_page_load(self, timeout: int = 10) -> bool:
         """ 动态 - 等待朋友圈页面加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待朋友圈页面加载完成 (超时: {timeout}s)")
-        try:
-            is_visible = self.is_element_exist(_MomentsLocator.TV_MOMENTS_XPATH, timeout=timeout)
+        is_visible = self.is_element_exist(_MomentsLocator.TV_MOMENTS_XPATH, timeout=timeout)
+        if is_visible:
             logger.info(f"{LogIcon.SUCCESS} 朋友圈页面加载完成, 标题是否显示: {is_visible}")
-            return bool(is_visible)
-        except Exception:
+        else:
             logger.warning(f"{LogIcon.WARN} 朋友圈页面加载超时")
-            return False
+        return is_visible
 
     # 动态 - 点击返回按钮
     def click_iv_back(self) -> None:
@@ -47,6 +47,8 @@ class MomentsPage(BasePage):
         """ 动态 - 长按发布朋友圈按钮 """
         logger.info(f"{LogIcon.ACTION} 长按朋友圈按钮，耗时 {hold_time} 毫秒")
         elem = self.find_element(_MomentsLocator.IV_CAMERA, timeout=2)
+        if elem is None:
+            raise NoSuchElementException(f"无法长按，未找到发布朋友圈相机按钮: {_MomentsLocator.IV_CAMERA}")
         self.long_press_action(found_ele=elem, hold_time=hold_time)
     
     # 动态 - 点击拍摄

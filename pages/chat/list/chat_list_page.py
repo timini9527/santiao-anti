@@ -1,6 +1,7 @@
 import time
 from typing import Optional
 from appium.webdriver.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from locators.home.home_locator import HomeLocator as HL
 from pages.chat.core.chat_page import ChatPage
 import allure
@@ -72,6 +73,8 @@ class ChatListPage(ChatPage):
                             return elem
                         elif match_type == "partial" and target_name_clean in elem_text:
                             return elem
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception:
                         pass
             time.sleep(0.5)
@@ -108,6 +111,8 @@ class ChatListPage(ChatPage):
                     return row
                 elif match_type == "partial" and target_name in elem_text:
                     return row
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 continue
         return None
@@ -171,6 +176,8 @@ class ChatListPage(ChatPage):
                 logger.info(f"{LogIcon.SUCCESS} 通过指定的 {result_locator} 成功进入: {chat_name}")
                 time.sleep(1)
                 return
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} 使用 {result_locator} 点击搜索结果失败: {e}")
         # 场景 B：默认复用名称匹配逻辑去点击
@@ -196,6 +203,8 @@ class ChatListPage(ChatPage):
                     self.wait_for_chat_page_load()
                     logger.info(f"{LogIcon.SUCCESS} [备用兜底] 通过文本直接定位并成功进入: {chat_name}")
                     return
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} [备用兜底] 通过文本直接定位点击失败: {e}")
 
@@ -270,6 +279,8 @@ class ChatListPage(ChatPage):
                 try:
                     row_to_close = self._get_row_element_by_name(session_name) or session_row
                     self.swipe_on_element(row_to_close, slid_type='right', duration=200, toptime=50)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.debug(f"{LogIcon.WARN} 右滑收起侧滑异常 (忽略): {e}")
         else:

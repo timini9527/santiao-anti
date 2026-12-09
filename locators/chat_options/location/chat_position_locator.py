@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 from locators.chat.core.chat_panel_locator import _ChatPanelLocator
 
 
 class _ChatPositionLocator(CommonLocator):
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==================== 位置入口（加号面板内）====================
     LOCATION_SELECT_ROOT_ID = _ChatPanelLocator.MORE_ACTION_ROOT_ID

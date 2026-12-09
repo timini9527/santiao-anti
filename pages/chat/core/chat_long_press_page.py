@@ -240,7 +240,7 @@ class ChatLongPressPage(ChatPage):
         screenshot_path = os.path.join(str(SCREENSHOT_DIR), "temp_long_press.png")
         self.driver.get_screenshot_as_file(screenshot_path)
         
-        ocr_util = OcrUtils(self.driver)
+        ocr_util = OcrUtils(self.driver, base_page=self)
         helper = OCRHelper()
         
         # --- 步骤 1: 尝试 RapidOCR 定位并点击 ---

@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _GroupNoticeLocator:
     """群公告页面定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部元素
     TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                                # 页面标题

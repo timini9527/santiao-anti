@@ -1,9 +1,11 @@
 import random
 import time
 from typing import Tuple, List, Optional
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.remote.webelement import WebElement
 
 from business_helpers.avatar_comparison import AvatarComparator
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from locators.personal.personal_locator import _PersonalLocator
 from pages.common.common_page import CommonPage
 from core.logger_utils import logger, LogIcon
@@ -109,6 +111,8 @@ class AvatarPage(PersonalPage, CommonPage):
 
         try:
             self.driver.execute_script("mobile: scanMedia", {"filepath": remote_path})
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
@@ -201,6 +205,8 @@ class AvatarPage(PersonalPage, CommonPage):
     def get_avatar_data(self) -> str:
         """ 头像 - 获取头像数据返回头像的哈希值 """
         avatar_elem = self.find_element(_PersonalLocator.ME_INFO)
+        if avatar_elem is None:
+            raise NoSuchElementException("未找到个人头像元素，无法提取头像哈希")
         avatar_hash = AvatarComparator.get_element_image_hash(avatar_elem)
         logger.info(f"{LogIcon.CAMERA} 获取头像数据, Hash: {avatar_hash}")
         return avatar_hash

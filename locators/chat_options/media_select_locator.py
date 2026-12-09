@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _MediaSelectLocator:
     """图片和视频选择面板的通用定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     IMAGE_SELECT_ROOT_ID = f'{PACKAGE_ID}/more_action_root'
     IMAGE_SELECT_CONTENT_ID = f'{PACKAGE_ID}/more_action_content'

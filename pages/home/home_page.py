@@ -2,7 +2,7 @@ import re
 import time
 from typing import Optional, Union
 from selenium.webdriver.remote.webelement import WebElement
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.home.home_locator import HomeLocator
 
@@ -83,6 +83,8 @@ class HomePage(BasePage):
         logger.info(f"{LogIcon.ACTION} 主页 - 点击打开侧边栏")
         try:
             self.click(HomeLocator.LEFT_MENU, timeout=timeout)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             if not self.dismiss_layout_guide_if_present(timeout=0.5):
                 raise
@@ -650,6 +652,8 @@ class HomePage(BasePage):
                     state = 'collapsed' if '展开' in desc else 'expanded'
                     logger.info(f"{LogIcon.ACTION} 🍏 [Fold State] 描述属性命中 (content-desc={desc}) -> 状态: 【{state}】")
                     return state
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.debug(f"{LogIcon.WARN} 属性嗅探异常 (忽略): {e}")
 
@@ -678,6 +682,8 @@ class HomePage(BasePage):
             if first_conver:
                 first_y = self.get_element_rect(first_conver).get('y', 0)
                 logger.debug(f"{LogIcon.FIND} 折叠条 bottom: {fold_bottom}, 首个会话 y: {first_y}, 置顶数: {fold_count}")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
@@ -751,10 +757,7 @@ class HomePage(BasePage):
     # 好友页面 - 判断/等待好友页面加载完成
     def is_on_friend_page(self, timeout: int = 1, quiet: bool = True, raise_exception: bool = True) -> bool:
         """ 判断当前是否已处于好友/通讯录页面（quiet=True 时静默判断不打印 Log） """
-        try:
-            is_exist = self.get_attribute(HomeLocator.MIDDLE_TITLE, 'text', timeout=timeout, raise_exception=raise_exception) == '好友'
-        except Exception:
-            is_exist = False
+        is_exist = self.get_attribute(HomeLocator.MIDDLE_TITLE, 'text', timeout=timeout, raise_exception=raise_exception) == '好友'
 
         if not quiet:
             if is_exist:
@@ -840,6 +843,8 @@ class HomePage(BasePage):
             self.click(locator, timeout=5)
             logger.info(f"{LogIcon.SUCCESS} 👤 [Action - Home] 好友页面 - 找到并点击好友成功: {name}")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友页面 - 未找到好友项: {name}, 错误: {e}")
             return False

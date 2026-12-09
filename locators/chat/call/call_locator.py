@@ -1,5 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _CallLocator(CommonLocator):
@@ -7,7 +7,7 @@ class _CallLocator(CommonLocator):
     音视频通话全屏页面元素定位器 (AVChat / Video & Voice Call Activity)
     覆盖主叫呼叫、被叫振铃、接听通话中的控制项与状态提示
     """
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
     # 1. 顶部控制栏与通话状态

@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 from locators.chat.call.call_locator import _CallLocator
 
 class _ChatPanelLocator(CommonLocator):
     """聊天页面“+”号扩展面板的元素定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 扩展面板主容器
     INPUT_MORE_PAGER = (AppiumBy.ID, f'{PACKAGE_ID}/input_more_pager')

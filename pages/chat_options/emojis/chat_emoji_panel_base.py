@@ -2,7 +2,7 @@ import time
 from typing import Any, List, Tuple, Optional
 from selenium.webdriver.remote.webelement import WebElement
 
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
 
@@ -285,9 +285,13 @@ class ChatEmojiPanelBase(BasePage):
                             "name_elem": name_elem,
                             "btn_elem": btn_elem
                         })
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.debug(f"{LogIcon.WARN} 单行解析 DOM 异常（可能是未见或局部遮挡），已跳过: {e}")
 
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 获取屏幕表情包父节点结构失败: {e}")
 
@@ -316,6 +320,8 @@ class ChatEmojiPanelBase(BasePage):
                 self.click_element(icons[actual_index], desc=f"底栏表情包图标 #{actual_index}")
                 time.sleep(0.5)
                 return self.get_attribute(_ChatEmojiLocator.EMOJI_PACKAGE_TITLE, "text")
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 if attempt < retry:
                     logger.warning(f"{LogIcon.WARN} 点击index={click_index}失败(第{attempt + 1}次): {e}，重试中...")

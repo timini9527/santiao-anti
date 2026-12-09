@@ -1,4 +1,5 @@
 from selenium.webdriver.remote.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from locators.groups.setting.general.group_avatar_locator import _GroupAvatarLocator
@@ -53,6 +54,8 @@ class GroupAvatarPage(GroupSettingPage):
             img_hash = ScreenshotUtils.dhash_auto(element=avatar_ele)
             logger.info(f"{LogIcon.SUCCESS} 成功获取群头像 hash: {img_hash}")
             return img_hash
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 获取群头像 hash 出现异常: {e}")
             return ""

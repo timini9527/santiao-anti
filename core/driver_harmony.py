@@ -25,9 +25,19 @@ def create_harmony_driver(
     desired_caps["platformName"] = "HarmonyOS"
     desired_caps["appium:automationName"] = "harmonyos"
 
-    # 双向兼容 bundleName / appPackage 与 abilityName / appActivity
-    pkg = desired_caps.get("appPackage") or desired_caps.get("bundleName")
-    act = desired_caps.get("appActivity") or desired_caps.get("abilityName")
+    # 双向兼容 bundleName / appPackage 与 abilityName / appActivity（同时支持 appium: 前缀键）
+    pkg = (
+        desired_caps.get("appPackage")
+        or desired_caps.get("appium:appPackage")
+        or desired_caps.get("bundleName")
+        or desired_caps.get("appium:bundleName")
+    )
+    act = (
+        desired_caps.get("appActivity")
+        or desired_caps.get("appium:appActivity")
+        or desired_caps.get("abilityName")
+        or desired_caps.get("appium:abilityName")
+    )
     if pkg:
         desired_caps["appium:appPackage"] = pkg
         desired_caps["appium:bundleName"] = pkg
@@ -35,8 +45,10 @@ def create_harmony_driver(
         desired_caps["appium:appActivity"] = act
         desired_caps["appium:abilityName"] = act
 
-    if "udid" in desired_caps and desired_caps["udid"]:
-        desired_caps["appium:udid"] = desired_caps["udid"]
+    initial_udid = desired_caps.get("udid") or desired_caps.get("appium:udid")
+    if initial_udid:
+        desired_caps["appium:udid"] = initial_udid
+        desired_caps["udid"] = initial_udid
 
     desired_caps.setdefault("appium:newCommandTimeout", 120)
     desired_caps.setdefault("appium:noReset", True)
@@ -126,7 +138,7 @@ def create_harmony_driver(
 
     driver._factory_device_key = device_key
     driver._factory_appium_url = appium_url
-    driver._factory_udid = desired_caps.get("udid")
+    driver._factory_udid = desired_caps.get("appium:udid") or desired_caps.get("udid")
     driver._factory_env = current_env
     driver._factory_app_package = str(pkg or "")
     driver._factory_app_activity = str(act or "")

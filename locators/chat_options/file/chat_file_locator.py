@@ -1,5 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
 
@@ -38,7 +38,7 @@ def _build_doc_xpath(
 class _ChatFileLocator:
     """聊天-文件功能定位器"""
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==================== 聊天页 ====================
     # +号面板中的“文件”按钮

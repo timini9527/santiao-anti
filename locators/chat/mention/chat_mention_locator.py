@@ -1,5 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _ChatMentionLocator(CommonLocator):
@@ -12,7 +12,7 @@ class _ChatMentionLocator(CommonLocator):
     3. 成员列表 RecyclerView 及其多选/单选条目（勾选框、头像、昵称）
     4. 右侧字母索引栏与 UiScrollable 滑动检索定位器
     """
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
     # 1. 顶部导航栏与通用控制

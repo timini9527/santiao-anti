@@ -1,4 +1,4 @@
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from locators.friend.add_friend.new_friend_locator import _NewFriendLocator
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
@@ -122,6 +122,8 @@ class NewFriendPage(BasePage):
             self.click(locator, timeout=timeout)
             logger.info(f"{LogIcon.SUCCESS} 点击了 {nickname} 右侧的接受按钮")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 点击 {nickname} 右侧的接受按钮失败: {e}")
             return False
@@ -135,6 +137,8 @@ class NewFriendPage(BasePage):
             self.click(locator, timeout=5)
             logger.info(f"{LogIcon.SUCCESS} 点击了 {sender_name} 的申请条目行，已进入验证详情页")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 点击 {sender_name} 的申请条目行失败: {e}")
             return False
@@ -148,6 +152,8 @@ class NewFriendPage(BasePage):
             self.click(locator, timeout=5)
             logger.info(f"{LogIcon.SUCCESS} 点击了 {sender_name} 右侧的接受按钮")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 未找到 {sender_name} 右侧的接受按钮: {e}")
             return False
@@ -190,6 +196,8 @@ class NewFriendPage(BasePage):
             self.click_element(apply_btn, desc="申请详情页【接受/同意】按钮")
             logger.info(f"{LogIcon.SUCCESS} 申请详情页 - 点击【接受/同意】按钮")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 申请详情页 - 点击【接受/同意】按钮失败: {e}")
             return False

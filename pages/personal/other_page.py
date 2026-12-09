@@ -102,11 +102,14 @@ class OtherPage(PersonalPage, CommonPage):
         """获取二维码性别（新版 UI 已移除性别展示，增加防御性探测）"""
         logger.info(f"{LogIcon.ACTION} 尝试获取二维码性别")
         loc_sex = getattr(_OtherLocator, 'ME_QRCODE_SEX', None)
-        if not loc_sex or not self.is_element_exist(loc_sex, timeout=1, raise_exception=False):
+        if not loc_sex:
             logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未包含性别图标（新版 UI），返回空值")
             return ""
-        elem = self.find_element(loc_sex, condition="visibility", timeout=2, raise_exception=False)
-        return VerifyColor.verify_sex(elem) if elem else ""
+        elem = self.find_element(loc_sex, condition="visibility", timeout=1, raise_exception=False, expect_missing=True)
+        if not elem:
+            logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未包含性别图标（新版 UI），返回空值")
+            return ""
+        return VerifyColor.verify_sex(elem)
 
     # 点击保存二维码
     def click_save_qrcode(self) -> None:
@@ -121,10 +124,10 @@ class OtherPage(PersonalPage, CommonPage):
         self.click(_OtherLocator.TOP_IV_BACK_BTN, force_wait=True)
 
     # 获取二维码保存成功弹窗提示
-    def get_qrcode_toast(self) -> str:
-        """获取二维码保存成功弹窗提示"""
+    def get_qrcode_toast(self, timeout: float = 3.0) -> str:
+        """获取二维码保存成功弹窗提示（统一复用 BasePage 三端 presence/原生双通道识别）。"""
         logger.info(f"{LogIcon.ACTION} 获取二维码保存提示")
-        return self.get_attribute(_OtherLocator.TOASE_SAVE_QRCODE, 'text')
+        return self.get_toast_text(timeout=timeout)
 
     # 二维码页面获取所有元素是否存在
     def find_all_qrcode_attr(self) -> bool:

@@ -9,7 +9,7 @@ from typing import Any, Iterator, Optional, Tuple, Type
 
 _thread_local = threading.local()
 
-_HARMONY_PLATFORMS = ("harmonyos", "openharmony", "hos")
+_HARMONY_PLATFORMS = ("harmonyos", "harmony", "openharmony", "hos", "ohos")
 _IOS_PLATFORMS = ("ios", "apple", "xcuitest")
 
 
@@ -24,6 +24,36 @@ def normalize_platform_name(platform: Optional[str]) -> str:
         return "harmonyos"
     if raw in _IOS_PLATFORMS:
         return "ios"
+    return "android"
+
+
+def resolve_driver_platform(driver: Any) -> str:
+    """
+    全仓唯一的底层驱动平台识别权威入口：
+    按 显式 _platform_name 标记 → 鸿蒙原生驱动类名 → capabilities/caps(platformName/automationName) 顺序解析，
+    并统一归一化为 'android' / 'harmonyos' / 'ios'。
+    """
+    if driver is None:
+        return "android"
+
+    explicit = getattr(driver, "_platform_name", None)
+    if explicit:
+        return normalize_platform_name(str(explicit))
+
+    if "harmony" in type(driver).__name__.lower():
+        return "harmonyos"
+
+    caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None)
+    if isinstance(caps, dict):
+        raw_cap = (
+            caps.get("platformName")
+            or caps.get("appium:platformName")
+            or caps.get("automationName")
+            or caps.get("appium:automationName")
+        )
+        if raw_cap:
+            return normalize_platform_name(str(raw_cap))
+
     return "android"
 
 
@@ -100,6 +130,8 @@ class LazyLocator:
         cls_name = getattr(self.locator_cls, "__name__", str(self.locator_cls))
         raw_attr = self.locator_cls._resolve_attr_for_platform(self.attr_name, target_platform)
         result = raw_attr(*self.call_args, **self.call_kwargs) if self._is_call else raw_attr
+        if isinstance(result, LazyLocator):
+            return result.resolve(target_platform)
         return validate_locator_for_platform(
             result,
             target_platform,
@@ -180,8 +212,8 @@ class LocatorPlatformManager:
 
     @classmethod
     def set_thread_platform(cls, platform: Optional[str]) -> None:
-        """为当前线程独立绑定平台（严格线程隔离，互不干扰）"""
-        _thread_local.platform = platform.strip().lower() if platform else None
+        """为当前线程独立绑定平台（严格线程隔离并自动归一化，互不干扰）"""
+        _thread_local.platform = normalize_platform_name(platform) if platform else None
 
     @classmethod
     def detect_caller_platform(cls) -> Optional[str]:
@@ -206,11 +238,7 @@ class LocatorPlatformManager:
                 if caller_self is None:
                     continue
 
-                # 2. 核心防御：若是定位器代理本身，严禁访问其属性，直接跳过！
-                if type(caller_self).__name__ == "DynamicLocatorProxy":
-                    continue
-
-                # 3. 安全获取 driver：直接查对象的 __dict__，绝不触发任何动态 __getattr__
+                # 2. 安全获取 driver：直接查对象的 __dict__，绝不触发任何动态 __getattr__
                 caller_dict = getattr(caller_self, "__dict__", None)
                 if not isinstance(caller_dict, dict):
                     continue
@@ -218,38 +246,13 @@ class LocatorPlatformManager:
                 # 1. 优先直接获取 BasePage 绑定的平台标识
                 p_page = caller_dict.get("_platform_name")
                 if p_page:
-                    return str(p_page).strip().lower()
+                    return normalize_platform_name(str(p_page))
 
                 driver = caller_dict.get("driver")
                 if driver is None:
                     continue
 
-                # 2. 显式平台标记判断
-                p_attr = getattr(driver, "_platform_name", None)
-                if p_attr:
-                    return str(p_attr).strip().lower()
-
-                # 3. 鸿蒙原生驱动判断
-                if "harmony" in type(driver).__name__.lower():
-                    return "harmonyos"
-
-                # 4. Appium Capabilities 判断
-                caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None)
-                if isinstance(caps, dict):
-                    p_cap = (
-                        caps.get("platformName")
-                        or caps.get("appium:platformName")
-                        or caps.get("automationName")
-                        or caps.get("appium:automationName")
-                    )
-                    if p_cap:
-                        p_str = str(p_cap).strip().lower()
-                        if p_str in ("harmonyos", "openharmony", "hos"):
-                            return "harmonyos"
-                        elif p_str in ("android", "uiautomator2"):
-                            return "android"
-                        elif p_str in ("ios", "apple", "xcuitest"):
-                            return "ios"
+                return resolve_driver_platform(driver)
         except Exception:
             pass
         finally:
@@ -282,8 +285,7 @@ class LocatorPlatformManager:
     def set_current_platform(cls, platform: str) -> None:
         """兼容保留接口：仅更新当前线程的绑定，禁止修改全局进程状态"""
         if platform:
-            clean_plat = platform.strip().lower()
-            cls.set_thread_platform(clean_plat)
+            cls.set_thread_platform(platform)
 
     @classmethod
     @contextmanager
@@ -305,10 +307,9 @@ class LocatorPlatformManager:
 class DynamicLocatorMeta(type):
     """
     工业级跨端定位器元类 (Metaclass)：
-    1. 彻底消除 `if TYPE_CHECKING:` 与 `else: XxxLocator = DynamicLocatorProxy(...)` 的双分支定义冲突，
-       让跨端定位器直接声明为标准 Python 类（如 `class ChatLocator(ChatLocatorIos, _ChatLocatorAndroid, ChatLocatorHos, metaclass=DynamicLocatorMeta):`），
+    1. 让跨端定位器直接声明为标准 Python 类（如 `class ChatLocator(ChatLocatorIos, _ChatLocatorAndroid, ChatLocatorHos, metaclass=DynamicLocatorMeta):`），
        使 IDE 的 Ctrl + 鼠标左键 100% 原生直达对应平台定位器文件中的变量定义位置；
-    2. 运行时在 __new__ 阶段自动将代理类的物理基类重置为 (object,)，杜绝多继承静态属性遮蔽与 MRO 冲突；
+    2. 运行时在 __new__ 阶段自动将代理类的物理基类重置为 (object,)，并将非代理子类按类名后缀静态绑定至对应平台物理基类，杜绝多继承静态属性遮蔽与导入期串台；
     3. 运行时通过元类 __getattr__ 拦截所有定位器属性与方法访问，根据当前设备平台实时透明路由。
     """
 
@@ -316,8 +317,36 @@ class DynamicLocatorMeta(type):
         if "_android_cls" in namespace:
             return super().__new__(mcs, name, (object,), namespace)
 
+        lower_name = name.lower()
+        if lower_name.endswith("hos"):
+            inferred_plat = "harmonyos"
+        elif lower_name.endswith("ios"):
+            inferred_plat = "ios"
+        else:
+            inferred_plat = "android"
+
+        if not lower_name.endswith(("android", "hos", "ios")):
+            merged_ns = dict(namespace)
+            for b in bases:
+                if isinstance(b, DynamicLocatorMeta) and "_android_cls" in b.__dict__:
+                    parent_attrs: set[str] = set()
+                    for key in ("_android_cls", "_harmony_cls", "_ios_cls"):
+                        p_cls = type.__getattribute__(b, key)
+                        if p_cls is not None:
+                            parent_attrs.update(k for k in dir(p_cls) if not k.startswith("_"))
+                    for attr_name in parent_attrs:
+                        if attr_name in merged_ns:
+                            continue
+                        try:
+                            proxy_val = getattr(b, attr_name)
+                        except AttributeError:
+                            continue
+                        if isinstance(proxy_val, (LazyLocator, LazyLocatorMethod)):
+                            merged_ns[attr_name] = proxy_val
+            namespace = merged_ns
+
         resolved_bases = tuple(
-            b._resolve_target_cls()
+            b._resolve_target_cls_for_platform(inferred_plat)
             if isinstance(b, DynamicLocatorMeta) and "_android_cls" in b.__dict__
             else b
             for b in bases
@@ -375,8 +404,8 @@ class DynamicLocatorMeta(type):
 
         sample = cls._lookup_sample_attr(name)
 
-        # 1. 标准定位器二元组：返回平台无关的 LazyLocator，推迟至 BasePage 实例按 self._platform_name 解析
-        if is_locator_tuple(sample):
+        # 1. 标准定位器二元组或嵌套 LazyLocator：返回平台无关的 LazyLocator，推迟至 BasePage 实例按 self._platform_name 解析
+        if is_locator_tuple(sample) or isinstance(sample, LazyLocator):
             return LazyLocator(cls, name)
 
         # 2. 动态参数化定位器方法：返回 LazyLocatorMethod，调用后生成 LazyLocator
@@ -399,67 +428,3 @@ class DynamicLocatorMeta(type):
             return f"<DynamicLocatorMeta(active_class='{target_name}')>"
         except Exception:
             return super().__repr__()
-
-
-class DynamicLocatorProxy:
-    """
-    工业级通用元素定位器透明代理类：
-    1. 动态拦截属性或方法访问，根据当前平台无感路由至对应的平台定位器实现；
-    2. 支持静态元组定位器 (By, Value) 与动态参数化定位器方法 (classmethod)；
-    3. 支持优雅回退机制：当定制平台定位器尚未覆盖时，自动平滑回退至 Android 通用定位器；
-    4. 完整暴露 dir() 与 docstring，全面保障 IDE 智能提示与静态类型检查。
-    """
-    def __init__(self, android_cls: Type, harmony_cls: Optional[Type] = None, ios_cls: Optional[Type] = None):
-        self._android_cls = android_cls
-        self._harmony_cls = harmony_cls
-        self._ios_cls = ios_cls
-
-    def _resolve_target_cls(self) -> Type:
-        plat = LocatorPlatformManager.get_current_platform()
-        if plat in ("harmonyos", "openharmony", "hos"):
-            return self._harmony_cls or self._android_cls
-        elif plat in ("ios", "apple"):
-            return self._ios_cls or self._android_cls
-        return self._android_cls
-
-    def __mro_entries__(self, bases):
-        """
-        PEP 560 标准继承协议：
-        当子类定位器显式继承 DynamicLocatorProxy 实例（如 class _LoginLocatorAndroid(CommonLocator):）时，
-        将其平滑解析为真实的底层物理基类，彻底杜绝 Python 将 DynamicLocatorProxy 误作为元类 (metaclass) 调用的隐患。
-        """
-        target_cls = self._resolve_target_cls()
-        return (target_cls,)
-
-    def __getattr__(self, name: str) -> Any:
-        target_cls = self._resolve_target_cls()
-
-        # 1. 优先从当前平台的专属 Locator 中获取属性或方法
-        if hasattr(target_cls, name):
-            attr = getattr(target_cls, name)
-            return attr
-
-        # 2. 优雅回退：若专属 Locator 未特别覆盖，安全回退至 Android 基础定位器
-        if hasattr(self._android_cls, name):
-            return getattr(self._android_cls, name)
-
-        target_name = getattr(target_cls, "__name__", str(target_cls))
-        base_name = getattr(self._android_cls, "__name__", str(self._android_cls))
-        raise AttributeError(
-            f"跨端元素定位器代理错误: 平台 '{LocatorPlatformManager.get_current_platform()}' 对应的 "
-            f"[{target_name}] 及基础类 [{base_name}] 均未定义属性或方法: '{name}'"
-        )
-
-    def __dir__(self):
-        target_cls = self._resolve_target_cls()
-        attrs = set(dir(target_cls)) | set(dir(self._android_cls))
-        return sorted(attrs)
-
-    def __repr__(self) -> str:
-        try:
-            target_cls = self._resolve_target_cls()
-            target_name = getattr(target_cls, "__name__", str(target_cls))
-            return f"<DynamicLocatorProxy(active_class='{target_name}')>"
-        except Exception:
-            base_name = getattr(self._android_cls, "__name__", str(self._android_cls))
-            return f"<DynamicLocatorProxy(base='{base_name}')>"

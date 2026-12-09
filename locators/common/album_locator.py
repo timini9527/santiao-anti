@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _CommonAlbumLocator:
     """系统相册、拍照、图片裁剪通用 UI 定位器"""
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部及弹窗通用
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN             # 左上角返回按钮

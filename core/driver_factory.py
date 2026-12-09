@@ -12,6 +12,7 @@ from core.driver_recovery import (
     resolve_driver_app_activity,
     resolve_driver_app_package,
 )
+from core.locator_manager import LocatorPlatformManager, normalize_platform_name
 from core.logger_utils import logger, LogIcon
 from utils.file_reader.data_loader import load_yaml_data
 
@@ -36,18 +37,18 @@ class DriverFactory:
 
         clean_key = str(device_key).strip()
         actual_key = clean_key
-        target_platform = (os.environ.get("PLATFORM") or data.get("current_platform") or "android").strip().lower()
+        target_platform = normalize_platform_name(os.environ.get("PLATFORM") or data.get("current_platform") or "android")
 
         # 规则 1：通用角色 (sender / receiver) 根据当前目标测试平台自动智能路由
         if clean_key in ("sender", "receiver"):
-            if target_platform in ("harmonyos", "openharmony", "hos"):
+            if target_platform == "harmonyos":
                 target_key = f"harmony_{clean_key}"
                 if target_key in env_config:
                     actual_key = target_key
                     logger.info(
                         f"{LogIcon.SETUP} [DriverFactory] 当前测试平台为鸿蒙，通用角色 '{clean_key}' 智能路由至: '{actual_key}'"
                     )
-            elif target_platform in ("ios", "apple"):
+            elif target_platform == "ios":
                 target_key = f"ios_{clean_key}"
                 if target_key in env_config:
                     actual_key = target_key
@@ -68,14 +69,15 @@ class DriverFactory:
             )
 
         # 以设备自身配置的 platformName 为最高准则，支持异构三端多设备共存交互
-        raw_platform = str(device_config.get("platformName") or "").strip().lower()
-        if not raw_platform:
-            if "harmony" in actual_key.lower():
-                raw_platform = "harmonyos"
-            elif "ios" in actual_key.lower():
-                raw_platform = "ios"
-            else:
-                raw_platform = "android"
+        raw_platform_cfg = device_config.get("platformName") or device_config.get("appium:platformName") or ""
+        if str(raw_platform_cfg).strip():
+            raw_platform = normalize_platform_name(str(raw_platform_cfg))
+        elif "harmony" in actual_key.lower():
+            raw_platform = "harmonyos"
+        elif "ios" in actual_key.lower():
+            raw_platform = "ios"
+        else:
+            raw_platform = "android"
 
         return current_env, actual_key, device_config, raw_platform
 
@@ -85,9 +87,7 @@ class DriverFactory:
         data = load_yaml_data("devices.yaml")
         current_env, actual_key, device_config, raw_platform = DriverFactory._resolve_device_route(data, device_key)
 
-        from core.locator_manager import LocatorPlatformManager
-
-        if raw_platform in ("harmonyos", "openharmony", "hos"):
+        if raw_platform == "harmonyos":
             LocatorPlatformManager.set_current_platform("harmonyos")
             return create_harmony_driver(
                 device_key=device_key,
@@ -96,7 +96,7 @@ class DriverFactory:
                 current_env=current_env,
             )
 
-        if raw_platform in ("ios", "apple"):
+        if raw_platform == "ios":
             LocatorPlatformManager.set_current_platform("ios")
             return create_ios_driver(
                 device_key=device_key,

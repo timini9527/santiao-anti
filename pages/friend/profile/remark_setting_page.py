@@ -1,5 +1,5 @@
 from typing import Union, List, Optional
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
@@ -50,6 +50,8 @@ class RemarkSettingPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 好友资料页 - 清空备注名")
         try:
             self.click(_ContactDetailLocator.IV_REMARK_CLEAR)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             elem = self.find_element(_ContactDetailLocator.ET_REMARK, timeout=2, raise_exception=False)
             if elem is not None:
@@ -97,6 +99,8 @@ class RemarkSettingPage(BasePage):
         try:
             self.click(_ContactDetailLocator.IV_ADD_PHONE)
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友资料页 - 点击添加电话失败: {e}")
             return False
@@ -122,6 +126,8 @@ class RemarkSettingPage(BasePage):
                 return True
             logger.error(f"{LogIcon.FAIL} 好友资料页 - 电话输入框索引溢出: {index} >= {len(elems)}")
             return False
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友资料页 - 输入电话失败: {e}")
             return False
@@ -141,6 +147,8 @@ class RemarkSettingPage(BasePage):
                 # 过滤空字符串和非纯数字字符串
                 if val and val.isdigit():
                     phones.append(val)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 获取电话列表失败: {e}")
         logger.info(f"{LogIcon.ACTION} 🧐 [Action - RemarkSetting] 当前电话列表: {phones}")
@@ -161,6 +169,8 @@ class RemarkSettingPage(BasePage):
                 return True
             logger.error(f"{LogIcon.FAIL} 电话清除索引溢出: {index}")
             return False
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 清除电话失败: {e}")
             return False
@@ -179,6 +189,8 @@ class RemarkSettingPage(BasePage):
                 logger.info(f"{LogIcon.SETUP} 已删除第 {i+1} 个电话")
             logger.info(f"{LogIcon.SETUP} 已删除所有电话号码")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 删除所有电话号码失败: {e}")
             return False
@@ -187,11 +199,12 @@ class RemarkSettingPage(BasePage):
     def is_add_phone_visible(self, raise_exception: bool = True) -> bool:
         """ 好友资料页 - 检查添加电话按钮是否可见 """
         logger.info(f"{LogIcon.FIND} 检查添加电话按钮是否可见")
-        try:
-            elem = self.find_element(_ContactDetailLocator.IV_ADD_PHONE, timeout=2, raise_exception=raise_exception)
-            return bool(elem and elem.is_displayed())
-        except Exception:
-            return False
+        return self.is_element_exist(
+            _ContactDetailLocator.IV_ADD_PHONE,
+            timeout=2,
+            raise_exception=raise_exception,
+            expect_missing=not raise_exception,
+        )
 
     # =========================================================================
     # 标签相关操作
@@ -484,6 +497,8 @@ class RemarkSettingPage(BasePage):
             import re
             nums = re.findall(r'\d+', txt or "")
             return int(nums[0]) if nums else 0
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 获取共同群聊数量失败: {e}")
             return 0

@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _GroupQrCodeLocator(CommonLocator):
     """群二维码页面定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 页面基础元素
     TITLE = CommonLocator.TOP_TV_TITLE                                              # 页面标题

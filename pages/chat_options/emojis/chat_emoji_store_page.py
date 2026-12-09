@@ -2,6 +2,7 @@ import random
 import time
 from typing import Any, List
 
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
@@ -14,9 +15,9 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
     """
     
     # 获取添加成功弹窗
-    def get_add_success_toast(self) -> str:
-        """  获取添加成功弹窗   """
-        toast = self.get_attribute(_ChatEmojiLocator.ADD_SUCCESS_TOAST, 'text')
+    def get_add_success_toast(self, timeout: float = 3.0) -> str:
+        """获取添加成功 Toast 提示文本。"""
+        toast = self.get_toast_text(timeout=timeout)
         logger.info(f"{LogIcon.SUCCESS} 添加成功弹窗: {toast}")
         return toast
 
@@ -39,6 +40,8 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
             for name_elem in name_elems:
                 try:
                     names_data.append({"name_str": self.read_element_attr(name_elem, "text"), "name_elem": name_elem})
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.debug(f"{LogIcon.FIND} 获取单行表情包名称时跳过: {e}")
                     names_data.append(None)
@@ -59,6 +62,8 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 try:
                     text = self.read_element_attr(btn_elem, "text").strip()
                     btns_data.append({"btn_elem": btn_elem, "btn_text": text})
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.debug(f"{LogIcon.FIND} 获取单行表情包按钮时跳过: {e}")
                     btns_data.append(None)

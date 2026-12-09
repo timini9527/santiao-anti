@@ -1,9 +1,17 @@
 from typing import Any, Tuple
 
+from urllib3.exceptions import HTTPError
+
+from core.driver_recovery import UiAutomator2RecoveryError
 from core.locator_manager import (
     LazyLocator,
+    LocatorNotAdaptedError,
+    resolve_driver_platform,
     validate_locator_for_platform,
 )
+
+# 底层通信中断、会话已自动重建或跨端定位器未适配的致命异常：严禁在轮询/降级中被吞掉或伪装为元素不存在
+FATAL_DRIVER_EXCEPTIONS = (UiAutomator2RecoveryError, HTTPError, LocatorNotAdaptedError)
 
 
 class BasePageCore:
@@ -16,28 +24,7 @@ class BasePageCore:
     @staticmethod
     def _resolve_driver_platform(driver: Any) -> str:
         """解析底层驱动真实所属平台 (android / harmonyos / ios)，固化在 Page 实例中。"""
-        if driver is None:
-            return "android"
-        plat = getattr(driver, "_platform_name", None)
-        if plat:
-            return str(plat).strip().lower()
-        if "harmony" in type(driver).__name__.lower():
-            return "harmonyos"
-        caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None)
-        if isinstance(caps, dict):
-            p = (
-                caps.get("platformName")
-                or caps.get("appium:platformName")
-                or caps.get("automationName")
-                or caps.get("appium:automationName")
-            )
-            if p:
-                p_str = str(p).strip().lower()
-                if p_str in ("harmonyos", "openharmony", "hos"):
-                    return "harmonyos"
-                elif p_str in ("ios", "apple", "xcuitest"):
-                    return "ios"
-        return "android"
+        return resolve_driver_platform(driver)
 
     @property
     def platform(self) -> str:
@@ -58,6 +45,8 @@ class BasePageCore:
             if isinstance(size, dict) and size.get("width") and size.get("height"):
                 setattr(raw_driver, "_cached_window_size", size)
                 return size
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
         if self._platform_name == "ios":

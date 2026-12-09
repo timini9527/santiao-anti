@@ -11,7 +11,7 @@ from locators.common.common_locator_ios import _CommonLocatorIos
 class _ChatLocatorIos:
     """
     iOS 平台聊天会话核心页面元素定位器。
-    注意：不继承 CommonLocator（DynamicLocatorProxy 在类定义期解析基类，避免误固化为 Android 基类）。
+    注意：不直接继承 CommonLocator（平台专属实现类直接复用 _CommonLocatorIos 常量与规则）。
     """
 
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID

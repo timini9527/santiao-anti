@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
-from locators.chat.core.chat_locator import ChatLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
 
 
 class _ChatVoiceLocator(CommonLocator, ChatLocator):
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==== 语音输入相关定位 ====
     VOICE_PRESS_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/voice_press_btn')                         # 按住说话按钮
@@ -24,7 +24,7 @@ class _ChatVoiceLocator(CommonLocator, ChatLocator):
     # 语音时长与状态
     VOICE_DURATION_ID = f'{PACKAGE_ID}/duration'
     VOICE_DURATION_ITEM = (AppiumBy.ID, VOICE_DURATION_ID)                                     # 语音时长
-    VOICE_FAIL_MSG_ID = ChatLocator.FAIL_MSG_ID
+    VOICE_FAIL_MSG_ID = _ChatLocatorAndroid.FAIL_MSG_ID
     VOICE_FAIL_MSG = ChatLocator.FAIL_MSG                                                       # 发送消息失败状态
 
     # 语音消息不同文案显示

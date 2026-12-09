@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 """ 个人详情信息页面 """
 class _PersonalLocator:
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 公用编辑框、清空和完成按钮
     # EDIT = (AppiumBy.ID, f'{PACKAGE_ID}/edit_email')   # 编辑

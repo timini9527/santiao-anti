@@ -68,6 +68,17 @@ class _CommonLoactroAndroid:
     # --------------------------------------------------------------------------
     # 4. 弹窗/对话框确认与取消按钮 (Dialogs Confirm / Cancel)
     # --------------------------------------------------------------------------
+    # 通用弹窗根容器与标题 (兼容自定义确认框 tv_dialog_title / tv_main 与系统 AlertDialog alertTitle)
+    DIALOG_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/content")
+    DIALOG_CONFIRM_TITLE = (
+        AppiumBy.XPATH,
+        (
+            f"//*[@resource-id='{PACKAGE_ID}/tv_dialog_title'"
+            f" or @resource-id='{PACKAGE_ID}/tv_main'"
+            f" or @resource-id='android:id/alertTitle']"
+        ),
+    )
+
     # 弹窗确认/积极按钮 (btn_positive / tv_confirm / btn_confirm)
     DIALOG_CONFIRM_BTN = (
         AppiumBy.XPATH,

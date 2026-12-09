@@ -41,12 +41,6 @@ class RecoverableDriver:
     @staticmethod
     def _is_recoverable_transport_error(error: WebDriverException) -> bool:
         """只识别通信层故障，避免把定位器或业务错误误判为会话失效。"""
-        if getattr(error, "command_outcome_unknown", False):
-            # 结果未知的点击、输入等动作不能触发整条用例自动重跑。
-            return False
-        if getattr(error, "recoverable_transport_error", False):
-            return True
-
         message = str(error).lower()
         proxy_timeout = (
             "could not proxy command to the remote server" in message
@@ -177,15 +171,6 @@ class RecoverableDriver:
                 f"{LogIcon.ACTION} 新 Session ID: {new_driver.session_id}"
             )
 
-    def _bind_recoverable_result(self, result: Any) -> Any:
-        """让元素后续动作继续经过当前 RecoverableDriver 代理。"""
-        result_items = result if isinstance(result, (list, tuple)) else (result,)
-        for item in result_items:
-            bind_driver = getattr(item, "_bind_command_driver", None)
-            if callable(bind_driver):
-                bind_driver(self)
-        return result
-
     def _raise_after_recovery(
         self,
         generation: int,
@@ -216,12 +201,11 @@ class RecoverableDriver:
             return attribute
 
         def guarded_command(*args: Any, **kwargs: Any) -> Any:
-            """包装底层 Driver 方法：执行成功后更新心跳时间戳并绑定返回元素，通信异常时触发单次重建。"""
+            """包装底层 Driver 方法：执行成功后更新心跳时间戳，通信异常时触发单次重建。"""
             current_driver = object.__getattribute__(self, "_driver")
             current_generation = object.__getattribute__(self, "_generation")
             try:
                 result = getattr(current_driver, name)(*args, **kwargs)
-                result = self._bind_recoverable_result(result)
                 object.__setattr__(self, "_last_successful_command_at", time.monotonic())
                 return result
             except WebDriverException as error:
@@ -262,13 +246,9 @@ class RecoverableDriver:
 # =========================================================================
 def _get_driver_platform(driver: Any) -> str:
     """规范化提取驱动绑定的平台标识（android / ios / harmonyos）。"""
-    from core.locator_manager import normalize_platform_name
+    from core.locator_manager import resolve_driver_platform
 
-    explicit = getattr(driver, "_platform_name", None)
-    if explicit:
-        return normalize_platform_name(str(explicit))
-    caps = getattr(driver, "capabilities", None) or getattr(driver, "caps", None) or {}
-    return normalize_platform_name(str(caps.get("platformName") or "android"))
+    return resolve_driver_platform(driver)
 
 
 def resolve_driver_app_package(driver: Any) -> str:

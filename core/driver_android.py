@@ -91,12 +91,14 @@ def create_android_driver(
         f"UDID1={env_udid}, UDID2={env_udid2}, Appium1={env_appium}, Appium2={env_appium2}"
     )
 
-    # 1. 覆盖 UDID
+    # 1. 覆盖 UDID（同时清理可能存在的 appium:udid，防止 W3C 合并时旧键反覆写）
     if "sender" in device_key.lower():
         if env_udid and env_udid.strip():
+            desired_caps.pop("appium:udid", None)
             desired_caps["udid"] = env_udid.strip()
     elif "receiver" in device_key.lower():
         if env_udid2 and env_udid2.strip():
+            desired_caps.pop("appium:udid", None)
             desired_caps["udid"] = env_udid2.strip()
             logger.info(f"{LogIcon.SETUP} [DriverFactory] 使用 REMOTE_UDID2 覆盖 receiver 设备的 UDID: {env_udid2.strip()}")
         else:
@@ -106,6 +108,7 @@ def create_android_driver(
                     web_receipt = json.loads(receipt_str)
                     receipt_udid = web_receipt.get("设备1")
                     if receipt_udid and receipt_udid.strip():
+                        desired_caps.pop("appium:udid", None)
                         desired_caps["udid"] = receipt_udid.strip()
                         logger.info(
                             f"{LogIcon.SETUP} [DriverFactory] 从 Web 回执中成功提取 '设备1' "
@@ -115,12 +118,12 @@ def create_android_driver(
                     logger.warning(f"{LogIcon.WARN} [DriverFactory] 解析 WEB_RECEIPT_DATA 动态覆盖设备异常: {e}")
 
     # 2. 动态分配 free systemPort（线程互斥 + 优先尊重设备配置端口，解决并发抢占与 TIME_WAIT）
-    system_port = desired_caps.get("systemPort")
+    system_port = desired_caps.get("systemPort") or desired_caps.get("appium:systemPort")
     if system_port:
         preferred_port = int(system_port)
 
         # 先清理最终目标真机的原始配置端口与设备端残留，避免异常退出后老 forward 与 uiautomator2 server 占位
-        target_udid = desired_caps.get("udid")
+        target_udid = desired_caps.get("udid") or desired_caps.get("appium:udid")
         try:
             forward_command = ["adb"]
             if target_udid:
@@ -146,6 +149,7 @@ def create_android_driver(
             logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理原始端口残留异常: {e}")
 
         free_port = allocate_free_system_port(preferred_port, actual_key)
+        desired_caps.pop("appium:systemPort", None)
         desired_caps["systemPort"] = free_port
         logger.info(f"{LogIcon.SETUP} [DriverFactory] 动态分配 systemPort: {free_port} (原始配置: {preferred_port})")
 
@@ -173,10 +177,10 @@ def create_android_driver(
     )
 
     # 兜底清理新分配端口可能残留的 adb forward 规则
-    system_port = desired_caps.get("systemPort")
+    system_port = desired_caps.get("systemPort") or desired_caps.get("appium:systemPort")
     if system_port:
         try:
-            selected_udid = desired_caps.get("udid")
+            selected_udid = desired_caps.get("udid") or desired_caps.get("appium:udid")
             forward_command = ["adb"]
             if selected_udid:
                 forward_command.extend(["-s", selected_udid])
@@ -227,7 +231,7 @@ def create_android_driver(
     driver._factory_device_key = device_key
     driver._factory_system_port = system_port
     driver._factory_appium_url = appium_url
-    driver._factory_udid = desired_caps.get("udid")
+    driver._factory_udid = desired_caps.get("udid") or desired_caps.get("appium:udid")
     driver._factory_env = current_env
     driver._factory_app_package = str(
         desired_caps.get("appium:appPackage") or desired_caps.get("appPackage") or ""

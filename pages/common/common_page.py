@@ -1,5 +1,5 @@
 from typing import Optional
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from locators.common.common_locator import CommonLocator
 from core.logger_utils import logger, LogIcon
 
@@ -52,9 +52,9 @@ class CommonPage(BasePage):
         self.click(CommonLocator.TOP_IV_ACTION_BTN)
     
     # 通用 - 获取 Toast 通用
-    def get_toast_message_common(self) -> str:
-        """ 通用 获取 Toast 消息 """
-        toast = self.get_attribute(CommonLocator.TOAST_MSG, 'text') or ""
+    def get_toast_message_common(self, timeout: float = 3.0) -> str:
+        """通用获取 Toast 消息（统一复用 BasePage 三端 presence/原生双通道识别）。"""
+        toast = self.get_toast_text(timeout=timeout)
         logger.info(f"{LogIcon.FIND} 🧐 [Action - Common] 获取 Toast 消息: {toast}")
         return toast
 
@@ -102,6 +102,8 @@ class CommonPage(BasePage):
                 try:
                     self.click(CommonLocator.DIALOG_CONFIRM_BTN, timeout=timeout)
                     return
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     sys_btn = getattr(CommonLocator, "SYSTEM_DIALOG_CONFIRM_BTN", CommonLocator.DIALOG_CONFIRM_BTN)
                     logger.info(f"{LogIcon.SETUP} 回退点击系统/单按钮弹窗确认按钮")

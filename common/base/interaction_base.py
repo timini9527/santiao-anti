@@ -7,6 +7,7 @@ from selenium.webdriver import ActionChains, Keys
 from selenium.webdriver.remote.webelement import WebElement
 
 from common.base.gesture_base import GestureBase
+from common.base.page_core import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
 
@@ -39,6 +40,8 @@ class InteractionBase(GestureBase):
                     if w > 0 and h > 0 and cx >= 0 and cy >= 0:
                         self.driver.execute_script("mobile: tap", {"x": round(cx, 1), "y": round(cy, 1)})
                         return
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     pass
         element.click()
@@ -75,7 +78,7 @@ class InteractionBase(GestureBase):
             return ele
 
         try:
-            target_rect = ele.rect or {}
+            target_rect = self.get_element_rect(ele)
             tw = float(target_rect.get("width", 0) or 0)
             th = float(target_rect.get("height", 0) or 0)
             if tw <= 0 or th <= 0:
@@ -91,7 +94,7 @@ class InteractionBase(GestureBase):
                 cand_id = str(getattr(cand, "id", "") or "")
                 if not cand_id.startswith("Component_"):
                     continue
-                rect = cand.rect or {}
+                rect = self.get_element_rect(cand)
                 cw = float(rect.get("width", 0) or 0)
                 ch = float(rect.get("height", 0) or 0)
                 if cw <= 0 or ch <= 0:
@@ -108,6 +111,8 @@ class InteractionBase(GestureBase):
                     f"{LogIcon.ACTION} 鸿蒙 XPath 输入框({ele_id})已升级为原生 UiComponent({getattr(best_match, 'id', '')})"
                 )
                 return best_match
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as err:
             logger.debug(f"{LogIcon.WARN} 鸿蒙输入框升级原生 UiComponent 失败，回退原对象: {err}")
         return ele
@@ -122,6 +127,8 @@ class InteractionBase(GestureBase):
         else:
             try:
                 val = (ele.get_attribute("value") or "").strip()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 return False
         if not val:
@@ -130,6 +137,8 @@ class InteractionBase(GestureBase):
             placeholder = (ele.get_attribute("placeholderValue") or "").strip()
             if placeholder and val == placeholder:
                 return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
         return False
@@ -164,6 +173,8 @@ class InteractionBase(GestureBase):
             try:
                 if not self.read_element_attr(target_ele, "text").strip():
                     return target_ele
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
 
@@ -180,8 +191,12 @@ class InteractionBase(GestureBase):
                 try:
                     if not self.read_element_attr(target_ele, "text").strip():
                         return target_ele
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
-                    return target_ele
+                    pass
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as err:
             logger.warning(f"{LogIcon.WARN} 鸿蒙 Ctrl+A + DEL 清空异常，回退原生 clear() 兜底: {err}")
 
@@ -220,11 +235,13 @@ class InteractionBase(GestureBase):
         text: str,
         clear: bool = False,
         force_select_all: bool = False,
+        refresh_locator: Any = None,
+        refresh_timeout: int | float = 2,
     ) -> None:
         """
         向已定位的输入框 WebElement 安全输入文本（三端统一入口）：
         - 自动处理鸿蒙原生 UiComponent 升级；
-        - 按需执行跨平台安全清空（iOS 自动判空短路并防清空后吞字）；
+        - 按需执行跨平台安全清空（iOS 自动判空短路、可选重定位防失效句柄及吞字重焦补发）；
         - iOS 超长文本自动分片防截断，并自动失效 _ios_cached_text 缓存。
         """
         if self._platform_name == "harmonyos":
@@ -243,7 +260,15 @@ class InteractionBase(GestureBase):
                 )
         if text:
             if did_clear_ios:
-                time.sleep(0.2)
+                if refresh_locator is not None:
+                    # iOS WDA 在 waitForIdleTimeout=0 下 clear() 返回时，退格队列与键盘/输入栏重排动画可能尚未稳定，
+                    # 直接复用清空前旧句柄发 value 易被静默吞字；短暂稳定后重新定位再输入。
+                    time.sleep(0.25)
+                    refreshed = self.find_element(refresh_locator, timeout=refresh_timeout, raise_exception=False)
+                    if refreshed is not None:
+                        ele = refreshed
+                else:
+                    time.sleep(0.2)
             self._type_text_to_element(ele, text)
             if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
                 logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
@@ -272,6 +297,13 @@ class InteractionBase(GestureBase):
         :param force_select_all: 清空时是否强制跳过判空直接清空（密文密码框建议为 True）
         """
         if append and self._platform_name == "android" and hasattr(self.driver, "set_clipboard_text"):
+            ele = self.find_element(locator, timeout=timeout)
+            if not ele:
+                logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
+                raise NoSuchElementException(f"未找到元素: {locator}")
+            if self.read_element_attr(ele, "focused").lower() != "true":
+                self._fast_click_element(ele)
+                time.sleep(0.1)
             logger.info(f"{LogIcon.ACTION} 以无损追加模式输入文本: '{text}'")
             self.driver.set_clipboard_text(text)
             self.press_keycode(123)  # KEYCODE_MOVE_END (光标移到末尾)
@@ -284,36 +316,14 @@ class InteractionBase(GestureBase):
         if not ele:
             logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
             raise NoSuchElementException(f"未找到元素: {locator}")
-        if self._platform_name == "harmonyos":
-            ele = self.resolve_native_harmony_input(ele)
-        did_clear_ios = False
-        if clear and not append:
-            if self._platform_name == "ios":
-                if force_select_all or not self._is_ios_input_empty(ele):
-                    self.clear_input_element(ele, force_select_all=force_select_all)
-                    did_clear_ios = True
-            else:
-                ele = self.clear_input_element(
-                    ele,
-                    force_select_all=force_select_all,
-                    _harmony_resolved=(self._platform_name == "harmonyos"),
-                )
-        if text:
-            if did_clear_ios:
-                # iOS WDA 在 waitForIdleTimeout=0 下 clear() 返回时，退格队列与键盘/输入栏重排动画可能尚未稳定，
-                # 直接复用清空前旧句柄发 value 易被静默吞字；短暂稳定后重新定位再输入。
-                time.sleep(0.25)
-                refreshed = self.find_element(locator, timeout=timeout, raise_exception=False)
-                if refreshed is not None:
-                    ele = refreshed
-
-            self._type_text_to_element(ele, text)
-            if did_clear_ios and text.strip() and self._is_ios_input_empty(ele):
-                logger.warning(f"{LogIcon.WARN} [ios] 清空后首次输入未生效，重新聚焦输入框并补发输入")
-                self._fast_click_element(ele)
-                time.sleep(0.15)
-                self._type_text_to_element(ele, text)
-        logger.info(f"{LogIcon.ACTION} 输入消息: {text}")
+        self.send_keys_to_element(
+            ele,
+            text,
+            clear=(clear and not append),
+            force_select_all=force_select_all,
+            refresh_locator=locator,
+            refresh_timeout=timeout,
+        )
 
     @allure.step("input -> W3C ActionChains 物理键盘事件流输入: {text}")
     def send_keys_by_actions(
@@ -346,23 +356,19 @@ class InteractionBase(GestureBase):
     @allure.step("input -> 极速内存注入文本: {text}")
     def fast_send_keys(self, locator: Any, text: str) -> None:
         """
-        利用驱动底层极速接口直接注入文本，绕过输入法逐字模拟按键：
-        - HarmonyOS: 升级原生 UiComponent 后直接调用 Component.inputText 整串注入；
-        - iOS: 走分片防截断安全写入并失效文本缓存；
-        - Android: 走 UiAutomator2 底层 replaceElementValue 接口直接内存注入。
+        利用驱动底层极速接口直接覆盖写入文本，绕过输入法逐字模拟按键：
+        - HarmonyOS / iOS: 复用 send_keys_to_element(clear=True)（空框 0 开销短路，非空安全清空后整串/分片注入）；
+        - Android: 走 UiAutomator2 底层 replaceElementValue 接口直接内存替换注入。
         """
         ele = self.find_element(locator)
         if not ele:
             logger.warning(f"{LogIcon.WARN} 未找到元素: {locator}")
             raise NoSuchElementException(f"未找到元素: {locator}")
-        if self._platform_name == "harmonyos":
-            ele = self.resolve_native_harmony_input(ele)
-            self._type_text_to_element(ele, text)
-        elif self._platform_name == "ios":
-            self._type_text_to_element(ele, text)
-        else:
-            element_id = getattr(ele, "id", None) or getattr(ele, "_id", "")
-            self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
+        if self._platform_name in ("harmonyos", "ios"):
+            self.send_keys_to_element(ele, text, clear=True)
+            return
+        element_id = getattr(ele, "id", None) or getattr(ele, "_id", "")
+        self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
         logger.info(f"{LogIcon.ACTION} 极速注入文本成功: {text}")
 
     @allure.step("智能UI安全返回")
@@ -379,6 +385,8 @@ class InteractionBase(GestureBase):
                 if hasattr(self.driver, "is_keyboard_shown") and self.driver.is_keyboard_shown():
                     self.driver.hide_keyboard()
                     time.sleep(0.15)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
 
@@ -398,6 +406,8 @@ class InteractionBase(GestureBase):
                     if timeout > 0:
                         time.sleep(timeout)
                     return
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as ui_err:
                 logger.debug(f"{LogIcon.WARN} 顶部 UI 返回按钮探测异常，回落系统返回: {ui_err}")
 
@@ -411,6 +421,8 @@ class InteractionBase(GestureBase):
                 logger.info(f"{LogIcon.ACTION} [ios] 未命中顶部 UI 返回按钮，已通过左缘右滑手势返回")
                 if timeout > 0:
                     time.sleep(timeout)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as swipe_err:
                 logger.warning(f"{LogIcon.WARN} [ios] 左缘右滑兜底返回失败: {swipe_err}")
             return
@@ -425,6 +437,8 @@ class InteractionBase(GestureBase):
             if timeout > 0:
                 time.sleep(timeout)
             return
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 系统返回未响应或执行失败: {e}")
 
@@ -447,18 +461,22 @@ class InteractionBase(GestureBase):
                 self.back()
                 return True
 
-            if self._platform_name == "harmonyos" and keycode == 66:
+            if self._platform_name == "harmonyos" and keycode in (66, 84, 67):
+                hos_keycode = 2055 if keycode == 67 else 2054
                 try:
-                    self.driver.execute_script("mobile: pressKey", {"keycode": 2054})
-                    logger.info(f"{LogIcon.ACTION} [harmonyos] 通过 mobile: pressKey(2054) 触发回车键")
+                    self.driver.execute_script("mobile: pressKey", {"keycode": hos_keycode})
+                    logger.info(f"{LogIcon.ACTION} [harmonyos] 通过 mobile: pressKey({hos_keycode}) 触发按键 (Android keycode={keycode})")
                     return True
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as hos_err:
-                    logger.debug(f"{LogIcon.WARN} [harmonyos] 回车按键异常，回落输入法回车: {hos_err}")
+                    logger.debug(f"{LogIcon.WARN} [harmonyos] 原生按键异常，回落输入控件按键: {hos_err}")
 
-            # 方式 C: 通用 send_keys(Keys.ENTER) 回落
-            if input_locator is not None:
-                logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 使用 send_keys(Keys.ENTER) 触发回车/搜索")
-                self.send_keys(input_locator, Keys.ENTER, clear=False)
+            # 方式 C: 通用输入控件语义键回落（仅映射回车/搜索与退格，杜绝未知 keycode 误发回车）
+            if input_locator is not None and keycode in (66, 84, 67):
+                fallback_key = Keys.BACKSPACE if keycode == 67 else Keys.ENTER
+                logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 使用 send_keys 触发按键 (keycode={keycode})")
+                self.send_keys(input_locator, fallback_key, clear=False)
                 return True
 
             logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 无法触发 Keycode {keycode}: 缺少兼容输入定位器")
@@ -541,6 +559,8 @@ class InteractionBase(GestureBase):
             try:
                 self.driver.hide_keyboard()
                 time.sleep(0.3)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} driver.hide_keyboard() 执行受限: {e}")
 
@@ -567,6 +587,8 @@ class InteractionBase(GestureBase):
             else:
                 logger.info(f"{LogIcon.SUCCESS} 软键盘已成功收起")
                 return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 收起软键盘异常: {e}")
             return False

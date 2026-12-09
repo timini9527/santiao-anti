@@ -1,6 +1,7 @@
 import time
 from typing import Optional
 from selenium.webdriver.remote.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.chat.core.chat_page import ChatPage
 from core.logger_utils import logger, LogIcon
 from locators.chat_options.file.chat_file_locator import _ChatFileLocator
@@ -18,13 +19,12 @@ class ChatFilePage(ChatPage):
     def wait_for_file_page_load(self, timeout: int = 10) -> bool:
         """ 等待文件选择页加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待文件选择页加载完成，超时时间 {timeout} 秒")
-        try:
-            file_page_is_visible = len(self.find_elements(_ChatFileLocator.SEARCH_BTN, timeout=timeout))
+        file_page_is_visible = len(self.find_elements(_ChatFileLocator.SEARCH_BTN, timeout=timeout))
+        if file_page_is_visible:
             logger.info(f"{LogIcon.SUCCESS} 文件选择页加载完成, 元素个数为 {file_page_is_visible}")
-            return bool(file_page_is_visible)
-        except Exception:
-            logger.error(f"{LogIcon.FAIL} 文件选择页加载超时")
-            return False
+            return True
+        logger.error(f"{LogIcon.FAIL} 文件选择页加载超时")
+        return False
 
     # 文件-寻找文件入口并点击
     def enter_file_page(self) -> None:
@@ -201,6 +201,8 @@ class ChatFilePage(ChatPage):
                 return "xiaomi"
             if "vivo.filemanager" in current_pkg:
                 return "vivo"
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 

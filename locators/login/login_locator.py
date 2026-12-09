@@ -1,17 +1,17 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from core.locator_manager import DynamicLocatorMeta
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 from locators.login.login_locator_hos import _LoginLocatorHos
 from locators.login.login_locator_ios import _LoginLocatorIos
 
 
-class _LoginLocatorAndroid(CommonLocator):
+class _LoginLocatorAndroid(_CommonLoactroAndroid):
     """
     安卓 (Android) 登录页面元素定位器
     继承自 CommonLocator，统一管理登录入口、账号密码输入、验证码校验、协议弹窗及系统级自动填充弹窗定位。
     """
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # --------------------------------------------------------------------------
     # 1. 启动页与登录方式入口

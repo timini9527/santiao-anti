@@ -1,6 +1,7 @@
 import time
 from typing import Optional
 from appium.webdriver.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.common.common_page import CommonPage
 from locators.common.contact_select_locator import ContactSelectLocator
 from core.logger_utils import logger, LogIcon
@@ -191,6 +192,8 @@ class ContactSelectPage(CommonPage):
             logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 找到好友并点击选中: {name}")
             self.click_element(elem_name, desc=f"好友 {name}")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 好友选择页 - 点击好友项失败: {name}, {e}")
             if raise_exception:

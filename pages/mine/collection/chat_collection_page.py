@@ -1,6 +1,7 @@
 import time
 from appium.webdriver.webelement import WebElement
 from locators.mine.collection.collection_locator import CollectionLocator
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
@@ -19,13 +20,12 @@ class ChatCollectionPage(ChatPage):
             bool: True 表示加载成功，False 表示超时
         """
         logger.info(f"{LogIcon.WAIT} 等待收藏选择页加载完成，超时时间 {timeout} 秒")
-        try:
-            is_visible = self.is_element_exist(CollectionLocator.TV_COLLECTION_XPATH, timeout=timeout)
+        is_visible = self.is_element_exist(CollectionLocator.TV_COLLECTION_XPATH, timeout=timeout)
+        if is_visible:
             logger.info(f"{LogIcon.SUCCESS} 收藏选择页加载完成, 标题是否显示: {is_visible}")
-            return bool(is_visible)
-        except Exception as e:
-            logger.warning(f"{LogIcon.WARN} 收藏选择页加载超时: {e}")
-            return False
+        else:
+            logger.warning(f"{LogIcon.WARN} 收藏选择页加载超时")
+        return is_visible
  
     # 我的收藏-打开面板进入收藏页面
     def open_panel_enter_collection_page(self) -> None:
@@ -317,6 +317,8 @@ class ChatCollectionPage(ChatPage):
                     time_el = self.find_child_elements(item, CollectionLocator.ROW_COLL_TIME)
                     nickname = self.read_element_attr(nick_el[0], "text") if nick_el else ""
                     ctime = self.read_element_attr(time_el[0], "text") if time_el else ""
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     pass
 

@@ -1,4 +1,5 @@
 import time
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from common.toast_enums import ToastMsg
 from core.logger_utils import logger, LogIcon
 from locators.home.left_menus.settings_center_locator import SettingsCenterLocator
@@ -109,7 +110,12 @@ class SettingsCenterPage(CommonPage):
         end_time = time.time() + timeout
         last_text = ""
         while time.time() < end_time:
-            elem = self.find_element(SettingsCenterLocator.LOGOUT_SUCCESS_MSG, timeout=0.5, expect_missing=True)
+            elem = self.find_element(
+                SettingsCenterLocator.LOGOUT_SUCCESS_MSG,
+                condition="presence",
+                timeout=0.5,
+                expect_missing=True,
+            )
             if elem:
                 try:
                     last_text = self.read_element_attr(elem, "text")
@@ -117,6 +123,8 @@ class SettingsCenterPage(CommonPage):
                         logger.info(f"{LogIcon.FIND} 捕获到 Toast: {last_text}")
                     if target_text in last_text:
                         return last_text
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     pass
             time.sleep(0.1)

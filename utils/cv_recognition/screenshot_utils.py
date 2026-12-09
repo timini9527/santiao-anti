@@ -7,6 +7,7 @@ from typing import Optional, Protocol, Literal, List
 from PIL import Image
 import imagehash
 
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 
 # ==========================================
@@ -91,18 +92,9 @@ class ScreenshotUtils:
         """判断当前 Driver 是否为鸿蒙驱动（appium-harmonyos-driver 未实现原生元素级截图接口）。"""
         if driver is None:
             return False
-        platform_name = str(getattr(driver, "_platform_name", "") or "").strip().lower()
-        if platform_name in ("harmonyos", "harmony", "hos", "ohos"):
-            return True
-        caps = getattr(driver, "capabilities", None)
-        if isinstance(caps, dict):
-            cap_platform = str(caps.get("platformName", "") or "").strip().lower()
-            cap_automation = str(
-                caps.get("automationName") or caps.get("appium:automationName") or ""
-            ).strip().lower()
-            if cap_platform in ("harmonyos", "harmony", "hos", "ohos") or "harmony" in cap_automation:
-                return True
-        return False
+        from core.locator_manager import resolve_driver_platform
+
+        return resolve_driver_platform(driver) == "harmonyos"
 
     @staticmethod
     def _is_not_implemented_error(exc: Exception) -> bool:
@@ -144,6 +136,8 @@ class ScreenshotUtils:
                         setattr(raw_driver, "_cached_window_size", win_size)
                     except Exception:
                         pass
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} 获取窗口尺寸失败，默认按 1:1 物理像素裁剪: {e}")
                 return 1.0, 1.0
@@ -430,6 +424,8 @@ class ImageComparator:
                 h = ScreenshotUtils.dhash_auto(driver, element=element, rect=rect)
                 if h:
                     hashes.append(h)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} [Sample] 采集第 {i+1} 帧图像指纹异常: {e}")
             if i < sample_count - 1:

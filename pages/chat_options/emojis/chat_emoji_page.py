@@ -4,6 +4,7 @@ import time
 from typing import List
 
 from selenium.webdriver.remote.webelement import WebElement
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
@@ -72,6 +73,8 @@ class ChatEmojiPage(ChatEmojiPanelBase):
             # 1. 触底检测指纹：对网格里的“第一个表情”进行截图。如果滑动成功，第一个表情图片也会变！
             try:
                 current_bottom_signature = emoji_elems[0].screenshot_as_base64
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 获取表情截图指纹失败: {e}")
                 current_bottom_signature = f"error_{step}"
@@ -127,6 +130,8 @@ class ChatEmojiPage(ChatEmojiPanelBase):
                     self.click_element(elem, desc=f"第 {i} 个表情")
                     total_clicked += 1
                     time.sleep(watime)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 点击第 {i} 个表情失败: {e}")
 
@@ -247,6 +252,8 @@ class ChatEmojiPage(ChatEmojiPanelBase):
                 clicked_count += 1
                 if len(target_elems) > 1:
                     time.sleep(0.2)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 点击表情元素失败，跳过当前项: {e}")
         return clicked_count
@@ -280,6 +287,8 @@ class ChatEmojiPage(ChatEmojiPanelBase):
                 clicked_count += 1
                 if len(target_elems) > 1:
                     time.sleep(0.1)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 点击最近表情元素失败，跳过: {e}")
 

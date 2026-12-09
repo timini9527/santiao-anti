@@ -22,7 +22,20 @@ def create_ios_driver(
     desired_caps = copy.deepcopy(common_caps)
     desired_caps.update(device_config)
 
-    # 0. 支持环境变量动态覆盖（与 Android / HarmonyOS 保持一致，便于桌面控制台与 CI 统一下发）
+    # 1. W3C Appium 2.x 标准 Capability 前缀规范化（先归一化再应用动态覆盖，消除带/不带 appium: 双键顺序覆写隐患）
+    standard_w3c_keys = {"platformName", "browserName", "acceptInsecureCerts"}
+    normalized_caps: dict[str, Any] = {}
+    for k, v in desired_caps.items():
+        if k == "appium:platformName":
+            continue
+        if k in standard_w3c_keys or k.startswith("appium:"):
+            normalized_caps[k] = v
+        else:
+            normalized_caps[f"appium:{k}"] = v
+    normalized_caps["platformName"] = "iOS"
+    normalized_caps["appium:automationName"] = "XCUITest"
+
+    # 2. 支持环境变量动态覆盖（与 Android / HarmonyOS 保持一致，便于桌面控制台与 CI 统一下发）
     env_udid = os.environ.get("REMOTE_UDID")
     env_udid2 = os.environ.get("REMOTE_UDID2")
     env_appium = os.environ.get("REMOTE_APPIUM_URL")
@@ -30,35 +43,18 @@ def create_ios_driver(
 
     if "sender" in device_key.lower():
         if env_udid and env_udid.strip():
-            desired_caps["udid"] = env_udid.strip()
+            normalized_caps["appium:udid"] = env_udid.strip()
     elif "receiver" in device_key.lower():
         if env_udid2 and env_udid2.strip():
-            desired_caps["udid"] = env_udid2.strip()
+            normalized_caps["appium:udid"] = env_udid2.strip()
 
-    # 1. 端口与 WDA 地址自适应联动 (多机并发隔离核心：支持 ios_sender=8100, ios_receiver=8101)
-    wda_port = int(
-        desired_caps.get("wdaLocalPort")
-        or desired_caps.get("appium:wdaLocalPort")
-        or 8100
-    )
-    desired_caps["wdaLocalPort"] = wda_port
-    desired_caps["appium:wdaLocalPort"] = wda_port
+    # 3. 端口与 WDA 地址自适应联动 (多机并发隔离核心：支持 ios_sender=8100, ios_receiver=8101)
+    wda_port = int(normalized_caps.get("appium:wdaLocalPort") or 8100)
+    normalized_caps["appium:wdaLocalPort"] = wda_port
 
     # 若配置了 webDriverAgentUrl，自动保持与当前设备 wdaLocalPort 严格同源
-    wda_url_key = "appium:webDriverAgentUrl" if "appium:webDriverAgentUrl" in desired_caps else "webDriverAgentUrl"
-    if wda_url_key in desired_caps:
-        desired_caps["appium:webDriverAgentUrl"] = f"http://127.0.0.1:{wda_port}"
-
-    # 2. W3C Appium 2.x 标准 Capability 前缀规范化
-    standard_w3c_keys = {"platformName", "browserName", "acceptInsecureCerts"}
-    normalized_caps: dict[str, Any] = {}
-    for k, v in desired_caps.items():
-        if k in standard_w3c_keys or k.startswith("appium:"):
-            normalized_caps[k] = v
-        else:
-            normalized_caps[f"appium:{k}"] = v
-    normalized_caps["platformName"] = "iOS"
-    normalized_caps["appium:automationName"] = "XCUITest"
+    if "appium:webDriverAgentUrl" in normalized_caps:
+        normalized_caps["appium:webDriverAgentUrl"] = f"http://127.0.0.1:{wda_port}"
 
     # 3. 本地 WDA 守护服务轻量前置探活 (Fail-Fast 友好自诊断)
     try:
@@ -148,7 +144,7 @@ def create_ios_driver(
     driver._unwrap_value = _unwrap_with_ios_rect
     driver._factory_device_key = device_key
     driver._factory_appium_url = appium_url
-    driver._factory_udid = desired_caps.get("udid")
+    driver._factory_udid = normalized_caps.get("appium:udid")
     driver._factory_env = current_env
     driver._factory_app_package = str(normalized_caps.get("appium:bundleId") or "")
     driver._platform_name = "ios"

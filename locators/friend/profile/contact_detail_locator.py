@@ -1,11 +1,11 @@
 from typing import Tuple
 
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _ContactDetailLocator:
     """好友资料详情页定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
     
     # 头部个人资料区域
     AVATAR = (AppiumBy.ID, f"{PACKAGE_ID}/iv_avatar")               # 头像

@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
-class _ContactSelectLocatorAndroid(CommonLocator):
+class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     """Android 平台通用好友/群聊选择组件定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部导航栏
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回按钮

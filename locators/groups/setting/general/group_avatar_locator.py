@@ -1,12 +1,12 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
 from locators.common.album_locator import _CommonAlbumLocator
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 class _GroupAvatarLocator(_GroupSettingLocator, _CommonAlbumLocator):
     """群头像设置页面定位器"""
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
     
     # 顶部及弹窗通用
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 左上角返回按钮

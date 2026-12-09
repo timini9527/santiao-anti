@@ -1,5 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _AccountSecurityLocator:
@@ -7,7 +7,7 @@ class _AccountSecurityLocator:
     账号安全页面元素定位器
     入口路径：首页侧边栏 -> 账号安全
     """
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==========================================
     # 顶部导航栏 (view_title / top_bar)

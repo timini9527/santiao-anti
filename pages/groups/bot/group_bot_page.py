@@ -1,6 +1,7 @@
 from typing import Optional
 from core.logger_utils import logger, LogIcon
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.remote.webelement import WebElement
 from locators.groups.bot.group_bot_locator import _GroupBotLocator
 import time
@@ -305,12 +306,20 @@ class GroupBotPage(BasePage):
         msg = "全部" if count is None else f"{count} 个"
         logger.info(f"{LogIcon.SETUP} 开始动态删除关键词，目标数量: {msg}")
         deleted = 0
-        while self.is_element_exist(_GroupBotLocator.DELETE_KEYWORD_ICON, timeout=timeout, raise_exception=False):
+        while True:
             if count is not None and deleted >= count:
                 logger.info(f"{LogIcon.SETUP} 已达到指定删除数量 {count}，停止删除")
                 break
+            del_icon = self.find_element(
+                _GroupBotLocator.DELETE_KEYWORD_ICON,
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if del_icon is None:
+                break
             logger.info(f"{LogIcon.SETUP} 动态获取删除图标并点击删除 (已删 {deleted} 个)")
-            self.click(_GroupBotLocator.DELETE_KEYWORD_ICON)
+            self.click_element(del_icon, desc="关键词删除图标")
             self.click_keyword_delete_confirm_btn()
             deleted += 1
             time.sleep(0.1)
@@ -489,6 +498,8 @@ class GroupBotPage(BasePage):
                             seen_texts.add(clean_text)
                             msg_texts.append(clean_text)
                             new_found_in_this_swipe = True
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 获取文本异常(元素可能已失效): {e}")
             
@@ -705,11 +716,16 @@ class GroupBotPage(BasePage):
         """
         logger.info(f"{LogIcon.SETUP} 正在设置禁言时长为: {rule_time} (当前页面旧值: {old_summary})")
 
-        # 检查滚轮选择器是否已经显示
-        picker_visible = self.is_element_exist(_GroupBotLocator.PICKER_DURATION, timeout=2)
+        # 检查滚轮选择器是否已经显示（直接复用查到的 WebElement，避免二次重复定位）
+        picker_element = self.find_element(
+            _GroupBotLocator.PICKER_DURATION,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
 
         if old_summary and rule_time == old_summary:
-            if picker_visible:
+            if picker_element is not None:
                 self.click_custom_warning_msg_confirm_btn()
                 logger.info(f"{LogIcon.SETUP} 禁言时长与当前设置相同，且弹窗已显示，直接点击确认关闭")
             else:
@@ -717,7 +733,7 @@ class GroupBotPage(BasePage):
             return True
 
         # 如果选择器未显示，点击 TV_SUMMARY 以唤起滚轮选择弹窗
-        if not picker_visible:
+        if picker_element is None:
             logger.info(f"{LogIcon.SETUP} 滚轮选择器未显示，尝试点击 TV_SUMMARY 展开")
             summary_elem = self.find_element(
                 _GroupBotLocator.TV_SUMMARY,
@@ -727,13 +743,8 @@ class GroupBotPage(BasePage):
             )
             if summary_elem is not None:
                 self.click_element(summary_elem, desc="禁言时长展开入口")
-                picker_visible = self.is_element_exist(_GroupBotLocator.PICKER_DURATION, timeout=5)
+                picker_element = self.find_element(_GroupBotLocator.PICKER_DURATION, timeout=5)
 
-        if not picker_visible:
-            logger.error(f"{LogIcon.FAIL} 找不到禁言时长选择器 picker_duration")
-            return False
-
-        picker_element = self.find_element(_GroupBotLocator.PICKER_DURATION)
         if picker_element is None:
             logger.error(f"{LogIcon.FAIL} 找不到禁言时长选择器 picker_duration")
             return False
@@ -801,6 +812,8 @@ class GroupBotPage(BasePage):
                             logger.info(f"{LogIcon.SETUP} 切换限制项状态 -> {target_enable}")
                             self.click_element(switch, desc="发言管理限制项开关")
                             time.sleep(0.1)
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception as e:
                         logger.warning(f"{LogIcon.WARN} 处理限制项时发生异常: {e}")
             else:
@@ -822,12 +835,15 @@ class GroupBotPage(BasePage):
         """对指定的限制类型或传播限制进行勾选/取消勾选"""
         logger.info(f"{LogIcon.SETUP} 设置限制项【{item_name}】状态为: {enable}")
         locator = _GroupBotLocator.SPEECH_MANAGE_SWITCH(item_name)
-        self.scroll_to_element(locator, max_swipes=2)
-        is_checked = self.get_attribute(locator, "checked")
+        elem = self.scroll_to_element(locator, max_swipes=2)
+        if elem is None:
+            logger.error(f"{LogIcon.FAIL} 未找到发言管理限制项开关: 【{item_name}】")
+            raise NoSuchElementException(f"未找到发言管理限制项开关: {item_name}")
+        is_checked = self.read_element_attr(elem, "checked")
         state = str(is_checked).lower() == 'true'
         if state != enable:
             logger.info(f"{LogIcon.SETUP} 成功切换限制项【{item_name}】至 {enable}")
-            self.click(locator)
+            self.click_element(elem, desc=f"发言管理限制项【{item_name}】")
         else:
             logger.info(f"{LogIcon.SETUP} 限制项【{item_name}】状态已为 {enable}，无需点击")
 
@@ -981,6 +997,8 @@ class GroupBotPage(BasePage):
                 if edit_btn:
                     logger.info(f"{LogIcon.SETUP} 点击【修改欢迎语】")
                     self.click_element(edit_btn[0])
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 查找添加/修改按钮异常: {e}")
 
@@ -1036,6 +1054,8 @@ class GroupBotPage(BasePage):
             self.click(_GroupBotLocator.TIMED_MSG_DELETE_BTN)
             self.click_confirm()
             logger.info(f"{LogIcon.SETUP} 成功删除定时消息")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 删除定时消息异常: {e}")
 

@@ -7,6 +7,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from common.base.element_base import ElementBase
+from common.base.page_core import FATAL_DRIVER_EXCEPTIONS
 from core.locator_manager import LocatorPlatformManager
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
@@ -49,6 +50,8 @@ class DeviceBase(ElementBase):
                     if elems:
                         logger.info(f"{LogIcon.SUCCESS} basePage-get_toast [harmonyos] 原生通道捕获预期提示框: {expected_toast}")
                         return True
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     pass
                 time.sleep(0.1)
@@ -62,6 +65,8 @@ class DeviceBase(ElementBase):
                 )
                 try:
                     toast_text = self.read_element_attr(element, "text")
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     toast_text = ""
 
@@ -77,6 +82,8 @@ class DeviceBase(ElementBase):
                     else:
                         logger.info(f"{LogIcon.SUCCESS} basePage-get_toast XML 成功捕获提示框: {toast_text}")
                         return toast_text
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             time.sleep(0.05)
@@ -91,6 +98,8 @@ class DeviceBase(ElementBase):
                 if any(expected_toast in text for text in ocr_list):
                     logger.info(f"{LogIcon.SUCCESS} basePage-get_toast OCR 成功匹配到屏幕提示文字: '{expected_toast}'")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} OCR 提示框扫描异常: {e}")
 
@@ -151,6 +160,8 @@ class DeviceBase(ElementBase):
         try:
             self.driver.set_network_connection(val)
             logger.info(f"{LogIcon.SUCCESS} 成功设置网络状态为: {network_status} ({val})")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 设置网络状态失败: {e}")
 
@@ -164,6 +175,8 @@ class DeviceBase(ElementBase):
             logger.info(f"{LogIcon.ACTION} 启用弱网环境 (网络不好)")
             try:
                 self.driver.set_network_speed("gprs")
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 底层环境不支持 set_network_speed，降级为切断网络流模拟: {e}")
                 self.set_network_connection("none")
@@ -171,11 +184,12 @@ class DeviceBase(ElementBase):
             logger.info(f"{LogIcon.ACTION} 恢复正常全网连接")
             try:
                 self.driver.set_network_speed("full")
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             self.set_network_connection("all")
 
-    @allure.step("清理从 UI 获取的文本")
     def clean_ui_text(self, data: Union[str, List[str]]) -> Union[str, List[str]]:
         """
         清理从 UI 获取的文本，去除 Appium 抓取时夹带的不可见控制字符/排版字符，保留正常文本和表情(Emoji)。
@@ -209,6 +223,8 @@ class DeviceBase(ElementBase):
             logger.info(f"{LogIcon.ACTION} 尝试发送系统级 Print Screen 按键触发截屏...")
             self.driver.press_keycode(120)
             time.sleep(1)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 发送 Print Screen 键值被设备拒绝: {e}，将采用文件注入模拟方式")
 
@@ -224,6 +240,8 @@ class DeviceBase(ElementBase):
             self.driver.push_file(phone_path, screenshot_b64)
             logger.info(f"{LogIcon.SUCCESS} 成功模拟写入截图文件: {phone_path}")
             return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 模拟写入截图文件失败: {e}")
             return False

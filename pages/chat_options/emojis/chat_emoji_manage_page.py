@@ -1,5 +1,6 @@
 import time
 import random
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from selenium.webdriver.remote.webelement import WebElement
 from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
@@ -144,6 +145,8 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
                 else:
                     logger.warning(f"{LogIcon.WARN} 索引 {idx} 超出当前页面元素总数！")
 
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} 选取元素(索引:{idx})失败: {e}")
 

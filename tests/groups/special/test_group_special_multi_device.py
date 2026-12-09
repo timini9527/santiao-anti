@@ -230,7 +230,7 @@ class TestGroupSpecialMultiDevice:
                     time.sleep(interval)
                 logger.info(f"{LogIcon.SUCCESS} [{dev_name}] 全部 {loop_count} 轮高频进出群详情动作执行完成！")
                 # 4. 执行完成后退回主会话列表
-                chat_page.back_to_chat_list_page()
+                chat_page.click_back_button()
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} [{dev_name}] 高频进出群详情发生异常: {e}")
                 exceptions.append((dev_name, str(e)))

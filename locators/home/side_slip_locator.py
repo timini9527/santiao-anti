@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
 
 """ 左边侧滑页面定位器 """
-class _SideSlipLocatorAndroid(CommonLocator):
+class _SideSlipLocatorAndroid(_CommonLoactroAndroid):
     """
     首页左侧侧滑抽屉页面 (Navigation Drawer) 元素定位器
     基于最新 UI 树结构对齐 (DrawerLayout -> nav_view -> ScrollView)
@@ -13,7 +13,7 @@ class _SideSlipLocatorAndroid(CommonLocator):
       2. 核心功能菜单项 (会员中心/靓号商城/我的动态/我的收藏/设置中心)
       3. 动态菜单项文本定位能力
     """
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
     # 1. 侧滑栏基础容器 (Drawer Layout & Container)
@@ -52,7 +52,7 @@ class _SideSlipLocatorAndroid(CommonLocator):
     # 4. 专属菜单标题定位器 (可直接用于获取文本或断言)
     # =========================================================================
     def _title(item_id: str) -> tuple:
-        return (AppiumBy.XPATH, f'//*[@resource-id="{CommonLocator.PACKAGE_ID}/{item_id}"]//*[@resource-id="{CommonLocator.PACKAGE_ID}/tv_menu_title"]')
+        return (AppiumBy.XPATH, f'//*[@resource-id="{_CommonLoactroAndroid.PACKAGE_ID}/{item_id}"]//*[@resource-id="{_CommonLoactroAndroid.PACKAGE_ID}/tv_menu_title"]')
 
     TV_VIP_TITLE = _title('nav_item_vip')                                           # 【会员中心】标题 ("会员中心")
     TV_NICE_NO_TITLE = _title('nav_item_nice_no')                                   # 【靓号商城】标题 ("靓号商城")

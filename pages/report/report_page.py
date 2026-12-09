@@ -12,13 +12,9 @@ class ReportPage(BasePage):
     def wait_for_report_page_load(self, timeout: int = 3) -> bool:
         """ 等待投诉首屏加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待投诉首屏加载完成")
-        try:
-            sta = self.is_element_exist(_ReportLocator.TV_REPORT_XPATH, timeout=timeout)
-            if sta:
-                logger.info(f"{LogIcon.SUCCESS} 投诉首屏加载完成")
-                return True
-        except Exception:
-            pass
+        if self.is_element_exist(_ReportLocator.TV_REPORT_XPATH, timeout=timeout):
+            logger.info(f"{LogIcon.SUCCESS} 投诉首屏加载完成")
+            return True
         logger.warning(f"{LogIcon.FAIL} 投诉首屏加载失败")
         return False
 

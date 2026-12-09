@@ -1,5 +1,5 @@
 import time
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.driver_factory import activate_driver_app, is_driver_app_in_foreground
 from core.logger_utils import logger, LogIcon
 from locators.common.common_locator import CommonLocator
@@ -205,6 +205,8 @@ class MainPage(BasePage):
                 if self.is_in_main_page(timeout=0.3):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑第 {step + 1} 次退回已成功归位主页面 (零闪烁)")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
 
@@ -213,6 +215,8 @@ class MainPage(BasePage):
             logger.info(f"{LogIcon.SETUP} [StateHealer] 检测到残留搜索覆盖层，正在退出搜索...")
             try:
                 self.click(HomeLocator.SEARCH_CANCEL, timeout=1.0)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 self.back(timeout=0.15)
             if self.is_in_main_page(timeout=0.3):
@@ -227,6 +231,8 @@ class MainPage(BasePage):
             try:
                 # 针对可能展开的侧滑抽屉或弹窗轻触一次安全返回收起
                 self.back(timeout=0.15)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
 
@@ -276,6 +282,8 @@ class MainPage(BasePage):
                 self.click_element(elem, desc=f"滑动后会话 {name}")
                 logger.info(f"{LogIcon.SUCCESS} [MainPage] 滑动后成功点击进入会话: '{name}'")
                 return True
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 

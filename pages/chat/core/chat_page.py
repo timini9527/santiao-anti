@@ -3,7 +3,7 @@ import time
 import allure
 from typing import Optional, Literal
 from selenium.common import NoSuchElementException
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
@@ -287,6 +287,8 @@ class ChatPage(BasePage):
             if pasted_text:
                 try:
                     self.clear_input_element(input_el)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as clear_err:
                     logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 读取剪贴板后清空输入框失败: {clear_err}")
             if self._platform_name == "harmonyos":
@@ -362,18 +364,24 @@ class ChatPage(BasePage):
         # 1. 软键盘检测与收起 (采用 BasePage 工业级双重保障收起策略)
         try:
             self.hide_keyboard_robust()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 收起软键盘异常: {e}")
 
         # 2. 加号更多面板检测与收起
         try:
             self.click_add_button(is_open=False)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.debug(f"{LogIcon.WARN} 收起加号面板异常忽略: {e}")
 
         # 3. 表情面板检测与收起
         try:
             self.click_emoji_button(is_open=False)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.debug(f"{LogIcon.WARN} 收起表情面板异常忽略: {e}")
 
@@ -570,6 +578,8 @@ class ChatPage(BasePage):
                 if time.time() - last_log_time >= 3:
                     logger.info(f"{LogIcon.WAIT} [Status] 判定条件 3：消息正在发送中(转圈)... 已等待 {int(time.time() - start_time)}s")
                     last_log_time = time.time()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
             time.sleep(0.3)
@@ -645,6 +655,8 @@ class ChatPage(BasePage):
                         logger.info(f"{LogIcon.WAIT} [Media-Wait] 检测到多媒体正在后台并发上传中... 已等待 {int(time.time() - start_time)}s")
                         last_log_time = time.time()
 
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WAIT} 状态轮询异常，继续重试: {e}")
 
@@ -788,6 +800,8 @@ class ChatPage(BasePage):
             ]
             if content_children:
                 return content_children[0]
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
@@ -816,6 +830,8 @@ class ChatPage(BasePage):
             rect = self.get_element_rect(element)
             if isinstance(rect, dict) and float(rect.get("width", 0) or 0) > 0 and float(rect.get("height", 0) or 0) > 0:
                 return rect
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             return None
         return None
@@ -937,6 +953,8 @@ class ChatPage(BasePage):
                     matched_count += len(row_elements)
                     if reverse_scan and matched_count >= limit_latest:
                         break
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as exc:
                 logger.debug(f"{LogIcon.FIND} 跳过无法判断方向的消息行: {exc}")
 
@@ -1107,6 +1125,8 @@ class ChatPage(BasePage):
                         logger.info(f"{LogIcon.SUCCESS} 找齐全部 {found_count} 条 {msg_type} 消息，校验通过！")
                         return found_count, text_matched, fail_count
 
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 遍历过程中元素引用失效(Stale)，跳过当前项: {e}")
                     continue
@@ -1137,6 +1157,8 @@ class ChatPage(BasePage):
                             else:
                                 logger.info(f"{LogIcon.ACTION} 📍 开头首个元素满足要求，选用首个元素作为起滑点")
                                 target_elem = row_elems[0]
+                        except FATAL_DRIVER_EXCEPTIONS:
+                            raise
                         except Exception as e:
                             logger.warning(f"{LogIcon.WARN} 获取首选元素坐标异常: {e}，将采用兜底坐标")
 
@@ -1154,6 +1176,8 @@ class ChatPage(BasePage):
                     logger.info(f"{LogIcon.ACTION} 🖐️ 执行下拉滑动: ({start_x}, {start_y}) -> ({end_x}, {end_y})，滑动跨度: {end_y - start_y}px")
                     self.swipe(start_x, start_y, end_x, end_y, duration=1000)
                     time.sleep(0.5)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 滑动操作异常: {e}")
 
@@ -1269,6 +1293,8 @@ class ChatPage(BasePage):
     def long_press_preview_image(self) -> None:
         """图片消息-长按预览的图片"""
         preview_image = self.find_element(ChatLocator.PREVIEW_IMAGE_ITEM)
+        if preview_image is None:
+            raise NoSuchElementException("未找到预览大图元素，无法执行长按")
         logger.info(f"{LogIcon.ACTION} 长按预览的图片")
         self.long_press_action(found_ele=preview_image)
 
@@ -1765,6 +1791,8 @@ class ChatPage(BasePage):
                 max_y = self.get_element_rect(share_elem)['y']
             else:
                 max_y = int(window_size['height'] * 0.86)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             window_size = self.get_window_size_cached()
             min_y = int(window_size['height'] * 0.15)
@@ -1785,6 +1813,8 @@ class ChatPage(BasePage):
                     logger.info(
                         f"{LogIcon.STEP} 🛡️ [SafeArea] 复选框 Y 范围 [{btn_top}, {btn_bottom}] 处于遮挡区 (安全区: {min_y + 15} ~ {max_y - 15})，跳过以防误触取消/操作栏"
                     )
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 safe_btns.append(btn)
 
@@ -2120,6 +2150,8 @@ class ChatPage(BasePage):
                     center_x = int(size['width'] * 0.1)
                     center_y = int(size['height'] * 0.5)
                     self.swipe(center_x, center_y, center_x, center_y + 1, duration=100)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception:
                     pass
             elif ti == 60:

@@ -9,6 +9,7 @@ from selenium.webdriver.common.actions.pointer_input import PointerInput
 from selenium.webdriver.remote.webelement import WebElement
 
 from common.base.element_base import ElementBase
+from common.base.page_core import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
 
@@ -54,6 +55,8 @@ class GestureBase(ElementBase):
             }
             logger.info(f"{LogIcon.SUCCESS} 布局指标计算完成: {metrics}")
             return metrics
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 布局指标计算失败: {e}")
             return {}
@@ -66,6 +69,8 @@ class GestureBase(ElementBase):
         :return: (x, y) 坐标元组
         """
         rect = self.get_element_rect(element)
+        if not rect or float(rect.get("width", 0) or 0) <= 0 or float(rect.get("height", 0) or 0) <= 0:
+            raise ValueError(f"元素矩形区域无效，无法计算中心坐标: {rect}")
         return int(rect["x"] + rect["width"] / 2), int(rect["y"] + rect["height"] / 2)
 
     @allure.step("通过坐标进行点击: {x}, {y}")
@@ -100,6 +105,8 @@ class GestureBase(ElementBase):
                     {"elementId": found_ele.id, "duration": int(hold_time)},
                 )
                 logger.info(f"{LogIcon.SUCCESS} [android] 使用 Appium 原生 longClickGesture 长按元素成功")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} [{self._platform_name}] 原生长按失败: {e}，尝试 W3C Action 坐标长按")
             try:
@@ -212,13 +219,7 @@ class GestureBase(ElementBase):
         """
         try:
             if click_elem:
-                # 1. 获取元素的坐标矩形区域 (x, y, width, height)
-                rect = self.get_element_rect(click_elem)
-                if not rect or rect.get("width", 0) <= 0 or rect.get("height", 0) <= 0:
-                    raise ValueError(f"元素矩形区域无效，无法计算中心坐标: {rect}")
-                # 2. 计算元素的中心点坐标
-                center_x = rect["x"] + rect["width"] / 2
-                center_y = rect["y"] + rect["height"] / 2
+                center_x, center_y = self.get_element_center(click_elem)
             elif x is not None and y is not None:
                 center_x = x
                 center_y = y
@@ -262,6 +263,8 @@ class GestureBase(ElementBase):
 
             logger.info(f"{LogIcon.SUCCESS} 坐标强点执行完毕")
 
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 坐标强点失败，尝试退回原生 click() 兜底: {e}")
             if click_elem:
@@ -308,6 +311,8 @@ class GestureBase(ElementBase):
                         text = self.read_element_attr(el, "text")
                         y = self.get_element_rect(el).get("y", 0)
                         features.append(f"{text}_{y}")
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
                     except Exception:
                         continue
                 if features:
@@ -315,6 +320,8 @@ class GestureBase(ElementBase):
                     is_changed = (signature != last_element_source) if last_element_source else True
                     logger.info(f"{LogIcon.FIND} 区域子元素状态是否变化: {is_changed} (签名长度: {len(signature)})")
                     return is_changed, signature
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as fast_err:
             logger.debug(f"{LogIcon.WARN} 区域子元素特征计算失败，降级至全页 DOM 源码比对: {fast_err}")
 
@@ -335,21 +342,21 @@ class GestureBase(ElementBase):
         :param duration: 滑动持续时间，默认 500 毫秒
         :param toptime: 按下起点后的短暂贴合停顿时间(ms)，默认 50 毫秒（严防触发 Android 500ms 长按阈值）
         """
-        if self._platform_name == "harmonyos":
-            # appium-harmonyos-driver 的 performActions 仅识别 pointer id='touch'（ActionChains 默认为 'finger' 会静默空跑），
-            # 且底层 uidriver.swipe 第 5 参数为滑动速度 speed (px/s)，需由滑动距离与 duration(ms) 换算。
-            sx, sy, ex, ey = int(start_x), int(start_y), int(end_x), int(end_y)
-            dist = ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5
-            speed = max(200, min(15000, int(dist / max(duration, 50) * 1000)))
-            logger.info(
-                f"{LogIcon.ACTION} 鸿蒙原生滑动: ({sx}, {sy}) -> "
-                f"({ex}, {ey}) | 时长: {duration}ms | 速度: {speed}px/s"
-            )
-            self.driver.swipe(sx, sy, ex, ey, speed)
-            time.sleep(0.1)
-            return
-
         try:
+            if self._platform_name == "harmonyos":
+                # appium-harmonyos-driver 的 performActions 仅识别 pointer id='touch'（ActionChains 默认为 'finger' 会静默空跑），
+                # 且底层 uidriver.swipe 第 5 参数为滑动速度 speed (px/s)，需由滑动距离与 duration(ms) 换算。
+                sx, sy, ex, ey = int(start_x), int(start_y), int(end_x), int(end_y)
+                dist = ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5
+                speed = max(200, min(15000, int(dist / max(duration, 50) * 1000)))
+                logger.info(
+                    f"{LogIcon.ACTION} 鸿蒙原生滑动: ({sx}, {sy}) -> "
+                    f"({ex}, {ey}) | 时长: {duration}ms | 速度: {speed}px/s"
+                )
+                self.driver.swipe(sx, sy, ex, ey, speed)
+                time.sleep(0.1)
+                return
+
             logger.info(
                 f"{LogIcon.ACTION} 滑动轨迹: ({start_x}, {start_y}) -> ({end_x}, {end_y}) | 时长: {duration}ms | 贴合: {toptime}ms"
             )
@@ -364,9 +371,11 @@ class GestureBase(ElementBase):
             touch_input.create_pointer_up(button=0)
             actions.perform()
             time.sleep(0.1)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f"{LogIcon.FAIL} 滑动操作失败: {e}")
-            raise RuntimeError(f"执行手指手势操作失败: {str(e)}")
+            raise RuntimeError(f"执行手指手势操作失败: {e}") from e
 
     @allure.step("在指定的坐标边界内容固定按预定距离滑动")
     def swipe_to_distance(

@@ -20,8 +20,7 @@ class _HomeLocatorIos:
     3. IOS_CLASS_CHAIN：原生层级链，用于精准父子/后代遍历 (如导航栏首尾按钮、搜索输入框内部清除按钮)；
     4. XPATH：规范使用 XCUIElementType* 前缀，仅用于复杂祖先/跨分支反向锚定场景。
 
-    注意：本类不继承 CommonLocator。DynamicLocatorProxy 在类定义阶段解析基类，
-    若继承会固化为 Android 基类，导致 iOS 页面继承到 resource-id 定位器。
+    注意：本类不直接继承 CommonLocator，平台专属实现类直接复用 _CommonLocatorIos 常量与规则。
     """
 
     # iOS 应用 Bundle ID (与 config/devices.yaml 中 appium:bundleId 保持一致)

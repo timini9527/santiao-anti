@@ -1,12 +1,12 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import _CommonLoactroAndroid
 from locators.chat_options.media_select_locator import _MediaSelectLocator
-from locators.chat.core.chat_locator import ChatLocator
+from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
 
 
 class _ChatImageLocator(_MediaSelectLocator):
     """聊天功能 - 底部加号面板 - 相册内部相关的元素定位器"""
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 注：所有基础的相册网格定位已继承自 _MediaSelectLocator
 
@@ -49,5 +49,5 @@ class _ChatImageLocator(_MediaSelectLocator):
     PHOTO_ONLY_VIDEO_ITEM = PHOTO_VIDEO_ITEM
 
     # ==================== 聊天页面中的图片气泡 ====================
-    IMAGE_ID = ChatLocator.IMAGE_ID
+    IMAGE_ID = _ChatLocatorAndroid.IMAGE_ID
     IMAGE_ITEM = ChatLocator.IMAGE_ITEM

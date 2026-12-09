@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocator
 
 class _NewFriendLocator(_ContactDetailLocator):
     """新的朋友申请列表页面定位器 (基于 0.4 添加好友模块 - 申请列表 UI)"""
     
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 1. 顶部标题栏元素
     TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 返回按钮

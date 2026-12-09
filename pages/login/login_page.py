@@ -5,7 +5,7 @@ from selenium.common.exceptions import (
     NoSuchElementException,
     StaleElementReferenceException,
 )
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from common.toast_enums import ToastMsg
 from locators.login.login_locator import LoginLocator
 from core.logger_utils import logger, LogIcon
@@ -20,11 +20,11 @@ class LoginPage(BasePage):
     def __init__(self, driver):
         super().__init__(driver)
         self.commonPage = CommonPage(driver)
-        self.ocrUtils = OcrUtils(driver)
+        self.ocrUtils = OcrUtils(driver, base_page=self)
 
     def _raw_driver(self) -> object:
         """获取底层真实 Driver 实例（兼容 RecoverableDriver，Session 重建时缓存自动失效）"""
-        return getattr(self.driver, "_driver", self.driver)
+        return getattr(self.driver, "raw_driver", self.driver)
 
     def _get_cached_password(self) -> Optional[str]:
         """读取当前表单周期缓存的密码（None 表示未知态，'' 表示已确认空框）"""
@@ -125,7 +125,7 @@ class LoginPage(BasePage):
             if attempt < max_retries:
                 logger.info(f"{LogIcon.ACTION} 当前不在登录主页面，第 {attempt + 1}/{max_retries} 次尝试点击返回...")
                 back_btn = self.find_element(LoginLocator.TOP_IV_BACK_BTN, timeout=1, expect_missing=True)
-                if back_btn and back_btn.is_displayed():
+                if back_btn:
                     self.click_element(back_btn)
                 else:
                     self.back(prefer_ui=False)
@@ -347,6 +347,8 @@ class LoginPage(BasePage):
             if width > 0 and height > 0:
                 self.tap_point(x=width // 2, y=int(height * 0.05), duration=60)
                 time.sleep(0.25)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as err:
             logger.debug(f"{LogIcon.WARN} [HarmonyOS] 收起安全键盘失焦失败（不阻断流程）: {err}")
 
@@ -539,6 +541,8 @@ class LoginPage(BasePage):
                 self.click_element(cancel_btn)
                 time.sleep(0.3)
                 return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 点击取消保存密码异常: {e}")
         return False
@@ -787,6 +791,8 @@ class LoginPage(BasePage):
             else:
                 try:
                     self.click_element(verify_btn)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as err:
                     logger.warning(f"{LogIcon.WARN} [{platform}] 原生 click 失败，改用元素中心坐标点击: {err}")
                     self.tap_point(click_elem=verify_btn, duration=80)
@@ -841,6 +847,8 @@ class LoginPage(BasePage):
         else:
             try:
                 self.click_element(close_btn)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as err:
                 logger.warning(f"{LogIcon.WARN} [{platform}] 关闭按钮 click 失败，改用坐标点击: {err}")
                 self.tap_point(click_elem=close_btn, duration=80)
@@ -865,6 +873,8 @@ class LoginPage(BasePage):
         else:
             try:
                 self.click_element(refresh_btn)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as err:
                 logger.warning(f"{LogIcon.WARN} [{platform}] 刷新按钮 click 失败，改用坐标点击: {err}")
                 self.tap_point(click_elem=refresh_btn, duration=80)

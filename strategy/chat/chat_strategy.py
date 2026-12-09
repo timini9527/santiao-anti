@@ -10,6 +10,7 @@ from typing import Any, List, Optional, Union, overload
 import yaml
 
 from config import CONFIG_DIR, DATA_DIR
+from core.locator_manager import normalize_platform_name
 from core.logger_utils import LogIcon, logger
 from locators.chat.core.chat_locator import ChatLocator
 from locators.home.home_locator import HomeLocator
@@ -82,10 +83,11 @@ def _resolve_platform_by_udid(udid: str) -> str:
         for dev_cfg in env_group.values():
             if not isinstance(dev_cfg, dict):
                 continue
-            if str(dev_cfg.get("udid") or "").strip() == clean_udid:
-                platform_name = str(dev_cfg.get("platformName") or "").strip().lower()
-                if platform_name:
-                    return platform_name
+            cfg_udid = str(dev_cfg.get("udid") or dev_cfg.get("appium:udid") or "").strip()
+            if cfg_udid == clean_udid:
+                raw_platform = str(dev_cfg.get("platformName") or dev_cfg.get("appium:platformName") or "").strip()
+                if raw_platform:
+                    return normalize_platform_name(raw_platform)
     return ""
 
 
@@ -100,13 +102,13 @@ def _resolve_target_platform() -> str:
         if inferred:
             return inferred
 
-    platform_env = (os.environ.get("PLATFORM") or "").strip().lower()
+    platform_env = (os.environ.get("PLATFORM") or "").strip()
     if platform_env:
-        return platform_env
+        return normalize_platform_name(platform_env)
 
     devices_cfg = _load_yaml_cached(_DEVICES_YAML)
-    default_platform = str(devices_cfg.get("current_platform") or "").strip().lower()
-    return default_platform or "android"
+    default_platform = str(devices_cfg.get("current_platform") or "").strip()
+    return normalize_platform_name(default_platform or "android")
 
 
 def _resolve_yaml_slot(

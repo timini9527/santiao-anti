@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
 
-from locators.chat.core.chat_locator import ChatLocator
-from locators.common.common_locator import CommonLocator
+from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _ChatEmojiLocator(ChatLocator):
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部菜单
     EMOJI_TOP_MENU = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_container')
@@ -121,12 +121,12 @@ class _ChatEmojiLocator(ChatLocator):
     # =======================================================
     # 聊天消息列表中的大表情包（新版UI与图片共用 message_image 控件）
     # =======================================================
-    EMOJI_PACKAGE_MSG_ID = ChatLocator.IMAGE_ID
+    EMOJI_PACKAGE_MSG_ID = _ChatLocatorAndroid.IMAGE_ID
 
     # 表情包定位元素
-    CHAT_EMOJI_PACKAGE = (AppiumBy.XPATH, f'//*[@resource-id="{ChatLocator.IMAGE_ID}"]')
+    CHAT_EMOJI_PACKAGE = (AppiumBy.XPATH, f'//*[@resource-id="{EMOJI_PACKAGE_MSG_ID}"]')
     # 表情包定位元素最后一条
-    CHAT_EMOJI_LAST_PACKAGE = (AppiumBy.XPATH, f'(//*[@resource-id="{ChatLocator.IMAGE_ID}"])[last()]')
+    CHAT_EMOJI_LAST_PACKAGE = (AppiumBy.XPATH, f'(//*[@resource-id="{EMOJI_PACKAGE_MSG_ID}"])[last()]')
 
 
     # ---- 常量区 ----

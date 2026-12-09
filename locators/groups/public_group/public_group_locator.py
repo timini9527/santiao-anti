@@ -1,11 +1,11 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator
+from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _PublicGroupLocator(CommonLocator):
     """公开群聊模块定位器 (宿主位于添加朋友页面中)"""
 
-    PACKAGE_ID = CommonLocator.PACKAGE_ID
+    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 1. 公开群聊区域容器与控制按钮
     TV_RANK_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_rank_title")                        # 标题 "公开群聊"

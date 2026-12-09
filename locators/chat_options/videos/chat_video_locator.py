@@ -1,6 +1,6 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.chat_options.media_select_locator import _MediaSelectLocator
-from locators.chat.core.chat_locator import ChatLocator
+from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
 
 
 class _ChatVideoLocator(_MediaSelectLocator):
@@ -19,6 +19,6 @@ class _ChatVideoLocator(_MediaSelectLocator):
 
 
     # ==================== 聊天页面中的视频气泡 ====================
-    VIDEO_PLAY_BUTTON_ID = ChatLocator.VIDEO_PLAY_BUTTON_ID                     # 视频播放按钮ID
+    VIDEO_PLAY_BUTTON_ID = _ChatLocatorAndroid.VIDEO_PLAY_BUTTON_ID                     # 视频播放按钮ID
     VIDEO_PLAY_BUTTON_ITEM = ChatLocator.VIDEO_PLAY_BUTTON_ITEM                 # 视频播放按钮
 

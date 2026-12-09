@@ -1,5 +1,8 @@
 from common.base.device_base import DeviceBase
 from common.base.interaction_base import InteractionBase
+from common.base.page_core import FATAL_DRIVER_EXCEPTIONS
+
+__all__ = ["BasePage", "FATAL_DRIVER_EXCEPTIONS"]
 
 
 class BasePage(InteractionBase, DeviceBase):
