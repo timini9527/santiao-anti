@@ -16,7 +16,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -215,16 +214,17 @@ def check_ios_wda_services() -> Tuple[bool, bool]:
     """
     检查 iOS WDA 8100 双核心服务状态：
     返回 (is_xcuitest_running, is_forward_running)。
+    - 仅当 http://127.0.0.1:8100/status 真正返回有效 WDA JSON 时，返回 (True, True) -> 绿色「正在运行」；
+    - 当 /status 无响应但本地仍残留 WDA / 8100 转发进程时，返回 (True, False) -> 橙色「重启服务」（杜绝僵尸进程假绿）；
+    - 当 /status 无响应且无残留进程时，返回 (False, False) -> 白色「启动服务」。
     """
     try:
-        if IosWdaManager.test_wda_status("http://127.0.0.1:8100", timeout=0.35):
+        if IosWdaManager.test_wda_status("http://127.0.0.1:8100", timeout=0.5):
             return True, True
     except Exception:
         pass
 
-    is_xcuitest = False
-    is_forward = False
-
+    has_residual_proc = False
     try:
         for proc in psutil.process_iter(["pid", "name", "cmdline"]):
             try:
@@ -237,28 +237,27 @@ def check_ios_wda_services() -> Tuple[bool, bool]:
                     ("dvt" in cmdline_str and "xcuitest" in cmdline_str)
                     or ("webdriveragentrunner" in cmdline_str and "pymobiledevice3" in cmdline_str)
                     or ("tidevice" in cmdline_str and "wdaproxy" in cmdline_str)
+                    or "--internal-wda" in cmdline_str
+                    or "start_ios_wda.py" in cmdline_str
+                    or (
+                        "8100" in cmdline_str
+                        and (
+                            ("usbmux" in cmdline_str and "forward" in cmdline_str)
+                            or ("tidevice" in cmdline_str and ("relay" in cmdline_str or "wdaproxy" in cmdline_str))
+                            or "iproxy" in cmdline_str
+                        )
+                    )
                 ):
-                    is_xcuitest = True
-
-                if "8100" in cmdline_str and (
-                    ("usbmux" in cmdline_str and "forward" in cmdline_str)
-                    or ("tidevice" in cmdline_str and ("relay" in cmdline_str or "wdaproxy" in cmdline_str))
-                    or "iproxy" in cmdline_str
-                ):
-                    try:
-                        with socket.create_connection(("127.0.0.1", 8100), timeout=0.35):
-                            is_forward = True
-                    except Exception:
-                        is_forward = False
-
-                if is_xcuitest and is_forward:
+                    has_residual_proc = True
                     break
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
     except Exception as e:
         logger.debug(f"[IosService] 扫描服务进程异常: {e}")
 
-    return is_xcuitest, is_forward
+    if has_residual_proc:
+        return True, False
+    return False, False
 
 
 def _wda_log_path() -> str:
@@ -291,10 +290,13 @@ class IosServiceActionWorker(QThread):
 
     finished_sig = pyqtSignal(bool, str, str)
 
-    def __init__(self, action: str, parent: Any = None) -> None:
+    def __init__(self, action: str, udid: str = "", parent: Any = None) -> None:
         super().__init__(parent)
         self.action = action
+        self.udid = (udid or "").strip()
         self._last_wda_err: str = ""
+        self._start_timeout_sec: float = 30.0
+        self._active_proc: Optional[subprocess.Popen] = None
 
         project_root = SmartPathResolver.get_project_root()
         if not project_root or not os.path.isdir(os.path.join(project_root, "scripts")):
@@ -302,6 +304,34 @@ class IosServiceActionWorker(QThread):
             project_root = os.path.abspath(os.path.join(base_dir, "..", "..", "..", ".."))
         self.stop_bat = os.path.join(project_root, "scripts", "stop_ios_wda.bat")
         self.start_bat = os.path.join(project_root, "scripts", "start_ios_wda.bat")
+
+    @staticmethod
+    def _kill_process_tree(pid: int) -> None:
+        """递归终止指定进程及其全部子进程，防止启动超时后留下僵尸进程占用 8100"""
+        my_pid = os.getpid()
+        if not pid or pid == my_pid:
+            return
+        try:
+            parent_proc = psutil.Process(pid)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            return
+        try:
+            for child in parent_proc.children(recursive=True):
+                if child.pid == my_pid:
+                    continue
+                with contextlib.suppress(Exception):
+                    child.kill()
+        except Exception:
+            pass
+        with contextlib.suppress(Exception):
+            parent_proc.kill()
+
+    def stop_action(self) -> None:
+        """供 UI 兜底超时守卫调用：请求中断并立即清理卡死的子进程树"""
+        self.requestInterruption()
+        proc = self._active_proc
+        if proc is not None and proc.poll() is None:
+            self._kill_process_tree(proc.pid)
 
     def _get_python_exe(self) -> str:
         """获取真实 Python 解释器路径，严禁在打包态将 GUI 主程序当作 python 执行脚本"""
@@ -389,11 +419,17 @@ class IosServiceActionWorker(QThread):
         return True
 
     def _execute_start_bat(self) -> bool:
-        """启动 WDA 守护进程（打包态走 --internal-wda，开发态走 start_ios_wda.py）并轮询等待双服务就绪"""
+        """启动 WDA 守护进程（打包态走 --internal-wda，开发态走 start_ios_wda.py）并按墙上时钟限时轮询就绪"""
         self._last_wda_err = ""
+        self._active_proc = None
         creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         is_frozen = bool(getattr(sys, "frozen", False))
         log_file = _wda_log_path()
+
+        env = os.environ.copy()
+        if self.udid:
+            env["SANTIAO_WDA_UDID"] = self.udid
+            env["PYMOBILEDEVICE3_UDID"] = self.udid
 
         proc: Optional[subprocess.Popen] = None
         log_fp = None
@@ -413,6 +449,7 @@ class IosServiceActionWorker(QThread):
                     "stderr": subprocess.STDOUT if log_fp is not None else subprocess.DEVNULL,
                     "creationflags": creationflags,
                     "cwd": work_dir,
+                    "env": env,
                 }
                 if sys.platform != "win32":
                     popen_kwargs["start_new_session"] = True
@@ -436,6 +473,7 @@ class IosServiceActionWorker(QThread):
                         "stderr": subprocess.STDOUT if log_fp is not None else subprocess.DEVNULL,
                         "creationflags": creationflags,
                         "cwd": os.path.dirname(start_py),
+                        "env": env,
                     }
                     if sys.platform != "win32":
                         popen_kwargs["start_new_session"] = True
@@ -448,6 +486,7 @@ class IosServiceActionWorker(QThread):
                         stderr=subprocess.DEVNULL,
                         creationflags=creationflags,
                         cwd=os.path.dirname(self.start_bat),
+                        env=env,
                     )
         except Exception as e:
             self._last_wda_err = str(e)
@@ -460,21 +499,41 @@ class IosServiceActionWorker(QThread):
                 except Exception:
                     pass
 
+        self._active_proc = proc
+        deadline = time.monotonic() + self._start_timeout_sec
         stable_ticks = 0
-        for _ in range(60):
-            time.sleep(0.5)
-            is_xcuitest, is_forward = check_ios_wda_services()
-            if is_xcuitest and is_forward:
+        while time.monotonic() < deadline:
+            if self.isInterruptionRequested():
+                break
+            if IosWdaManager.test_wda_status("http://127.0.0.1:8100", timeout=0.4):
                 stable_ticks += 1
-                if stable_ticks >= 3:
+                if stable_ticks >= 2:
+                    self._active_proc = None
                     return True
             else:
                 stable_ticks = 0
                 if proc is not None and proc.poll() is not None:
+                    self._active_proc = None
                     self._last_wda_err = _read_wda_failure_hint(log_file)
                     return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.4, remaining))
 
-        self._last_wda_err = _read_wda_failure_hint(log_file)
+        hint = _read_wda_failure_hint(log_file)
+        if proc is not None and proc.poll() is None:
+            logger.warning(f"[IosService] WDA 启动超时 ({int(self._start_timeout_sec)}s)，正在终止卡死进程树 pid={proc.pid}")
+            self._kill_process_tree(proc.pid)
+        self._active_proc = None
+        if self.isInterruptionRequested():
+            self._last_wda_err = "启动操作已取消或超时"
+        else:
+            self._last_wda_err = (
+                f"启动超时 ({int(self._start_timeout_sec)}s): {hint}"
+                if hint
+                else f"启动超时 ({int(self._start_timeout_sec)}s)，请检查 USB 连接或解锁手机"
+            )
         return False
 
     def run(self) -> None:
@@ -504,29 +563,38 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
         async def _scan_ios_usbmux() -> List[Dict[str, Any]]:
             found_ios: List[Dict[str, Any]] = []
             mux_devs = await asyncio.wait_for(pmd_list_devices(), timeout=1.5)
-            for mdev in mux_devs or []:
+            # USB 直连设备排在局域网 Wi-Fi 设备前面，避免默认选中局域网设备
+            sorted_devs = sorted(
+                mux_devs or [],
+                key=lambda d: 0 if str(getattr(d, "connection_type", "") or "").upper() == "USB" else 1,
+            )
+            for mdev in sorted_devs:
                 udid = str(getattr(mdev, "serial", "") or "").strip()
                 if not udid or udid in seen_udids:
                     continue
+                is_usb = str(getattr(mdev, "connection_type", "") or "").upper() == "USB"
                 model_desc = "iPhone"
-                with contextlib.suppress(Exception):
-                    ld = await asyncio.wait_for(
-                        pmd_create_lockdown(serial=udid, autopair=False, connection_type="USB"),
-                        timeout=1.2,
-                    )
-                    try:
-                        m_name = getattr(ld, "display_name", None) or getattr(ld, "short_product_type", None) or ""
-                        d_name = getattr(ld, "device_name", None) or ""
-                        p_ver = str(getattr(ld, "product_version", "") or "")
-                        if p_ver:
-                            IosWdaManager._version_cache[udid] = p_ver
-                        if m_name and d_name and d_name != m_name:
-                            model_desc = f"{m_name} · {d_name}"
-                        elif m_name or d_name:
-                            model_desc = str(m_name or d_name)
-                    finally:
-                        with contextlib.suppress(Exception):
-                            await ld.close()
+                if is_usb:
+                    with contextlib.suppress(Exception):
+                        ld = await asyncio.wait_for(
+                            pmd_create_lockdown(serial=udid, autopair=False, connection_type="USB"),
+                            timeout=1.2,
+                        )
+                        try:
+                            m_name = getattr(ld, "display_name", None) or getattr(ld, "short_product_type", None) or ""
+                            d_name = getattr(ld, "device_name", None) or ""
+                            p_ver = str(getattr(ld, "product_version", "") or "")
+                            if p_ver:
+                                IosWdaManager._version_cache[udid] = p_ver
+                            if m_name and d_name and d_name != m_name:
+                                model_desc = f"{m_name} · {d_name}"
+                            elif m_name or d_name:
+                                model_desc = str(m_name or d_name)
+                        finally:
+                            with contextlib.suppress(Exception):
+                                await ld.close()
+                else:
+                    model_desc = "iPhone · Wi-Fi"
                 seen_udids.add(udid)
                 found_ios.append({
                     "udid": udid,
@@ -603,11 +671,10 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-    for p in (8100, 8200):
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.settimeout(0.04)
-                if s.connect_ex(("127.0.0.1", p)) == 0:
+    if not devices:
+        for p in (8100, 8200):
+            try:
+                if IosWdaManager.test_wda_status(f"http://127.0.0.1:{p}", timeout=0.25):
                     tag = f"wda_localhost_{p}"
                     if tag not in seen_udids:
                         seen_udids.add(tag)
@@ -617,8 +684,8 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
                             "name": f"iOS设备 (WDA {p} 在线)",
                             "is_real": True,
                         })
-        except Exception:
-            pass
+            except Exception:
+                pass
 
     return devices
 

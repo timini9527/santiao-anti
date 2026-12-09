@@ -1,4 +1,6 @@
-# --- 测试环境与三端平台配置 (支持 Android / HarmonyOS / iOS) ---
+# ==============================================================================
+# 全局运行环境与三端平台开关 (支持 Android / HarmonyOS / iOS)
+# ==============================================================================
 current_env: "dev"              # 设备池配置组：dev（本地真机）或 test（测试机/模拟器）
 # current_env: "test"
 
@@ -6,16 +8,20 @@ current_env: "dev"              # 设备池配置组：dev（本地真机）或 
 app_env: "gray"                 # 被测 App 后端业务环境：test（测试）/ gray（灰度）/ prod（正式），用于隔离各环境测试账号与数据
 # app_env: "test"
 
-# current_platform: "android"   # 默认单端平台２android / harmonyos / ios (none)&local multi-device
+# current_platform: "android"   # 默认目标平台：android / harmonyos / ios（供通用角色 sender/receiver 自动路由）
 current_platform: "harmonyos"
-# current_platform: "ios" 
+# current_platform: "ios"
 
 server:
   host: "127.0.0.1"
   port: 4723
 
+
+# ==============================================================================
+# 平台公共应用与引擎模板（单设备节点仅需配置差异字段，驱动初始化时自动深拷贝合并）
+# ==============================================================================
 app:
-  # --- 基础引擎与应用配置 ---
+  # --- Android 基础引擎与应用配置 (UiAutomator2) ---
   "appium:automationName": "UiAutomator2"
   "appium:appPackage": "com.santiaotalk.im"
   "appium:appActivity": "com.vvchat.vcapp.activity.MainActivity"
@@ -27,7 +33,7 @@ app:
   "appium:ignoreHiddenApiPolicyError": true         # 【关键】忽略修改隐藏 API 策略时的权限错误 (解决 Security exception)
   # --- 状态与权限管理 ---
   "appium:noSign": true                             # 跳过 APK 重签名 (true: 跳过, false: 不跳过)
-  "appium:noReset": true                            # 保持应用状态 (true: 保持, false: appium:)
+  "appium:noReset": true                            # 保持应用状态 (true: 保持, false: 清理重置)
   "noReset": true                                   # 保持应用状态 (针对 Appium 1.x 兼容)
   "appium:fullReset": false                         # 强制完全重置 (针对 Appium 2.x)
   "fullReset": false                                # 强制完全重置 (针对 Appium 1.x 兼容)
@@ -35,7 +41,7 @@ app:
   "appium:autoGrantPermissions": true               # 自动授予应用所需权限 (true: 自动, false: 手动)
   "appium:dontStopAppOnReset": true                 # 热启动模式 (true: 不停止 App, false: 强杀并重启)
   # --- 启动提速与运行优化 ---
-  "appium:skipServerInstallation": false             # 跳过服务安装 (true: 跳过, false: 安装)
+  "appium:skipServerInstallation": false            # 跳过服务安装 (true: 跳过, false: 安装)
   "appium:skipDeviceInitialization": true           # 跳过设备初始化 (true: 跳过, false: 初始化)
   "appium:disableWindowAnimation": true             # 禁用系统动画 (true: 禁用, false: 启用)
   "appium:appWaitForLaunch": true                   # 是否等待应用启动完成 (true: 等待, false: 不等待)
@@ -44,7 +50,7 @@ app:
   "appium:intentCategory": "android.intent.category.LAUNCHER"
   # --- DOM 树与 UI 检索优化（IM 核心提速） ---
   "appium:ignoreUnimportantViews": false            # 忽略无关视图以优化 DOM 树 (true: 忽略, false: 不忽略)
-  # "appium:waitForIdleTimeout": 0                    # 核心：不要等UI空闲，直接找元素！无视 IM 后台心跳包
+  # "appium:waitForIdleTimeout": 0                  # 核心：不要等UI空闲，直接找元素！无视 IM 后台心跳包
   # UiAutomator2 Settings
   "appium:settings[waitForIdleTimeout]": 0
   "appium:settings[waitForSelectorTimeout]": 500
@@ -58,7 +64,7 @@ harmony_app:
   "appium:newCommandTimeout": 120
   "appium:noReset": true
   "appium:skipHilogCapture": true
-  # 保留原有业务字段与配置
+  # 保留原有业务字段与配置（包名/Ability/模块与超时）
   "bundleName": "com.santiaohms.im"
   "abilityName": "EntryAbility"
   "moduleName": "phone"
@@ -79,49 +85,40 @@ ios_app:
   "appium:wdaConnectionTimeout": 60000
   "appium:waitForQuiescence": false
   "appium:shouldTerminateApp": false
-  "appium:connectHardwareKeyboard": true              # 核心：连接虚拟硬件键盘，全局抑制屏幕软键盘弹出
-  "appium:maxTypingFrequency": 60                     # 核心：提升击键速率至 60 字符/秒，极速打字无停顿感
+  "appium:connectHardwareKeyboard": true                # 核心：连接虚拟硬件键盘，全局抑制屏幕软键盘弹出
+  "appium:maxTypingFrequency": 60                       # 核心：提升击键速率至 60 字符/秒，极速打字无停顿感
   # --- WDA 运行时提速 Settings（对齐 WDA 16.x FBSettings.m 真实生效项） ---
-  "appium:settings[waitForIdleTimeout]": 0            # 关闭 WDA 默认 10s 等待 UI 空闲，无视 IM 心跳与列表刷新
-  "appium:settings[animationCoolOffTimeout]": 0       # 关闭手势/点击后默认 2s 动画冷却等待
-  "appium:settings[useFirstMatch]": true              # 开启 Apple 原生 query.firstMatch 命中即停，避免枚举整棵 999+ 会话树
-  "appium:settings[snapshotMaxDepth]": 30             # 保留深层页面兼容性
-  "appium:settings[snapshotMaxChildren]": 60          # 截断底层 999+ 扁平会话列表超宽无用兄弟 Cell 快照
-  "appium:settings[boundElementsByIndex]": true       # 索引绑定元素，减少重复全树快照求值
-  "appium:settings[shouldUseCompactResponses]": false # 随 findElement 免费附带缓存快照中的 rect/text，供点击免快照与文本 0ms 读取
+  "appium:settings[waitForIdleTimeout]": 0              # 关闭 WDA 默认 10s 等待 UI 空闲，无视 IM 心跳与列表刷新
+  "appium:settings[animationCoolOffTimeout]": 0         # 关闭手势/点击后默认 2s 动画冷却等待
+  "appium:settings[useFirstMatch]": true                # 开启 Apple 原生 query.firstMatch 命中即停，避免枚举整棵 999+ 会话树
+  "appium:settings[snapshotMaxDepth]": 30               # 保留深层页面兼容性
+  "appium:settings[snapshotMaxChildren]": 60            # 截断底层 999+ 扁平会话列表超宽无用兄弟 Cell 快照
+  "appium:settings[boundElementsByIndex]": true         # 索引绑定元素，减少重复全树快照求值
+  "appium:settings[shouldUseCompactResponses]": false   # 随 findElement 免费附带缓存快照中的 rect/text，供点击免快照与文本 0ms 读取
   "appium:settings[elementResponseAttributes]": "rect,text" # 仅附带 rect 与 text 字段，零额外属性快照开销
 
+
+# ==============================================================================
+# 设备池配置（按 current_env 隔离：dev / test；字段顺序统一为 平台 -> 设备标识 -> 端口/专属参数 -> 服务地址）
+# ==============================================================================
 devices:
   dev:
-    # --- 鸿蒙环境设备 (appium-harmonyos-driver 标准配置) ---
+    # --- 鸿蒙环境设备（公共包名/Ability/模块继承自 harmony_app） ---
     harmony_sender:
       platformName: "HarmonyOS"
-      automationName: "harmonyos"
       udid: "3YZ9K25104007630"
-      # udid: "3YZ9K25104007630"
       deviceName: "HarmonyPhone"
-      bundleName: "com.santiaohms.im"
-      abilityName: "EntryAbility"
-      appPackage: "com.santiaohms.im"
-      appActivity: "EntryAbility"
-      moduleName: "phone"
       lock_password: "1111"
       appiumServerUrl: "http://127.0.0.1:4723"
 
     harmony_receiver:
       platformName: "HarmonyOS"
-      automationName: "harmonyos"
       udid: "4UQ9K25530068061"
       deviceName: "HarmonyReceiverPhone"
-      bundleName: "com.santiaohms.im"
-      abilityName: "EntryAbility"
-      appPackage: "com.santiaohms.im"
-      appActivity: "EntryAbility"
-      moduleName: "phone"
       lock_password: "1111"
       appiumServerUrl: "http://127.0.0.1:4725"
 
-    # --- iOS 环境设备 ---
+    # --- iOS 环境设备（公共 WDA/BundleId 配置继承自 ios_app） ---
     ios_sender:
       platformName: "iOS"
       udid: "00008101-001538462600001E"   # 真实已连接 iPhone 12 UDID
@@ -135,119 +132,104 @@ devices:
       udid: "00008101-001234567890002E"   # iOS 接收方 UDID
       deviceName: "iPhone 14"
       platformVersion: "16.5"
-      wdaLocalPort: 8101
+      wdaLocalPort: 8101                  # 关键！必须与 ios_sender 不同
       appiumServerUrl: "http://127.0.0.1:4726"
 
-    # --- 安卓环境设备 ---
+    # --- 安卓环境设备（公共 UIA2/包名配置继承自 app） ---
     sender:
       platformName: "Android"
       # udid: "192.168.1.29:5554"
       # udid: "nzwcvo9ls87hws7t"
-      udid: "3B65BN02GU600000"  
+      udid: "3B65BN02GU600000"
       # udid: "192.168.1.111:45845"
       # platformVersion: "16.0"
       # udid: "emulator-5554"
       # udid: "emulator-5556"
       deviceName: "SenderPhone"
-      systemPort: 8200          # 关键！Android UIA2 通信端口，必须唯一
+      systemPort: 8200                    # 关键！Android UIA2 通信端口，必须唯一
       appiumServerUrl: "http://127.0.0.1:4723"
       # appiumServerUrl: "http://127.0.0.1:4723/wd/hub"
-      # wdaLocalPort: 8100      # 如果是 iOS，需要配置这个
 
     receiver:
       platformName: "Android"
       # platformVersion: "12.0"
-      # udid: "3B65BN02GU600000"  
+      # udid: "3B65BN02GU600000"
       udid: "nzwcvo9ls87hws7t"
-      # udid: "192.168.1.111:33417"  
+      # udid: "192.168.1.111:33417"
       # udid: "192.168.1.29:36457"
-      # udid: "emulator-5558"  
-      # udid: "emulator-5560"  
+      # udid: "emulator-5558"
+      # udid: "emulator-5560"
       deviceName: "ReceiverPhone"
-      systemPort: 8201         # 关键！必须与 Sender 不同
-      appiumServerUrl: "http://127.0.0.1:4724" # 建议启动两个Appium服务避免拥堵
-      # wdaLocalPort: 8101     # iOS 必须不同
+      systemPort: 8201                    # 关键！必须与 Sender 不同
       "appium:settings[deferAccessibilityCacheReset]": true
+      appiumServerUrl: "http://127.0.0.1:4724" # 建议启动两个Appium服务避免拥堵
 
     device3:
       platformName: "Android"
-      udid: "emulator-5556"     
+      udid: "emulator-5556"
       deviceName: "Device3Phone"
       systemPort: 8202
       appiumServerUrl: "http://127.0.0.1:4725"
 
     device4:
       platformName: "Android"
-      udid: "emulator-5558"     
+      udid: "emulator-5558"
       deviceName: "Device4Phone"
       systemPort: 8203
       appiumServerUrl: "http://127.0.0.1:4726"
 
     device5:
       platformName: "Android"
-      udid: "emulator-5562"     
+      udid: "emulator-5562"
       deviceName: "Device5Phone"
       systemPort: 8204
       appiumServerUrl: "http://127.0.0.1:4727"
 
     device6:
       platformName: "Android"
-      udid: "emulator-5564"     
+      udid: "emulator-5564"
       deviceName: "Device6Phone"
       systemPort: 8205
       appiumServerUrl: "http://127.0.0.1:4728"
 
     device7:
       platformName: "Android"
-      udid: "emulator-5570"   
+      udid: "emulator-5570"
       deviceName: "Device7Phone"
       systemPort: 8206
       appiumServerUrl: "http://127.0.0.1:4729"
 
     device8:
       platformName: "Android"
-      udid: "emulator-5568"   
+      udid: "emulator-5568"
       deviceName: "Device8Phone"
       systemPort: 8207
       appiumServerUrl: "http://127.0.0.1:4730"
 
     device9:
       platformName: "Android"
-      udid: "emulator-5572" 
+      udid: "emulator-5572"
       deviceName: "Device9Phone"
       systemPort: 8208
       appiumServerUrl: "http://127.0.0.1:4731"
 
-
   test:
-    # --- 鸿蒙环境设备 (appium-harmonyos-driver 标准配置) ---
+    # --- 鸿蒙环境设备（公共包名/Ability/模块继承自 harmony_app） ---
     harmony_sender:
       platformName: "HarmonyOS"
-      automationName: "harmonyos"
       udid: "4UQ9K25530068061"
       deviceName: "HarmonyPhone"
-      bundleName: "com.santiaohms.im"
-      abilityName: "EntryAbility"
-      appPackage: "com.santiaohms.im"
-      appActivity: "EntryAbility"
-      moduleName: "phone"
       lock_password: "1111"
       appiumServerUrl: "http://127.0.0.1:4723"
 
     harmony_receiver:
       platformName: "HarmonyOS"
-      automationName: "harmonyos"
       udid: "4UQ9K25530068062"
       deviceName: "HarmonyReceiverPhone"
-      bundleName: "com.santiaohms.im"
-      abilityName: "EntryAbility"
-      appPackage: "com.santiaohms.im"
-      appActivity: "EntryAbility"
-      moduleName: "phone"
       lock_password: "1111"
       appiumServerUrl: "http://127.0.0.1:4725"
 
-    # --- iOS 环境设备 ---
+    # --- iOS 环境设备（公共 WDA/BundleId 配置继承自 ios_app） ---
     ios_sender:
       platformName: "iOS"
       udid: "00008101-001234567890001E"
@@ -264,23 +246,19 @@ devices:
       wdaLocalPort: 8101
       appiumServerUrl: "http://127.0.0.1:4726"
 
-    # --- 安卓环境设备 ---
+    # --- 安卓环境设备（公共 UIA2/包名配置继承自 app） ---
     sender:
       platformName: "Android"
-      platformVersion: "12.0"
-      udid: "emulator-5556"  
+      udid: "emulator-5556"
       deviceName: "SenderPhone"
+      platformVersion: "12.0"
       systemPort: 8200
       appiumServerUrl: "http://127.0.0.1:4723"
 
     receiver:
       platformName: "Android"
-      platformVersion: "12.0"
-      udid: "emulator-5558"  
+      udid: "emulator-5558"
       deviceName: "ReceiverPhone"
+      platformVersion: "12.0"
       systemPort: 8201
-      appiumServerUrl: "http://127.0.0.1:4724" 
-
-
-
-
+      appiumServerUrl: "http://127.0.0.1:4724"

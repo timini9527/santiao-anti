@@ -18,6 +18,14 @@ _WEB_INNER_CONTENT_TYPES = frozenset({
     "textField", "searchBox", "checkBox", "radioButton", "heading",
 })
 
+_STRUCTURAL_SKIP_TYPES = frozenset({
+    "Hierarchy", "root", "WindowScene", "Window", "Page", "Component", "Stage", "Ability",
+    "Navigation", "NavigationContent", "NavDestination", "NavDestinationContent",
+    "List", "Scroll", "Swiper", "Refresh", "Web", "rootWebArea",
+    "XCUIElementTypeWindow", "XCUIElementTypeApplication", "XCUIElementTypeScrollView",
+    "XCUIElementTypeTable", "XCUIElementTypeCollectionView", "XCUIElementTypeNavigationBar",
+})
+
 
 class InspectorMode:
     """审查器左栏画布交互模式"""
@@ -310,8 +318,30 @@ class AppiumScreenView(QWidget):
 
         return False
 
+    def _is_small_interactive_container(self, comp: Dict[str, Any]) -> bool:
+        """
+        判断容器节点是否为小型按钮/图标热区外壳（如 iOS 44×44 <Other> 圆形按钮底框、
+        鸿蒙/安卓小尺寸 <Stack>/<Row>/<FrameLayout>），按视口比例判定以兼容三端分辨率，
+        避免整行/整屏大背景容器在鼠标悬浮时误高亮。
+        """
+        if comp.get("is_interactive") is False:
+            return False
+        w = int(comp.get("width", 0) or 0)
+        h = int(comp.get("height", 0) or 0)
+        if w <= 3 or h <= 3:
+            return False
+
+        c_type = str(comp.get("type", "") or "")
+        full_t = str(comp.get("full_type", "") or "")
+        if c_type in _STRUCTURAL_SKIP_TYPES or full_t in _STRUCTURAL_SKIP_TYPES:
+            return False
+
+        vw = max(1, int(self.layout_w or 0))
+        vh = max(1, int(self.layout_h or 0))
+        return w <= vw * 0.45 and h <= vh * 0.16 and (w * h) <= (vw * vh * 0.06)
+
     def find_component_at(self, dev_x: int, dev_y: int, for_hover: bool = False) -> str:
-        """在设备坐标处精准拾取最内层有效组件"""
+        """在设备坐标处精准拾取最内层有效组件（含小型按钮外框容器热区）"""
         matched = []
         for comp in self.flat_components:
             if comp.get("is_occluded", False) or not comp.get("is_exposed", True):
@@ -323,18 +353,21 @@ class AppiumScreenView(QWidget):
         if not matched:
             return ""
 
-        content_matches = [c for c in matched if self.is_content_component(c)]
+        pickable_matches = [
+            c for c in matched
+            if self.is_content_component(c) or self._is_small_interactive_container(c)
+        ]
         if for_hover:
-            if not content_matches:
+            if not pickable_matches:
                 return ""
-            candidates = content_matches
+            candidates = pickable_matches
         else:
-            candidates = content_matches if content_matches else matched
+            candidates = pickable_matches if pickable_matches else matched
 
         candidates.sort(
             key=lambda c: (
-                0 if self.is_content_component(c) else 1,
                 c["width"] * c["height"],
+                0 if self.is_content_component(c) else 1,
                 -c.get("depth", 0),
             )
         )

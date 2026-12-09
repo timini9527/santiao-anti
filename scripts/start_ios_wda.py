@@ -17,6 +17,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -46,15 +47,31 @@ def _build_pmd3_cmd(*args: str) -> list[str]:
     return [sys.executable, "-u", "-m", "pymobiledevice3", *args]
 
 
-def _build_tidevice_cmd(*args: str) -> list[str]:
-    """构建跨态 tidevice 命令 (自动兼容打包内置自举模式与源码模式)"""
+def _build_tidevice_cmd(*args: str, udid: str = "") -> list[str]:
+    """构建跨态 tidevice 命令 (自动兼容打包内置自举模式与源码模式，支持指定 UDID)"""
+    udid_args = ["-u", udid] if udid else []
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--internal-tidevice", *args]
-    return ["tidevice", *args]
+        return [sys.executable, "--internal-tidevice", *udid_args, *args]
+    return ["tidevice", *udid_args, *args]
 
 
-def get_connected_device() -> Optional[str]:
-    """检查当前是否连接了 iPhone 真机 (优先 tidevice，兜底 pymobiledevice3 usbmux list)"""
+def _resolve_requested_udid() -> str:
+    """读取外部指定的目标设备 UDID（优先 SANTIAO_WDA_UDID，其次 PYMOBILEDEVICE3_UDID）"""
+    for env_key in ("SANTIAO_WDA_UDID", "PYMOBILEDEVICE3_UDID"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+def get_connected_device(target_udid: str = "") -> tuple[Optional[str], str]:
+    """
+    检查当前是否连接了 iPhone 真机，并返回 (设备描述行, 最终解析出的 UDID)。
+    - 指定 target_udid 时严格匹配目标设备（优先 USB 连接），绝不误连其他 Wi-Fi 设备；
+    - 未指定 target_udid 时优先选择 ConnectionType.USB 设备，再兜底其他在线 iPhone。
+    """
+    target_udid = (target_udid or "").strip()
+
     try:
         res = subprocess.run(
             _build_tidevice_cmd("list"),
@@ -64,12 +81,35 @@ def get_connected_device() -> Optional[str]:
             errors="replace",
             timeout=5,
         )
-        lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
-        for line in lines:
-            if "iPhone" in line or "ConnectionType.USB" in line:
-                return line
+        candidates: list[tuple[str, str, bool]] = []
+        for raw_line in res.stdout.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = line.split()
+            if not parts or parts[0].lower() == "udid" or len(parts[0]) < 20:
+                continue
+            udid = parts[0]
+            is_usb = "ConnectionType.USB" in line
+            if is_usb or "iPhone" in line or "iPad" in line or udid == target_udid:
+                candidates.append((line, udid, is_usb))
+
+        if target_udid:
+            for line, udid, is_usb in candidates:
+                if udid == target_udid and is_usb:
+                    return line, udid
+            for line, udid, _ in candidates:
+                if udid == target_udid:
+                    return line, udid
+        else:
+            for line, udid, is_usb in candidates:
+                if is_usb:
+                    return line, udid
+            if candidates:
+                return candidates[0][0], candidates[0][1]
     except Exception:
         pass
+
     try:
         res = subprocess.run(
             _build_pmd3_cmd("usbmux", "list"),
@@ -79,24 +119,56 @@ def get_connected_device() -> Optional[str]:
             errors="replace",
             timeout=6,
         )
-        if "Identifier" in res.stdout or "DeviceName" in res.stdout:
-            return "iPhone (USB Connected)"
+        raw_out = res.stdout.strip()
+        if raw_out.startswith("["):
+            items = json.loads(raw_out)
+            if isinstance(items, list):
+                parsed: list[tuple[str, str, bool]] = []
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    udid = str(item.get("Identifier") or item.get("UniqueDeviceID") or "").strip()
+                    if not udid:
+                        continue
+                    conn = str(item.get("ConnectionType") or "")
+                    name = str(item.get("DeviceName") or item.get("ProductType") or "iPhone")
+                    ver = str(item.get("ProductVersion") or "")
+                    is_usb = conn.upper() == "USB"
+                    desc = f"{udid}  {name}  {ver}  ConnectionType.{conn.upper() or 'USB'}".strip()
+                    parsed.append((desc, udid, is_usb))
+
+                if target_udid:
+                    for desc, udid, is_usb in parsed:
+                        if udid == target_udid and is_usb:
+                            return desc, udid
+                    for desc, udid, _ in parsed:
+                        if udid == target_udid:
+                            return desc, udid
+                else:
+                    for desc, udid, is_usb in parsed:
+                        if is_usb:
+                            return desc, udid
+                    if parsed:
+                        return parsed[0][0], parsed[0][1]
+        elif not target_udid and ("Identifier" in raw_out or "DeviceName" in raw_out):
+            return "iPhone (USB Connected)", ""
     except Exception:
         pass
-    return None
+    return None, ""
 
 
-def ensure_developer_disk_mounted(force: bool = False) -> bool:
+def ensure_developer_disk_mounted(target_udid: str = "", force: bool = False) -> bool:
     """
     检查并自动挂载 iOS DeveloperDiskImage (PersonalizedImage)。
     当 iPhone 重启或重连后，iOS 会卸载开发者镜像，导致 developer dvt xcuitest 立即以
     'ERROR Failed to start service' 退出；必须在拉起 xcuitest 前确保镜像已挂载。
     """
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    udid_args = ("--udid", target_udid) if target_udid else ()
     if not force:
         try:
             chk = subprocess.run(
-                _build_pmd3_cmd("mounter", "lookup", "Personalized"),
+                _build_pmd3_cmd("mounter", "lookup", *udid_args, "Personalized"),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -114,12 +186,12 @@ def ensure_developer_disk_mounted(force: bool = False) -> bool:
     print("    ➜ 检测到开发者镜像未挂载，正在自动挂载 DeveloperDiskImage (auto-mount)...")
     try:
         mnt = subprocess.run(
-            _build_pmd3_cmd("mounter", "auto-mount"),
+            _build_pmd3_cmd("mounter", "auto-mount", *udid_args),
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=25,
+            timeout=15,
             creationflags=creationflags,
         )
         combined_mnt = f"{mnt.stdout}\n{mnt.stderr}"
@@ -132,12 +204,13 @@ def ensure_developer_disk_mounted(force: bool = False) -> bool:
     return False
 
 
-def get_wda_bundle_id() -> str:
+def get_wda_bundle_id(target_udid: str = "") -> str:
     """自动获取真机已安装的 WDA Bundle ID（优先 tidevice，兜底 pymobiledevice3 apps list，最后回退默认值）"""
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    udid_args = ("--udid", target_udid) if target_udid else ()
     try:
         res = subprocess.run(
-            _build_tidevice_cmd("applist"),
+            _build_tidevice_cmd("applist", udid=target_udid),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -156,7 +229,7 @@ def get_wda_bundle_id() -> str:
     # 兜底：通过 pymobiledevice3 apps list 检索真实已安装的 WDA Bundle ID（兼容无 tidevice 的 macOS 环境）
     try:
         res = subprocess.run(
-            _build_pmd3_cmd("apps", "list"),
+            _build_pmd3_cmd("apps", "list", *udid_args),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -194,7 +267,11 @@ def check_wda_ready() -> bool:
     return False
 
 
-def cleanup_stale_iphone_wda(bundle_id: str, wait_release_timeout: float = 3.0) -> None:
+def cleanup_stale_iphone_wda(
+    bundle_id: str,
+    target_udid: str = "",
+    wait_release_timeout: float = 3.0,
+) -> None:
     """
     清理真机上尚未退出的残留 WebDriverAgentRunner 进程，防止重拉 xcuitest 时
     出现新旧 Runner 同时抢占 testmanagerd 与 8100 端口导致的 9 秒互踢死循环。
@@ -203,12 +280,13 @@ def cleanup_stale_iphone_wda(bundle_id: str, wait_release_timeout: float = 3.0) 
         return
 
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    udid_args = ("--udid", target_udid) if target_udid else ()
     print("  🧹 [防互踢] 检测到真机 8100 仍有残留 WDA Runner 在线，先清理旧进程再重启...")
 
     # 1. 优先尝试 tidevice kill（轻量、不额外抢占 userspace 隧道）
     try:
         subprocess.run(
-            _build_tidevice_cmd("kill", bundle_id),
+            _build_tidevice_cmd("kill", bundle_id, udid=target_udid),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -229,9 +307,9 @@ def cleanup_stale_iphone_wda(bundle_id: str, wait_release_timeout: float = 3.0) 
 
     # 2. iOS 17+ 兜底：通过 pymobiledevice3 DVT pkill 精准结束残留 Runner
     pkill_cmd = (
-        _build_pmd3_cmd("developer", "dvt", "pkill", "--userspace", "WebDriverAgentRunner")
+        _build_pmd3_cmd("developer", "dvt", "pkill", *udid_args, "--userspace", "WebDriverAgentRunner")
         if sys.platform == "win32"
-        else _build_pmd3_cmd("developer", "dvt", "pkill", "WebDriverAgentRunner")
+        else _build_pmd3_cmd("developer", "dvt", "pkill", *udid_args, "WebDriverAgentRunner")
     )
     try:
         subprocess.run(
@@ -261,21 +339,30 @@ def main() -> None:
     print("=" * 70)
     print()
 
-    # 1. 检查真机连接
-    print("[1/5] 正在检测已连接的 iPhone 真机...")
-    device_info = get_connected_device()
+    # 1. 检查真机连接（支持外部指定 UDID，未指定时自动优先 USB 真机）
+    requested_udid = _resolve_requested_udid()
+    if requested_udid:
+        print(f"[1/5] 正在检测目标 iPhone 真机 ({requested_udid})...")
+    else:
+        print("[1/5] 正在检测已连接的 iPhone 真机...")
+    device_info, target_udid = get_connected_device(requested_udid)
     if not device_info:
-        print("\n❌ [错误] 未检测到 USB 连接的 iPhone！")
+        if requested_udid:
+            print(f"\n❌ [错误] 未检测到目标 iPhone 真机 ({requested_udid})！")
+        else:
+            print("\n❌ [错误] 未检测到 USB 连接的 iPhone！")
         print("    请排查：")
         print("    1. 数据线是否牢固连接电脑；")
         print("    2. 手机是否处于解锁亮屏状态；")
         print("    3. 手机是否在'要信任此电脑吗'弹窗中点击了【信任】。\n")
         sys.exit(1)
+    if target_udid:
+        os.environ["PYMOBILEDEVICE3_UDID"] = target_udid
     print(f"    ✔ 已识别设备: {device_info}")
 
     # 2. 匹配 Bundle ID
     print("[2/5] 正在检索已安装的 WDA Bundle ID...")
-    bundle_id = get_wda_bundle_id()
+    bundle_id = get_wda_bundle_id(target_udid)
     print(f"    ✔ 目标 Bundle ID: {bundle_id}")
 
     # 全局退出标记与子进程句柄
@@ -310,7 +397,8 @@ def main() -> None:
     print("[3/5] 正在开辟电脑 8100 端口透传隧道 (127.0.0.1:8100 -> iPhone:8100)...")
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
-    use_tidevice_relay = True
+    has_tidevice = bool(getattr(sys, "frozen", False) or shutil.which("tidevice"))
+    use_tidevice_relay = has_tidevice and sys.platform == "win32"
     forwarder_start_time = 0.0
     fwd_err_lines: Deque[str] = collections.deque(maxlen=15)
 
@@ -351,27 +439,45 @@ def main() -> None:
 
         if need_restart:
             if forwarder_proc is not None and forwarder_proc.poll() is not None:
-                # 转发器异常退出时输出原因并切换备用通道
+                # 转发器异常退出时输出原因并切换备用通道（若当前环境未安装 tidevice 则固定走 pymobiledevice3）
                 err_out = " | ".join(list(fwd_err_lines)[-3:])
                 print(f"    ⚠️ 8100 端口转发进程已退出 (code={forwarder_proc.returncode}) {err_out}，正在切换通道重启...")
-                use_tidevice_relay = not use_tidevice_relay
+                if has_tidevice:
+                    use_tidevice_relay = not use_tidevice_relay
+                else:
+                    use_tidevice_relay = False
 
             fwd_err_lines.clear()
+            pmd3_udid_args = ("--udid", target_udid) if target_udid else ()
             fwd_cmd = (
-                _build_tidevice_cmd("relay", "8100", "8100")
+                _build_tidevice_cmd("relay", "8100", "8100", udid=target_udid)
                 if use_tidevice_relay
-                else _build_pmd3_cmd("usbmux", "forward", "8100", "8100")
+                else _build_pmd3_cmd("usbmux", "forward", *pmd3_udid_args, "8100", "8100")
             )
             print(f"    ➜ 启动 8100 端口转发通道: {' '.join(fwd_cmd)}")
-            forwarder_proc = subprocess.Popen(
-                fwd_cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                creationflags=creationflags,
-            )
+            try:
+                forwarder_proc = subprocess.Popen(
+                    fwd_cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=creationflags,
+                )
+            except FileNotFoundError:
+                use_tidevice_relay = False
+                fwd_cmd = _build_pmd3_cmd("usbmux", "forward", *pmd3_udid_args, "8100", "8100")
+                print(f"    ⚠️ 未找到 tidevice，自动切换至 pymobiledevice3: {' '.join(fwd_cmd)}")
+                forwarder_proc = subprocess.Popen(
+                    fwd_cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=creationflags,
+                )
             forwarder_start_time = time.time()
             threading.Thread(target=_drain_forwarder_stderr, args=(forwarder_proc,), daemon=True).start()
 
@@ -379,7 +485,7 @@ def main() -> None:
 
     # 4. 检查并自动挂载 DeveloperDiskImage (PersonalizedImage)，防止手机重启后 xcuitest 立即崩溃
     print("[4/5] 正在校验并挂载真机开发者镜像 (DeveloperDiskImage / PersonalizedImage)...")
-    ensure_developer_disk_mounted(force=False)
+    ensure_developer_disk_mounted(target_udid=target_udid, force=False)
 
     # 5. 看门狗主循环：拉起并守护真机 WDA 进程
     print("[5/5] 正在拉起真机 WDA 自动化守护服务 (iOS 17+ userspace 模式)...")
@@ -399,15 +505,16 @@ def main() -> None:
     while not is_terminating:
         _ensure_forwarder()
         # 重拉前清理真机上未退出的旧 Runner，避免新旧实例互相顶死 8100 / testmanagerd
-        cleanup_stale_iphone_wda(bundle_id)
+        cleanup_stale_iphone_wda(bundle_id, target_udid=target_udid)
         if is_terminating:
             break
 
         # macOS 不强锁 --userspace，允许 pymobiledevice3 自动在 userspace 与 native_tunnel (免 root) 间容灾切换
+        pmd3_udid_args = ("--udid", target_udid) if target_udid else ()
         xcuitest_cmd = (
-            _build_pmd3_cmd("developer", "dvt", "xcuitest", "--userspace", bundle_id)
+            _build_pmd3_cmd("developer", "dvt", "xcuitest", *pmd3_udid_args, "--userspace", bundle_id)
             if sys.platform == "win32"
-            else _build_pmd3_cmd("developer", "dvt", "xcuitest", bundle_id)
+            else _build_pmd3_cmd("developer", "dvt", "xcuitest", *pmd3_udid_args, bundle_id)
         )
         launch_ts = time.monotonic()
         wda_proc = subprocess.Popen(
@@ -510,7 +617,7 @@ def main() -> None:
             joined_recent = "\n".join(recent_logs)
             if "Failed to start service" in joined_recent or "mounter auto-mount" in joined_recent:
                 print("\n⚠️  [自愈] 检测到真机 DeveloperDiskImage 未挂载导致服务启动失败，正在执行自动挂载修复...")
-                ensure_developer_disk_mounted(force=True)
+                ensure_developer_disk_mounted(target_udid=target_udid, force=True)
             elif "DTXNsError" in joined_recent or "Failed to launch process" in joined_recent:
                 print("\n❌ [签名/信任异常] iOS 拒绝启动 WebDriverAgentRunner (code 2 / Security)：")
                 print("    1. 个人免费 Apple ID 签名的 WDA 证书已满 7 天过期，请重新签名安装 WDA IPA；")

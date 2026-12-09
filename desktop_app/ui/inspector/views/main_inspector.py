@@ -133,6 +133,10 @@ class HarmonyAppiumInspector(QMainWindow):
         self._timer_refresh.setSingleShot(True)
         self._timer_refresh.timeout.connect(self._on_refresh_timeout)
 
+        self._timer_ios_service_action = QTimer(self)
+        self._timer_ios_service_action.setSingleShot(True)
+        self._timer_ios_service_action.timeout.connect(self._on_ios_service_action_timeout)
+
         # iOS WDA 服务状态定时巡检
         self.timer_ios_service = QTimer(self)
         self.timer_ios_service.setInterval(2500)
@@ -1094,7 +1098,7 @@ class HarmonyAppiumInspector(QMainWindow):
             self._ios_service_state = "abnormal"
             self.btn_ios_service.setText("重启服务")
             self.btn_ios_service.setIcon(get_tech_icon("refresh", "#ffffff"))
-            self.btn_ios_service.setToolTip("检测到仅单项子服务运行 (状态异常)，点击一键停止并重启 WDA 服务")
+            self.btn_ios_service.setToolTip("WDA 8100 服务无响应或存在残留异常进程，点击一键清理并重启 WDA 服务")
             self.btn_ios_service.setStyleSheet("""
                 QPushButton#btnIosService {
                     background-color: #f59e0b; color: #ffffff; border: 1px solid #d97706;
@@ -1135,7 +1139,14 @@ class HarmonyAppiumInspector(QMainWindow):
 
         current_state = self._ios_service_state
         action = "stop" if current_state == "running" else "start_or_restart"
-        log_user_op("UI审查器", "iOS服务操作", f"action={action}, prev_state={current_state}")
+        if self.is_screencasting:
+            self.stop_screencast()
+        target_udid = (
+            self.current_udid
+            if self.current_platform == "ios" and not self.current_udid.startswith("wda_localhost_")
+            else ""
+        )
+        log_user_op("UI审查器", "iOS服务操作", f"action={action}, prev_state={current_state}, udid={target_udid}")
         loading_text = "正在停止..." if action == "stop" else "正在启动..."
 
         self._ios_service_running_action = True
@@ -1148,24 +1159,48 @@ class HarmonyAppiumInspector(QMainWindow):
             self._retire_thread(
                 self._ios_service_worker,
                 signals=(self._ios_service_worker.finished_sig,),
+                stop_fn=self._ios_service_worker.stop_action,
             )
             self._ios_service_worker = None
 
-        self._ios_service_worker = IosServiceActionWorker(action, parent=self)
+        self._ios_service_worker = IosServiceActionWorker(action, udid=target_udid, parent=self)
         self._ios_service_worker.finished_sig.connect(self._on_ios_service_action_finished)
         self._ios_service_worker.start()
+        self._timer_ios_service_action.start(12000 if action == "stop" else 40000)
+
+    def _on_ios_service_action_timeout(self) -> None:
+        if not self._ios_service_running_action:
+            return
+        logger.warning("[UI审查器] iOS WDA 服务启停操作超时，强制复位并清理残留子进程")
+        if self._ios_service_worker is not None:
+            old_w = self._ios_service_worker
+            self._ios_service_worker = None
+            self._retire_thread(
+                old_w,
+                signals=(old_w.finished_sig,),
+                stop_fn=old_w.stop_action,
+                wait_ms=800,
+            )
+        self._ios_service_running_action = False
+        self.spinner_ios_service.stop(restore_text=False)
+        self.btn_ios_service.setEnabled(True)
+        self.refresh_ios_service_status()
+        self.show_toast("⚠️ iOS 服务启动超时，已重置状态（请检查 USB 连接与手机解锁）", duration_ms=3500)
 
     def _on_ios_service_action_finished(self, success: bool, message: str, action: str = "") -> None:
+        self._timer_ios_service_action.stop()
+        if not self._ios_service_running_action:
+            return
         self._ios_service_running_action = False
         self.spinner_ios_service.stop(restore_text=False)
         self.btn_ios_service.setEnabled(True)
 
         if action == "stop":
             self.refresh_ios_service_status(force_state="stopped")
-            self.show_toast("✅ 服务已停止", duration_ms=1500)
+            self.show_toast("✅ 服务已停止", duration_ms=3000)
         elif success:
             self.refresh_ios_service_status(force_state="running")
-            self.show_toast("✅ 服务已启动", duration_ms=1500)
+            self.show_toast("✅ 服务已启动", duration_ms=3000)
         else:
             self.refresh_ios_service_status()
             tip = f"⚠️ {message}" if message else "⚠️ 服务启动未完全就绪，请重试"
@@ -1184,32 +1219,34 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def _on_sync_screen_timeout(self) -> None:
         logger.warning("[UI审查器] 同步真机画面超时 (20s)")
-        if self.capture_worker and self.capture_worker.isRunning():
-            try:
-                self.capture_worker.terminate()
-            except Exception:
-                pass
+        if self.capture_worker is not None:
+            old_cap = self.capture_worker
             self.capture_worker = None
+            self._retire_thread(
+                old_cap,
+                signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
+            )
         self._reset_capture_buttons()
-        self.show_toast("⚠️ 同步真机画面超时 (20s)，已重置状态")
+        self.show_toast("⚠️ 同步真机画面超时 (20s)，已重置状态", duration_ms=3000)
 
     def _on_refresh_timeout(self) -> None:
         logger.warning("[UI审查器] 刷新界面超时 (20s)")
-        if self.capture_worker and self.capture_worker.isRunning():
-            try:
-                self.capture_worker.terminate()
-            except Exception:
-                pass
+        if self.capture_worker is not None:
+            old_cap = self.capture_worker
             self.capture_worker = None
+            self._retire_thread(
+                old_cap,
+                signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
+            )
         self._reset_capture_buttons()
-        self.show_toast("⚠️ 刷新界面超时 (20s)，已重置状态")
+        self.show_toast("⚠️ 刷新界面超时 (20s)，已重置状态", duration_ms=3000)
 
     def _on_screencast_timeout(self) -> None:
         logger.warning("[UI审查器] 开启实时投屏超时 (15s)")
         self.stop_screencast()
         self._timer_screencast.stop()
         self._update_screencast_btn_style(False)
-        self.show_toast("⚠️ 开启实时投屏超时 (15s)，投屏通道未响应，已自动复位")
+        self.show_toast("⚠️ 开启实时投屏超时 (15s)，投屏通道未响应，已自动复位", duration_ms=3000)
 
     @staticmethod
     def _resolve_layout_viewport_size(local_png: str, layout_file: str, platform: str) -> Tuple[int, int]:
@@ -1288,7 +1325,7 @@ class HarmonyAppiumInspector(QMainWindow):
                     signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
                 )
             else:
-                self.show_toast("⏳ 上一轮刷新仍在进行中，请稍候...", duration_ms=1200)
+                self.show_toast("⏳ 上一轮刷新仍在进行中，请稍候...", duration_ms=3000)
                 return
         elif self.capture_worker is not None:
             old_cap = self.capture_worker
@@ -1330,7 +1367,7 @@ class HarmonyAppiumInspector(QMainWindow):
             self._rebuild_dom_state_from_layout(layout_file, platform, screen_w, screen_h)
             self.canvas.update_components_only(self.flat_components, layout_size=(screen_w, screen_h))
             self._finish_dom_view_sync(prev_selected_id)
-            self.show_toast("✅ DOM 控件树已极速刷新 (真机画面保持不变)")
+            self.show_toast("✅ DOM 控件树已极速刷新 (真机画面保持不变)", duration_ms=3000)
         except Exception as e:
             logger.error(f"[UI审查器] 刷新 DOM 树数据异常: {e}")
 
@@ -1374,7 +1411,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 self.canvas.load_screenshot(local_png, self.flat_components, layout_size=(screen_w, screen_h))
 
             self._finish_dom_view_sync(prev_selected_id)
-            self.show_toast("✅ 画面与 DOM 树已全部同步")
+            self.show_toast("✅ 画面与 DOM 树已全部同步", duration_ms=3000)
         except Exception as e:
             logger.error(f"[UI审查器] 处理界面现场数据异常: {e}")
 
@@ -1383,7 +1420,7 @@ class HarmonyAppiumInspector(QMainWindow):
         if self._ios_service_running_action:
             return
         if self.current_platform == "ios":
-            self.show_toast(f"📱 iOS 提示: {err_msg}")
+            self.show_toast(f"📱 iOS 提示: {err_msg}", duration_ms=3000)
             return
         ModernMessageBox.critical(self, "抓取失败", f"无法获取设备现场界面与布局:\n{err_msg}")
 
@@ -1403,7 +1440,7 @@ class HarmonyAppiumInspector(QMainWindow):
                     signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
                 )
             else:
-                self.show_toast("⏳ 任务正在执行中，请勿重复点击", duration_ms=1200)
+                self.show_toast("⏳ 任务正在执行中，请勿重复点击", duration_ms=3000)
                 return
         elif self.capture_worker is not None:
             old_cap = self.capture_worker
@@ -1494,8 +1531,9 @@ class HarmonyAppiumInspector(QMainWindow):
                 stop_fn=worker.stop,
                 wait_ms=0,
             )
-            QTimer.singleShot(0, IosWdaManager.kill_relays)
-        else:
+            if self.current_platform == "ios":
+                QTimer.singleShot(0, IosWdaManager.kill_relays)
+        elif self.current_platform == "ios":
             IosWdaManager.kill_relays()
 
     def on_screencast_frame(self, image: QImage, raw_bytes: bytes) -> None:
@@ -1541,7 +1579,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._update_screencast_btn_style(is_running)
         if is_running:
             tip = f"✅ {msg}" if msg else "✅ 实时投屏已启动"
-            self.show_toast(tip)
+            self.show_toast(tip, duration_ms=3000)
 
     def on_screencast_error(self, err_msg: str) -> None:
         self._timer_screencast.stop()
@@ -2227,7 +2265,13 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def shutdown(self) -> None:
         """优雅释放所有定时器、投屏流与后台 QThread（供 closeEvent 及主控制台退出联动调用）。"""
-        for t in (self.timer_ios_service, self._timer_screencast, self._timer_sync_screen, self._timer_refresh):
+        for t in (
+            self.timer_ios_service,
+            self._timer_ios_service_action,
+            self._timer_screencast,
+            self._timer_sync_screen,
+            self._timer_refresh,
+        ):
             try:
                 t.stop()
             except Exception:
@@ -2245,7 +2289,7 @@ class HarmonyAppiumInspector(QMainWindow):
             w = getattr(self, attr, None)
             if w is not None:
                 setattr(self, attr, None)
-                self._retire_thread(w, wait_ms=1000)
+                self._retire_thread(w, stop_fn=getattr(w, "stop_action", None), wait_ms=1000)
         for w in list(self._retired_threads):
             try:
                 if w.isRunning():
