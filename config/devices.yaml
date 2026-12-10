@@ -12,10 +12,6 @@ app_env: "gray"                 # 被测 App 后端业务环境：test（测试�
 current_platform: "harmonyos"
 # current_platform: "ios"
 
-server:
-  host: "127.0.0.1"
-  port: 4723
-
 
 # ==============================================================================
 # 平台公共应用与引擎模板（单设备节点仅需配置差异字段，驱动初始化时自动深拷贝合并）
@@ -34,9 +30,7 @@ app:
   # --- 状态与权限管理 ---
   "appium:noSign": true                             # 跳过 APK 重签名 (true: 跳过, false: 不跳过)
   "appium:noReset": true                            # 保持应用状态 (true: 保持, false: 清理重置)
-  "noReset": true                                   # 保持应用状态 (针对 Appium 1.x 兼容)
-  "appium:fullReset": false                         # 强制完全重置 (针对 Appium 2.x)
-  "fullReset": false                                # 强制完全重置 (针对 Appium 1.x 兼容)
+  "appium:fullReset": false                         # 强制完全重置 (true: 卸载重装, false: 不重置)
   "appium:forceAppLaunch": false                    # 热启动模式：禁止强杀 App，支持已有会话与进程热附加 (true: 强杀重启, false: 热启动保持)
   "appium:autoGrantPermissions": true               # 自动授予应用所需权限 (true: 自动, false: 手动)
   "appium:dontStopAppOnReset": true                 # 热启动模式 (true: 不停止 App, false: 强杀并重启)
@@ -50,13 +44,12 @@ app:
   "appium:intentCategory": "android.intent.category.LAUNCHER"
   # --- DOM 树与 UI 检索优化（IM 核心提速） ---
   "appium:ignoreUnimportantViews": false            # 忽略无关视图以优化 DOM 树 (true: 忽略, false: 不忽略)
-  # "appium:waitForIdleTimeout": 0                  # 核心：不要等UI空闲，直接找元素！无视 IM 后台心跳包
   # UiAutomator2 Settings
-  "appium:settings[waitForIdleTimeout]": 0
+  "appium:settings[waitForIdleTimeout]": 0          # 核心：不要等UI空闲，直接找元素！无视 IM 后台心跳包
   "appium:settings[waitForSelectorTimeout]": 500
 
 harmony_app:
-  # --- 鸿蒙应用与引擎配置 (appium-harmonyos-driver 2.x 标准化架构) ---
+  # --- 鸿蒙应用与引擎配置 (appium-harmonyos-driver 2.x；驱动层自动同步映射 bundleName / abilityName) ---
   "platformName": "HarmonyOS"
   "appium:automationName": "harmonyos"
   "appium:appPackage": "com.santiaohms.im"
@@ -64,17 +57,15 @@ harmony_app:
   "appium:newCommandTimeout": 120
   "appium:noReset": true
   "appium:skipHilogCapture": true
-  # 保留原有业务字段与配置（包名/Ability/模块与超时）
-  "bundleName": "com.santiaohms.im"
-  "abilityName": "EntryAbility"
+  # 保留鸿蒙模块与超时配置
   "moduleName": "phone"
   "hdcExecTimeout": 20000
   "launchTimeout": 30000
 
 ios_app:
   # --- iOS 应用与引擎配置 (XCUITest) ---
+  "platformName": "iOS"
   "appium:automationName": "XCUITest"
-  "appium:platformName": "iOS"
   "appium:bundleId": "com.baimo.santiao"
   "appium:webDriverAgentUrl": "http://127.0.0.1:8100"   # 核心：Win11 直连本地 WDA 转发端口
   "appium:usePrebuiltWDA": true                         # 跳过 Xcode 编译，直接复用已安装的 WDA
