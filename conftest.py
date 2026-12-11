@@ -75,6 +75,24 @@ def pytest_configure(config):
     # 如需切换 IDE 静态跳转基类，请手动运行 scripts/sync_ide_platform.py。
 
 
+def pytest_sessionstart(session):
+    """测试会话启动时自动清理超过 3 天的历史日志、截屏与测试报告（xdist 下仅主进程执行）。"""
+    if hasattr(session.config, "workerinput"):
+        return
+    try:
+        from utils.artifact_cleanup import cleanup_expired_artifacts
+
+        stats = cleanup_expired_artifacts(retention_days=3)
+        total_removed = sum(stats.values())
+        if total_removed > 0:
+            logger.info(
+                f"{LogIcon.SETUP} 已自动清理超过 3 天的历史产物: "
+                f"logs={stats['logs']}, screenshots={stats['screenshots']}, reports={stats['reports']}"
+            )
+    except Exception as e:
+        logger.warning(f"{LogIcon.WARN} 自动清理历史产物跳过: {e}")
+
+
 
 # ============================================================
 # 全局重跑控制器

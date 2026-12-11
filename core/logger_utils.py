@@ -302,7 +302,14 @@ class LoggerUtils:
         date_fmt_str = '%Y-%m-%d %H:%M:%S'
         formatter = AdvancedFormatter(log_fmt_str, datefmt=date_fmt_str)
 
-        # 获取当前日期，用于文件名
+        # 获取当前日期，用于文件名；启动前自动清理超过 3 天的按日期命名历史日志
+        try:
+            from utils.artifact_cleanup import cleanup_expired_dir
+
+            cleanup_expired_dir(LOG_PATH, retention_days=3)
+        except Exception:
+            pass
+
         date_time = time.strftime('%Y-%m-%d')
 
         # 创建 File Handler
@@ -313,12 +320,12 @@ class LoggerUtils:
             """
             file_path = os.path.join(LOG_PATH, f"{date_time}_{filename_suffix}")
 
-            # 使用时间滚动切割 (每天午夜生成新文件，保留1天)
+            # 使用时间滚动切割 (每天午夜生成新文件，保留 3 天；历史日期文件由 cleanup_expired_dir 统一清理)
             handler = TimedRotatingFileHandler(
                 filename=file_path,
                 when="MIDNIGHT",
                 interval=1,
-                backupCount=1,
+                backupCount=3,
                 encoding="utf-8"
             )
             handler.setLevel(level)
