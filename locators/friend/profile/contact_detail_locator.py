@@ -1,10 +1,11 @@
 from typing import Tuple
 
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
-class _ContactDetailLocator:
-    """好友资料详情页定位器"""
+
+class _ContactDetailLocatorAndroid(_CommonLoactroAndroid):
+    """Android 平台好友资料详情页定位器"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
     
     # 头部个人资料区域
@@ -63,10 +64,10 @@ class _ContactDetailLocator:
 
     # 好友详情页顶部
     IV_RIGHT = (AppiumBy.ID, f"{PACKAGE_ID}/iv_right")                      # 右上角更多图标
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                 # 返回按钮
-    CONFIRM_TWO_BTN = CommonLocator.DIALOG_CONFIRM_BTN                      # 二次确认按钮
-    CANCEL_TWO_BTN = CommonLocator.DIALOG_CANCEL_BTN                        # 二次取消按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                   # 页面标题
+    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                 # 返回按钮
+    CONFIRM_TWO_BTN = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN              # 二次确认按钮
+    CANCEL_TWO_BTN = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                # 二次取消按钮
+    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                       # 页面标题
 
 
 
@@ -86,7 +87,7 @@ class _ContactDetailLocator:
     TV_NUMBER = (AppiumBy.ID, f'{PACKAGE_ID}/tv_number')                            # 电话号码
     TV_CALL = (AppiumBy.ID, f'{PACKAGE_ID}/tv_call')                                # 拨号
     TV_COPY = (AppiumBy.ID, f'{PACKAGE_ID}/tv_copy')                                # 复制
-    TV_CANCEL = CommonLocator.TV_CANCEL_BTN                                         # 取消
+    TV_CANCEL = _CommonLoactroAndroid.TV_CANCEL_BTN                                 # 取消
     # 呼叫页面2
     CONTENT_LAYOUT = (AppiumBy.ID, f'{PACKAGE_ID}/content_layout')                  # 布局容器
     CALL_TEXT = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("呼叫")')     # 呼叫
@@ -182,4 +183,25 @@ class _ContactDetailLocator:
         """通过标签名称获取对应的标签定位器"""
         selector = f'new UiSelector().resourceId("{cls.CHIP_GROUP_ID}").childSelector(new UiSelector().text("{tag_name}"))'
         return (AppiumBy.ANDROID_UIAUTOMATOR, selector)
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.friend.profile.contact_detail_locator_hos import _ContactDetailLocatorHos
+from locators.friend.profile.contact_detail_locator_ios import _ContactDetailLocatorIos
+
+
+class ContactDetailLocator(
+    _ContactDetailLocatorHos,
+    _ContactDetailLocatorAndroid,
+    _ContactDetailLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端好友资料详情页定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""
+
+    _android_cls = _ContactDetailLocatorAndroid
+    _harmony_cls = _ContactDetailLocatorHos
+    _ios_cls = _ContactDetailLocatorIos
 

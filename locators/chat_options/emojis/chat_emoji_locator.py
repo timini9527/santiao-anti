@@ -1,10 +1,19 @@
+# -*- coding: utf-8 -*-
+"""
+表情面板、表情商店与表情包管理跨端定位器入口
+包含 Android 原生实现 (_ChatEmojiLocatorAndroid) 与三端透明代理 (ChatEmojiLocator)。
+"""
 from appium.webdriver.common.appiumby import AppiumBy
+from core.locator_manager import DynamicLocatorMeta
+from locators.chat.core.chat_locator import _ChatLocatorAndroid
+from locators.chat_options.emojis.chat_emoji_locator_hos import _ChatEmojiLocatorHos
+from locators.chat_options.emojis.chat_emoji_locator_ios import _ChatEmojiLocatorIos
+from locators.common.common_locator import _CommonLoactroAndroid
 
-from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
+class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
+    """Android 平台表情面板与表情商店元素定位器"""
 
-class _ChatEmojiLocator(ChatLocator):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部菜单
@@ -17,9 +26,9 @@ class _ChatEmojiLocator(ChatLocator):
     # 表情包商店 0 - new UiSelector().resourceId("com.santiaotalk.im:id/emoji_tab_image").instance(0)
     # =======================================================
     EMOJI_STORE = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().resourceId("{EMOJI_TOP_MENU_ITEM_ID}").instance(0)')
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN           # 左上角返回按钮
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN       # 右上角设置
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                 # 表情包商店名称
+    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN           # 左上角返回按钮
+    TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN       # 右上角设置
+    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                 # 表情包商店名称
     # 热门排行
     RANK_HOT = (AppiumBy.ID, f'{PACKAGE_ID}/rank_hot')
     EMOJI_PACKAGE_ID = f'{PACKAGE_ID}/emoji_img'         # 表情包图片
@@ -41,7 +50,7 @@ class _ChatEmojiLocator(ChatLocator):
     EMOJI_PACKAGE_DETAIL_NAME_ID = f'{PACKAGE_ID}/emoji_detail_name'                # 表情包详情页名字
     EMOJI_PACKAGE_DETAIL_NAME = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_detail_name')
     # 添加成功弹窗
-    ADD_SUCCESS_TOAST = CommonLocator.TOAST_MSG
+    ADD_SUCCESS_TOAST = _CommonLoactroAndroid.TOAST_MSG
     # 我的表情页面
     MY_EMOJI = (AppiumBy.ID, f'{PACKAGE_ID}/my_emoji')
 
@@ -58,8 +67,8 @@ class _ChatEmojiLocator(ChatLocator):
     COLLECT_RIGHT_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/right_text')                       # 右上角整理和取消
     COLLECT_MOVE_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_move')                           # 移动按钮
     COLLECT_DEL_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_delete')                          # 删除按钮
-    COLLECT_DEL_CONFIRM_BTN = CommonLocator.DIALOG_CONFIRM_BTN                          # 二次删除确认按钮
-    COLLECT_DEL_CANCEL_BTN = CommonLocator.DIALOG_CANCEL_BTN                            # 二次删除取消按钮
+    COLLECT_DEL_CONFIRM_BTN = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN                  # 二次删除确认按钮
+    COLLECT_DEL_CANCEL_BTN = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                    # 二次删除取消按钮
 
 
     # =======================================================
@@ -133,3 +142,19 @@ class _ChatEmojiLocator(ChatLocator):
     _FIXED_TAB_COUNT = 3  # 商店 + 收藏 + 默认表情，固定占用前3个坑位
     _SLIDE_TRIGGER_INDEX = 4  # 点击第5个图标(index=4)会触发自动左滑
     _MAX_STALE_RETRIES = 2  # 单次点击因StaleElement失败的最大重试次数
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+class ChatEmojiLocator(
+    _ChatEmojiLocatorHos,
+    _ChatEmojiLocatorAndroid,
+    _ChatEmojiLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端表情面板与表情商店定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""
+
+    _android_cls = _ChatEmojiLocatorAndroid
+    _harmony_cls = _ChatEmojiLocatorHos
+    _ios_cls = _ChatEmojiLocatorIos

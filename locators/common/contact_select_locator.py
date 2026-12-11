@@ -1,5 +1,5 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
 class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
@@ -7,9 +7,9 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部导航栏
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                         # 页面标题 (如: 选择好友)
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                     # 确定按钮
+    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                     # 返回按钮
+    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                           # 页面标题 (如: 选择好友)
+    TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN                 # 确定按钮
     
     # 搜索框
     SEARCH_EDIT = (AppiumBy.ID, f"{PACKAGE_ID}/et_search")          # 搜索输入框
@@ -33,8 +33,8 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     # 二次弹窗容器
     SECOND_DIALOG_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/content")            # 二次弹窗容器
     SECOND_DIALOG_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_dialog_title")        # 二次弹窗标题
-    SECOND_DIALOG_CANCEL_BUTTON = CommonLocator.DIALOG_CANCEL_BTN               # 二次弹窗取消按钮
-    SECOND_DIALOG_CONFIRM_BUTTON = CommonLocator.DIALOG_CONFIRM_BTN             # 二次弹窗确认按钮
+    SECOND_DIALOG_CANCEL_BUTTON = _CommonLoactroAndroid.DIALOG_CANCEL_BTN       # 二次弹窗取消按钮
+    SECOND_DIALOG_CONFIRM_BUTTON = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN     # 二次弹窗确认按钮
 
     
     # 转发页面
@@ -87,14 +87,20 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
 # =========================================================================
 from core.locator_manager import DynamicLocatorMeta
 from locators.common.contact_select_locator_hos import _ContactSelectLocatorHos
+from locators.common.contact_select_locator_ios import _ContactSelectLocatorIos
 
 
-class ContactSelectLocator(_ContactSelectLocatorHos, _ContactSelectLocatorAndroid, metaclass=DynamicLocatorMeta):
-    """跨端好友/群聊选择组件定位器（iOS 定位器待真机补齐后接入）"""
+class ContactSelectLocator(
+    _ContactSelectLocatorHos,
+    _ContactSelectLocatorAndroid,
+    _ContactSelectLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端好友/群聊选择组件定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""
 
     _android_cls = _ContactSelectLocatorAndroid
     _harmony_cls = _ContactSelectLocatorHos
-    _ios_cls = None
+    _ios_cls = _ContactSelectLocatorIos
 
 
 

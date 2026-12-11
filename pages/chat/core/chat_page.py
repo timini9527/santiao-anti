@@ -1,7 +1,7 @@
 import re
 import time
 import allure
-from typing import Optional, Literal
+from typing import Any, Optional, Literal
 from selenium.common import NoSuchElementException
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
@@ -892,6 +892,83 @@ class ChatPage(BasePage):
 
         return None
 
+    def _get_harmony_message_elements_by_side(
+        self,
+        locator: Any,
+        side: Literal['sent', 'received'],
+        expect_missing: bool = False,
+        limit_latest: Optional[int] = None,
+    ) -> list[WebElement]:
+        """
+        鸿蒙端按消息方向筛选元素（O(1) 常量级全树抓取，避免逐行子查找引发 1+N+M 次全屏 XML Dump）：
+        1. 先单次全局检索目标气泡，无命中直接短路返回 []；
+        2. 有命中时单次抓取行容器与头像列表，通过坐标归属分组并复用 _detect_row_side 判定方向。
+        """
+        all_elems = self._normalize_message_order(
+            self.find_elements(locator, timeout=2, expect_missing=expect_missing) or []
+        )
+        if not all_elems:
+            return []
+
+        message_rows = self._normalize_message_order(
+            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=2, expect_missing=expect_missing) or []
+        )
+        if not message_rows:
+            return []
+
+        all_avatars = self.find_elements(ChatLocator.AVATAR_ITEM, timeout=2, expect_missing=True) or []
+        if not all_avatars:
+            return []
+
+        screen_width = float(self.get_window_size_cached()["width"])
+        elem_with_rects = [(el, rect) for el in all_elems if (rect := self._safe_element_rect(el))]
+        avatar_with_rects = [(av, rect) for av in all_avatars if (rect := self._safe_element_rect(av))]
+
+        tolerance = 2.0
+        reverse_scan = isinstance(limit_latest, int) and limit_latest > 0
+        scan_rows = list(reversed(message_rows)) if reverse_scan else message_rows
+
+        matched_chunks: list[list[WebElement]] = []
+        matched_count = 0
+        for row in scan_rows:
+            row_rect = self._safe_element_rect(row)
+            if not row_rect:
+                continue
+            r_left = float(row_rect["x"]) - tolerance
+            r_top = float(row_rect["y"]) - tolerance
+            r_right = float(row_rect["x"]) + float(row_rect["width"]) + tolerance
+            r_bottom = float(row_rect["y"]) + float(row_rect["height"]) + tolerance
+
+            row_elements = [
+                el
+                for el, rect in elem_with_rects
+                if r_left <= float(rect["x"]) + float(rect["width"]) / 2.0 <= r_right
+                and r_top <= float(rect["y"]) + float(rect["height"]) / 2.0 <= r_bottom
+            ]
+            if not row_elements:
+                continue
+
+            row_avatars = [
+                av
+                for av, rect in avatar_with_rects
+                if r_left <= float(rect["x"]) + float(rect["width"]) / 2.0 <= r_right
+                and r_top <= float(rect["y"]) + float(rect["height"]) / 2.0 <= r_bottom
+            ]
+            if not row_avatars:
+                continue
+
+            if self._detect_row_side(row_avatars, row_elements, screen_width) == side:
+                matched_chunks.append(row_elements)
+                matched_count += len(row_elements)
+                if reverse_scan and matched_count >= limit_latest:
+                    break
+
+        filtered_elements: list[WebElement] = []
+        ordered_chunks = reversed(matched_chunks) if reverse_scan else matched_chunks
+        for chunk in ordered_chunks:
+            filtered_elements.extend(chunk)
+        return filtered_elements
+
     # 消息接收-根据类型和方向获取聊天页面中的消息元素列表
     def get_message_elements(
         self,
@@ -923,9 +1000,17 @@ class ChatPage(BasePage):
             return self._normalize_message_order(
                 self.find_elements(locator, timeout=2, expect_missing=expect_missing) or []
             )
+
+        if self._platform_name == "harmonyos":
+            return self._get_harmony_message_elements_by_side(
+                locator=locator,
+                side=side,
+                expect_missing=expect_missing,
+                limit_latest=limit_latest,
+            )
         
         message_rows = self._normalize_message_order(
-            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, expect_missing=expect_missing) or []
+            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=2, expect_missing=expect_missing) or []
         )
         if not message_rows:
             return []
@@ -1229,7 +1314,10 @@ class ChatPage(BasePage):
             limit_latest=limit_latest,
         )
         if not st_elems:
-            logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
+            if expect_missing:
+                logger.info(f"{LogIcon.SUCCESS} 聊天页面预期无文本消息元素: side={side}")
+            else:
+                logger.error(f"{LogIcon.FAIL} 没有找到聊天页面中的文本消息元素: side={side}")
             return ""
         if index >= len(st_elems) or index < -len(st_elems):
             logger.error(f"{LogIcon.FAIL} 索引 {index} 超出范围，当前文本消息数为: {len(st_elems)}")

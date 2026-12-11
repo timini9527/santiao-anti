@@ -24,6 +24,33 @@ class ChatLongPressPage(ChatPage):
         
         logger.info(f"{LogIcon.SUCCESS} 长按弹窗出现")
         return True
+
+    def is_menu_item_visible(self, menu_name: str, timeout: float = 1.0) -> bool:
+        """轻量判断长按菜单中是否显示指定菜单项（仅走原生定位，不触发 OCR 降级与错误日志）。"""
+        locator = ChatLongPressLocator.get_menu_item_by_name(menu_name)
+        visible = self.is_element_exist(
+            locator,
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        logger.info(f"{LogIcon.FIND} 长按菜单项【{menu_name}】可见性: {visible}")
+        return visible
+
+    def dismiss_long_press_menu(self) -> None:
+        """轻点非交互安全区收起长按弹窗，并校验弹窗确实关闭，避免遮挡后续长按。"""
+        win = self.get_window_size_cached()
+        for ratio_x, ratio_y in ((0.5, 0.08), (0.92, 0.16)):
+            self.tap_point(x=int(win["width"] * ratio_x), y=int(win["height"] * ratio_y), duration=50)
+            time.sleep(0.2)
+            if not self.is_element_exist(
+                ChatLongPressLocator.LONG_PRESS_MENU_CONTAINER,
+                timeout=0.5,
+                raise_exception=False,
+                expect_missing=True,
+            ):
+                return
+        logger.warning(f"{LogIcon.WARN} 尝试收起长按弹窗后容器仍可见，请留意后续操作遮挡")
             
     # ==================================
     # 长按消息弹窗相关
@@ -60,12 +87,22 @@ class ChatLongPressPage(ChatPage):
 
     # 长按消息-点击删除
     def click_delete(self) -> None:
-        """点击删除（iOS 会弹出“删除消息”二次确认弹窗，自动点击【确定】完成删除）。"""
+        """点击删除（iOS 强制点击确认弹窗；Android/鸿蒙若弹出二次确认弹窗则自动点击确认）。"""
         logger.info(f"{LogIcon.ACTION} 正在删除消息...")
         self.click_menu_item("删除")
         if self._platform_name == "ios":
             logger.info(f"{LogIcon.ACTION} [ios] 点击“删除消息”二次确认弹窗【确定】按钮")
             self.click_dialog_confirm()
+            return
+        confirm_btn = self.find_element(
+            ChatLongPressLocator.BTN_CONFIRM,
+            timeout=1.0,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if confirm_btn is not None:
+            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 检测到删除二次确认弹窗，自动点击确认")
+            self.click_element(confirm_btn, desc="删除二次确认弹窗确认按钮")
 
     # 长按消息-点击添加表情
     def click_add_emoji(self) -> None:

@@ -3,7 +3,7 @@ from typing import List
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 import random
-from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
+from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
 from appium.webdriver.webelement import WebElement
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
@@ -42,7 +42,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 return False
 
         elif index > 0:
-            target_index = _ChatEmojiLocator._FIXED_TAB_COUNT + index - 1
+            target_index = ChatEmojiLocator._FIXED_TAB_COUNT + index - 1
             logger.info(f"{LogIcon.FIND} 安全动态探测目标，绝对换算后期望UI位置为: {target_index}")
 
             # 采用 while 动态递减逼近策略代替硬编码除法公式（兼容折叠屏和小屏）
@@ -79,7 +79,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         logger.info(f"{LogIcon.ACTION} 开始自左向右遍历底栏所有表情包名称...")
 
         collected_titles: List[str] = []
-        click_index = _ChatEmojiLocator._FIXED_TAB_COUNT  # 从第一个表情包的坑位开始 (通常是 3)
+        click_index = ChatEmojiLocator._FIXED_TAB_COUNT  # 从第一个表情包的坑位开始 (通常是 3)
         max_attempts = 50
         attempts = 0
         last_read_title = None
@@ -135,7 +135,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         logger.info(f"{LogIcon.ACTION} 发送表情包贴图 | 策略: {strategy}, 数量: {count}")
 
         time.sleep(0.5)
-        emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=5)
+        emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=5)
         if not emoji_list:
             logger.error(f"{LogIcon.FAIL} 当前表情包面板未找到任何贴图元素")
             return []
@@ -154,7 +154,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                     raise
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} 第 {i + 1} 次连击失败: {e}，重新获取元素...")
-                    emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
+                    emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
                     if emoji_list:
                         target = emoji_list[0]
                         self._click_single_emoji(target)
@@ -173,7 +173,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 if not changed:
                     logger.info(f"{LogIcon.ACTION} 已到达面板底部，停止滑动")
                     break
-            bottom_emojis = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
+            bottom_emojis = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
             if not bottom_emojis:
                 logger.error(f"{LogIcon.FAIL} 滑动到底部后未找到任何贴图")
                 return []
@@ -200,7 +200,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                 raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 点击第 {idx + 1} 个贴图失败: {e}，尝试重新获取元素...")
-                fresh_list = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
+                fresh_list = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
                 if fresh_list and idx < len(fresh_list):
                     self._click_single_emoji(fresh_list[idx])
                     sent_info.append({"index": idx, "strategy": strategy})
@@ -213,14 +213,14 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
     # 获取已添加的表情包状态数量
     def get_added_emoji_status(self) -> int:
         """  获取已添加的表情包状态数量   """
-        added_emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_PACKAGE_ADDED_ID)
+        added_emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_PACKAGE_ADDED_ID)
         logger.info(f"{LogIcon.ACTION} 已添加的表情包状态数量: {len(added_emoji_list)}")
         return len(added_emoji_list)
     
     # 根据名称获取已添加的表情包状态数量
     def get_added_emoji_status_by_name(self) -> int:
         """  根据名称获取已添加的表情包状态数量   """
-        added_emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_PACKAGE_ADDED_BY_NAME)
+        added_emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_PACKAGE_ADDED_BY_NAME)
         logger.info(f"{LogIcon.FIND} 根据名称获取已添加的表情包状态数量: {len(added_emoji_list)}")
         return len(added_emoji_list)
 
@@ -314,7 +314,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         验证聊天消息列表中是否成功渲染了大表情气泡。
         """
         logger.info(f"{LogIcon.FIND} 开始验证，确认最后一条消息是否为大表情气泡 (总计发送了 {expected_count} 个)")
-        last_emoji_element = self.find_element(_ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=3)
+        last_emoji_element = self.find_element(ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=3)
         if not last_emoji_element:
             logger.error(f"{LogIcon.FAIL} 当前屏幕的最后一条消息不是大表情气泡")
             return False
@@ -327,7 +327,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         获取聊天页面中的所有表情包元素
         :return: (表情包元素列表, 元素数量)
         """
-        empkg_elems = self.find_elements(_ChatEmojiLocator.CHAT_EMOJI_PACKAGE, timeout=3, expect_missing=expect_missing)
+        empkg_elems = self.find_elements(ChatEmojiLocator.CHAT_EMOJI_PACKAGE, timeout=3, expect_missing=expect_missing)
         if expect_missing and not empkg_elems:
             logger.warning(f"{LogIcon.WARN} 预期表情包元素不存在 (expect_missing=True)")
             return [], 0
@@ -414,8 +414,8 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         
         # 1. 获取布局度量数据
         metrics = self.get_grid_layout_metrics(
-            _ChatEmojiLocator.EMOJI_PACKAGE_CONTAINER, 
-            _ChatEmojiLocator.EMOJI_ITEM
+            ChatEmojiLocator.EMOJI_PACKAGE_CONTAINER, 
+            ChatEmojiLocator.EMOJI_ITEM
         )
         if not metrics:
             return 0, 0
@@ -432,7 +432,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
 
         for step in range(max_steps):
             is_changed, last_source = self.is_page_source_changed(last_source)
-            pkg_items = self.find_elements(_ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
+            pkg_items = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=3)
             
             if not pkg_items:
                 break
@@ -455,7 +455,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
                     total_tried += 1
                     time.sleep(0.15)
                     
-                    last_msg = self.find_element(_ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=2)
+                    last_msg = self.find_element(ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=2)
                     if last_msg:
                         self.long_press_emoji_package_and_add([last_msg], count=1)
                         total_success += 1

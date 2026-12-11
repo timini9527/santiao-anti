@@ -1,6 +1,9 @@
+import time
 import pytest
 import allure
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
+from common.cmd_msg_enums import CmdMsg
 from pages.main.main_page import MainPage
 from pages.chat.list.chat_list_page import ChatListPage
 from pages.chat.core.chat_page import ChatPage
@@ -10,10 +13,16 @@ from strategy.chat.chat_message_strategy import MessageTypeStrategy, ChatMessage
 from pages.home.side_slip_page import SideSlipPage
 from pages.home.home_page import HomePage
 from pages.mine.collection.chat_collection_page import ChatCollectionPage
+from pages.mine.collection.collection_page import CollectionPage
 from pages.common.contact_select_page import ContactSelectPage
 from pages.common.session_select_page import SessionSelectPage
 from pages.chat_options.emojis.chat_emoji_package_page import ChatEmojiPackagePage
 from strategy.chat.chat_strategy import PRIVATE_USER1, GROUP_STRATEGY
+
+# 产品规则：消息发送后 2 分钟内长按仅显示【撤回】，超过 2 分钟后才显示【删除】（预留 5s 时钟冗余）
+DELETE_UNLOCK_WAIT_SECONDS: float = 125.0
+# 等待满 2 分钟期间的触摸保活间隔（秒），兼顾防系统熄屏与防 Appium 会话超时
+DELETE_WAIT_KEEPALIVE_INTERVAL: float = 20.0
 
 
 
@@ -30,6 +39,7 @@ class TestChatLongPress:
         self.longPressPage = ChatLongPressPage(driver_sender)
         self.messageBuilder = ChatMessageBuilder(driver_sender)
         self.collectionPage = ChatCollectionPage(driver_sender)
+        self.mineCollectionPage = CollectionPage(driver_sender)
         self.homePage = HomePage(driver_sender)
         self.sideSlipPage = SideSlipPage(driver_sender)
         self.contactSelectPage = ContactSelectPage(driver_sender)
@@ -55,6 +65,28 @@ class TestChatLongPress:
         is_sent = self.chatPage.wait_for_last_message_send_status()
         assert is_sent, f'❌ 前置准备阶段：消息【{msg_type}】未能成功发送上屏，强制终止后续测试'
         return True
+
+    def _wait_with_keepalive(self, seconds: float) -> None:
+        """分段等待至消息发送满 2 分钟，期间定时轻点顶部非交互区保活，同时防系统熄屏与会话超时。"""
+        if seconds <= 0:
+            return
+        logger.info(f"{LogIcon.WAIT} 等待消息发送满 2 分钟以解锁【删除】菜单，需补等 {seconds:.1f}s...")
+        win = self.chatPage.get_window_size_cached()
+        keepalive_x = int(win["width"] * 0.5)
+        keepalive_y = int(win["height"] * 0.08)
+        deadline = time.monotonic() + seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(DELETE_WAIT_KEEPALIVE_INTERVAL, remaining))
+            if deadline - time.monotonic() > 0:
+                try:
+                    self.chatPage.tap_point(x=keepalive_x, y=keepalive_y, duration=50)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
+                except Exception as err:
+                    logger.debug(f"{LogIcon.WAIT} 等待期间触摸保活异常: {err}")
 
 
 
@@ -137,41 +169,61 @@ class TestChatLongPress:
         ])
     def test_long_press_action_collection(self, strategy, msg_type):
         """收藏菜单专项测试：仅支持文本、Emoji 和图片消息。"""
-        with allure.step(f'1. 进入聊天页面'):
-            self.chatListPage.enter_chat(strategy.name)
-        with allure.step(f'2. 前置准备：发送一条【{msg_type}】消息'):
-            self._prepare_message(msg_type)
-        with allure.step(f'3. 记录【{msg_type}】消息原始特征数据'):
-            original_hash = None
-            if msg_type == 'image':
-                original_hash = self.chatPage.get_chat_image_hash(index=-1)
-                check.is_true(original_hash, '❌ 图片消息原始 hash 获取失败')
-            elif msg_type == 'text':
-                expected_text = '发送收藏消息进行测试‼️⚠️🚀✔️✅♏🧑\u200d🚀🪲🍎✖️'
-            else:
-                expected_text = self.chatPage.get_text_message_content_by_index(index=-1)
-        with allure.step(f'4. 【{msg_type}】执行长按并点击【收藏】'):
-            self.longPressPage.long_press_last_message(msg_type=msg_type)
-            is_ok = self.longPressPage.execute_and_verify_menu_item('收藏')
-            check.is_true(is_ok, '❌ 长按点击【收藏】失败')
-        with allure.step(f'5. 【{msg_type}】跨页面比对：前往收藏夹验证数据'):
-            self.mainPage.go_to_main_page()
-            self.homePage.open_left_menu()
-            self.sideSlipPage.click_my_collection()
-            if msg_type in ['text', 'emoji']:
-                coll_tt = self.collectionPage.get_collection_text_content()
-                if coll_tt.endswith('…') or coll_tt.endswith('...'):
-                    clean_coll_tt = coll_tt.rstrip('…').rstrip('...').strip()
-                    check.is_true(
-                        expected_text.startswith(clean_coll_tt),
-                        f'❌ 收藏夹长文本缩略匹配失败: 列表预览=[{coll_tt}], 预期前缀=[{clean_coll_tt}], 完整文本=[{expected_text}]'
-                    )
+        collected = False
+        cleaned = False
+        del_type = 'image' if msg_type == 'image' else 'text'
+        try:
+            with allure.step(f'1. 进入聊天页面'):
+                self.chatListPage.enter_chat(strategy.name)
+            with allure.step(f'2. 前置准备：发送一条【{msg_type}】消息'):
+                self._prepare_message(msg_type)
+            with allure.step(f'3. 记录【{msg_type}】消息原始特征数据'):
+                original_hash = None
+                expected_text = ''
+                if msg_type == 'image':
+                    original_hash = self.chatPage.get_chat_image_hash(index=-1)
+                    check.is_true(original_hash, '❌ 图片消息原始 hash 获取失败')
+                elif msg_type == 'text':
+                    expected_text = '发送收藏消息进行测试‼️⚠️🚀✔️✅♏🧑\u200d🚀🪲🍎✖️'
                 else:
-                    check.equal(coll_tt, expected_text, f'❌ 收藏夹文本不一致: {coll_tt}')
-            elif msg_type == 'image':
-                coll_img_hash = self.collectionPage.get_collection_image_hash()
-                is_similar = self.collectionPage.verify_image_similarity(hash1=coll_img_hash, hash2=original_hash, threshold=100)
-                check.is_true(is_similar, f'❌ 收藏夹图片不一致: 列表hash:{coll_img_hash}, 发送hash: {original_hash}')
+                    expected_text = self.chatPage.get_text_message_content_by_index(index=-1)
+            with allure.step(f'4. 【{msg_type}】执行长按并点击【收藏】'):
+                self.longPressPage.long_press_last_message(msg_type=msg_type)
+                is_ok = self.longPressPage.execute_and_verify_menu_item('收藏')
+                assert is_ok, '❌ 长按点击【收藏】失败'
+                collected = True
+            with allure.step(f'5. 【{msg_type}】跨页面比对：前往收藏夹验证数据'):
+                self.mainPage.go_to_main_page()
+                self.homePage.open_left_menu()
+                self.sideSlipPage.click_my_collection()
+                assert self.collectionPage.wait_for_collection_page_load(), '❌ 我的收藏页面加载失败'
+                if msg_type in ['text', 'emoji']:
+                    coll_tt = self.collectionPage.get_collection_text_content()
+                    if coll_tt.endswith('…') or coll_tt.endswith('...'):
+                        clean_coll_tt = coll_tt.rstrip('…').rstrip('...').strip()
+                        check.is_true(
+                            expected_text.startswith(clean_coll_tt),
+                            f'❌ 收藏夹长文本缩略匹配失败: 列表预览=[{coll_tt}], 预期前缀=[{clean_coll_tt}], 完整文本=[{expected_text}]'
+                        )
+                    else:
+                        check.equal(coll_tt, expected_text, f'❌ 收藏夹文本不一致: {coll_tt}')
+                elif msg_type == 'image':
+                    coll_img_hash = self.collectionPage.get_collection_image_hash()
+                    is_similar = self.collectionPage.verify_image_similarity(hash1=coll_img_hash, hash2=original_hash, threshold=100)
+                    check.is_true(is_similar, f'❌ 收藏夹图片不一致: 列表hash:{coll_img_hash}, 发送hash: {original_hash}')
+            with allure.step(f'6. 清理本次测试产生的【{msg_type}】收藏记录'):
+                cleaned = bool(self.mineCollectionPage.del_collection_item(del_type=del_type, index=0))
+        finally:
+            if collected and not cleaned:
+                with allure.step('后置清理：兜底删除本用例产生的收藏记录'):
+                    try:
+                        self.mainPage.go_to_main_page()
+                        self.homePage.open_left_menu()
+                        self.sideSlipPage.click_my_collection()
+                        if self.collectionPage.wait_for_collection_page_load(timeout=5):
+                            self.mineCollectionPage.del_collection_item(del_type=del_type, index=0)
+                    except Exception as err:
+                        logger.warning(f'{LogIcon.WARN} 后置清理删除收藏项失败: {err}')
 
 
     @pytest.mark.p1
@@ -394,9 +446,12 @@ class TestChatLongPress:
             check.is_true(is_ok, '❌ 长按点击【撤回】失败')
             self.chatPage.click_two_confirm()
         with allure.step(f'5. 结果验证：验证撤回效果'):
-            withmsg, smsg = self.chatPage.get_withdraw_message(index=-1)
-            check.is_in('你撤回了一条消息', withmsg, f'❌ 【{msg_type}】消息撤回失败，没有显示撤回标识')
-            check.equal(smsg, base_msg_text, f'❌ 【{msg_type}】消息撤回失败，撤回消息与正常消息不匹配')
+            withdraw_result = self.chatPage.get_withdraw_message(index=-1)
+            check.is_not_none(withdraw_result, f'❌ 【{msg_type}】消息撤回失败，未能捕获到任何撤回系统提示')
+            if withdraw_result is not None:
+                withmsg, smsg = withdraw_result
+                check.is_in(CmdMsg.RECALL_MESSAGE, withmsg, f'❌ 【{msg_type}】消息撤回失败，没有显示撤回标识，实际: {withmsg}')
+                check.equal(smsg, base_msg_text, f'❌ 【{msg_type}】消息撤回失败，撤回消息与正常消息不匹配')
 
 
     # TODO：发送表情包有问题，需要检查
@@ -433,6 +488,7 @@ class TestChatLongPress:
 
         pre_data = {}
         successfully_sent_types = []
+        last_sent_at = 0.0
         with allure.step(f'3. 集中火力：准备多条不同消息并预存数据'):
             for m_type in valid_msg_list:
                 try:
@@ -442,6 +498,7 @@ class TestChatLongPress:
                         self.chatPage.back_to_chat_page()
                         continue
 
+                    last_sent_at = time.monotonic()
                     pre_data[m_type] = self.messageBuilder.get_message_feature(m_type, expect_missing=False)
                     if m_type == 'file':
                         file_status = pre_data[m_type].get('文件状态', '')
@@ -456,11 +513,21 @@ class TestChatLongPress:
         if not successfully_sent_types:
             pytest.fail('❌ 所有类型的消息发送均失败，无法进行后续验证！')
 
+        remaining = DELETE_UNLOCK_WAIT_SECONDS - (time.monotonic() - last_sent_at)
+        if remaining > 0:
+            with allure.step('3.5. 等待最新消息发送满 2 分钟以解锁【删除】菜单'):
+                self._wait_with_keepalive(remaining)
+
         with allure.step(f'4. 批量验证并从下往上删除'):
-            for m_type in reversed(successfully_sent_types):
+            for idx, m_type in enumerate(reversed(successfully_sent_types)):
                 logger.info(f"{LogIcon.ACTION} 正在执行删除验证，类型: {m_type}")
                 try:
                     self.longPressPage.long_press_last_message(msg_type=m_type)
+                    if idx == 0 and not self.longPressPage.is_menu_item_visible('删除', timeout=1.5):
+                        logger.warning(f"{LogIcon.WARN} 满 125s 仍未展示【删除】，兼容端云时钟偏差补等 10s 后重试一次...")
+                        self.longPressPage.dismiss_long_press_menu()
+                        self._wait_with_keepalive(10.0)
+                        self.longPressPage.long_press_last_message(msg_type=m_type)
                     is_ok = self.longPressPage.execute_and_verify_menu_item('删除')
                     check.is_true(is_ok, f'❌ {m_type} 长按点击【删除】失败')
                     current = self.messageBuilder.get_message_feature(m_type, expect_missing=True)

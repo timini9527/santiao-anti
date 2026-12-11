@@ -4,7 +4,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.chat.core.chat_page import ChatPage
 from core.logger_utils import logger, LogIcon
-from locators.chat_options.file.chat_file_locator import _ChatFileLocator
+from locators.chat_options.file.chat_file_locator import ChatFileLocator
 from locators.chat.core.chat_locator import ChatLocator
 
 
@@ -19,7 +19,7 @@ class ChatFilePage(ChatPage):
     def wait_for_file_page_load(self, timeout: int = 10) -> bool:
         """ 等待文件选择页加载完成 """
         logger.info(f"{LogIcon.WAIT} 等待文件选择页加载完成，超时时间 {timeout} 秒")
-        file_page_is_visible = len(self.find_elements(_ChatFileLocator.SEARCH_BTN, timeout=timeout))
+        file_page_is_visible = len(self.find_elements(ChatFileLocator.SEARCH_BTN, timeout=timeout))
         if file_page_is_visible:
             logger.info(f"{LogIcon.SUCCESS} 文件选择页加载完成, 元素个数为 {file_page_is_visible}")
             return True
@@ -31,7 +31,7 @@ class ChatFilePage(ChatPage):
         """寻找文件入口并点击，如当前页未找到则向左滑动面板后点击"""
         logger.info(f"{LogIcon.FIND} 寻找文件入口...")
         file_entry = self.find_element(
-            _ChatFileLocator.FILE_ROOT,
+            ChatFileLocator.FILE_ROOT,
             timeout=2,
             raise_exception=False,
             expect_missing=True,
@@ -40,7 +40,7 @@ class ChatFilePage(ChatPage):
             logger.info(f"{LogIcon.FIND} 当前面板未找到文件按钮，尝试向左滑动快捷面板...")
             self.swip_input_more_page('left', duration=400)
             logger.info(f"{LogIcon.ACTION} 准备点击文件按钮进入系统文件选择页面...")
-            self.click(_ChatFileLocator.FILE_ROOT, timeout=2)
+            self.click(ChatFileLocator.FILE_ROOT, timeout=2)
         else:
             logger.info(f"{LogIcon.ACTION} 准备点击文件按钮进入系统文件选择页面...")
             self.click_element(file_entry, desc="文件入口按钮")
@@ -71,7 +71,7 @@ class ChatFilePage(ChatPage):
         logger.info(f"{LogIcon.ACTION} 🧭 [Action] 智能切换文件分类/目录: {category_name}...")
         if self.is_oppo_file_manager():
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 模式：直接选择顶部【文件】导航 Tab")
-            file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
+            file_tab = self.find_element(ChatFileLocator.TAB_FILE, timeout=1)
             if file_tab:
                 logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击顶部【文件】导航 Tab...")
                 self.click_element(file_tab, desc="OPPO 顶部【文件】Tab")
@@ -159,7 +159,7 @@ class ChatFilePage(ChatPage):
         time.sleep(0.5)
 
         # 3. 在搜索结果列表中精准查找目标文件
-        file_locator = _ChatFileLocator.get_file_by_name(exact_file_name)
+        file_locator = ChatFileLocator.get_file_by_name(exact_file_name)
         target_file = self.find_element(file_locator, timeout=select_timeout)
         if not target_file:
             logger.error(f"{LogIcon.FAIL} 搜索结果中未找到目标文件: {exact_file_name}")
@@ -207,11 +207,11 @@ class ChatFilePage(ChatPage):
             pass
 
         # 2. 依据特征 DOM 元素进行二次兜底判定
-        if self.is_element_exist(_ChatFileLocator.DRAWER_MENU_BTN, timeout=1, raise_exception=False) or \
-           self.is_element_exist(_ChatFileLocator.TOOLBAR_DIR_NAME, timeout=1, raise_exception=False):
+        if self.is_element_exist(ChatFileLocator.DRAWER_MENU_BTN, timeout=1, raise_exception=False) or \
+           self.is_element_exist(ChatFileLocator.TOOLBAR_DIR_NAME, timeout=1, raise_exception=False):
             return "aosp"
-        if self.is_element_exist(_ChatFileLocator.TAB_FILE, timeout=1, raise_exception=False) or \
-           self.is_element_exist(_ChatFileLocator.ALL_FILES_ENTRY, timeout=1, raise_exception=False):
+        if self.is_element_exist(ChatFileLocator.TAB_FILE, timeout=1, raise_exception=False) or \
+           self.is_element_exist(ChatFileLocator.ALL_FILES_ENTRY, timeout=1, raise_exception=False):
             return "oppo"
         return "other"
 
@@ -241,13 +241,13 @@ class ChatFilePage(ChatPage):
         if sub_menu_item == "最近":
             return self.select_file_oppo_by_recent(file_type, select_mode, target_index, loop_max)
             
-        file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
+        file_tab = self.find_element(ChatFileLocator.TAB_FILE, timeout=1)
         if file_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击顶部【文件】Tab...")
             self.click_element(file_tab, desc="OPPO 顶部【文件】Tab")
 
         # 2. 点击对应分类卡片（如 '图片'、'视频'、'音频'、'文档'、'下载'）
-        cat_locator = _ChatFileLocator.get_recently_page_top_nav_bar(sub_menu_item)
+        cat_locator = ChatFileLocator.get_recently_page_top_nav_bar(sub_menu_item)
         cat_elem = self.find_element(cat_locator, timeout=2)
         if not cat_elem:
             logger.error(f"{LogIcon.FAIL} [OPPO ColorOS] 未找到分类卡片: {sub_menu_item}")
@@ -264,7 +264,7 @@ class ChatFilePage(ChatPage):
         [OPPO 专属] 切换至顶部【最近】Tab 并在最近列表中选择文件。
         """
         logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 切换至【最近】Tab 选择文件，类型: [{file_type}], 模式: [{select_mode}]")
-        recent_tab = self.find_element(_ChatFileLocator.TAB_RECENT, timeout=2)
+        recent_tab = self.find_element(ChatFileLocator.TAB_RECENT, timeout=2)
         if recent_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击切换至【最近】Tab...")
             self.click_element(recent_tab, desc="OPPO【最近】Tab")
@@ -294,14 +294,14 @@ class ChatFilePage(ChatPage):
         """
         logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 从【全部文件】存储目录寻找: [{primary_dir}]")
         # 1. 确保在【文件】Tab
-        file_tab = self.find_element(_ChatFileLocator.TAB_FILE, timeout=1)
+        file_tab = self.find_element(ChatFileLocator.TAB_FILE, timeout=1)
         if file_tab:
             logger.info(f"{LogIcon.ACTION} [OPPO ColorOS] 准备点击切换至【文件】Tab...")
             self.click_element(file_tab, desc="OPPO【文件】Tab")
             time.sleep(0.3)
 
         # 2. 点击【全部文件】
-        all_files_btn = self.find_element(_ChatFileLocator.ALL_FILES_ENTRY, timeout=2)
+        all_files_btn = self.find_element(ChatFileLocator.ALL_FILES_ENTRY, timeout=2)
         if not all_files_btn:
             logger.error(f"{LogIcon.FAIL} [OPPO ColorOS] 未找到【全部文件】入口")
             return False
@@ -361,7 +361,7 @@ class ChatFilePage(ChatPage):
     def get_toolbar_dir_name(self) -> str:
         """ 获取顶部标题栏上的当前目录/面包屑文本 """
         logger.info(f"{LogIcon.FIND} 获取顶部标题栏目录/面包屑文本...")
-        dir_name = self.get_attribute(_ChatFileLocator.TOOLBAR_DIR_NAME, 'text')
+        dir_name = self.get_attribute(ChatFileLocator.TOOLBAR_DIR_NAME, 'text')
         logger.info(f"{LogIcon.ACTION} 获取顶部标题栏上的当前目录/面包屑文本: {dir_name}")
         return dir_name
 
@@ -374,7 +374,7 @@ class ChatFilePage(ChatPage):
             return False
 
         drawer_btn = self.find_element(
-            _ChatFileLocator.DRAWER_MENU_BTN,
+            ChatFileLocator.DRAWER_MENU_BTN,
             timeout=1,
             raise_exception=False,
             expect_missing=True,
@@ -390,7 +390,7 @@ class ChatFilePage(ChatPage):
     def get_menu_dir_titles(self) -> list[WebElement]:
         """ 获取菜单子目录标题元素列表 """
         logger.info(f"{LogIcon.FIND} 获取菜单子目录标题元素列表...")
-        dir_type_list = self.find_elements(_ChatFileLocator.FOLDER_NAME, timeout=2, expect_missing=True)
+        dir_type_list = self.find_elements(ChatFileLocator.FOLDER_NAME, timeout=2, expect_missing=True)
         if not dir_type_list:
             logger.error(f"{LogIcon.FAIL} 未获取到菜单子目录标题")
             return []
@@ -402,7 +402,7 @@ class ChatFilePage(ChatPage):
         """ 点击子菜单/分类 Item（自适应 OPPO 卡片直达与 AOSP 抽屉子菜单）"""
         logger.info(f"{LogIcon.FIND} 准备点击子菜单/分类 Item: {item_name}...")
         # 1. 优先尝试直接在当前页面点击对应名称的卡片/Tab（OPPO ColorOS 模式）
-        target_locator = _ChatFileLocator.get_recently_page_top_nav_bar(item_name)
+        target_locator = ChatFileLocator.get_recently_page_top_nav_bar(item_name)
         target_tab = self.find_element(target_locator, timeout=1, raise_exception=False, expect_missing=True)
         if target_tab is not None:
             logger.info(f"{LogIcon.ACTION} 准备点击分类卡片/Tab: {item_name}...")
@@ -430,7 +430,7 @@ class ChatFilePage(ChatPage):
     def click_recently_page_top_nav_bar(self, item_name: str = "图片", timeout: int = 2) -> bool:
         """ 点击最近页面顶部导航栏 """
         logger.info(f"{LogIcon.FIND} 检索最近页面顶部导航栏: {item_name}...")
-        locator = _ChatFileLocator.get_recently_page_top_nav_bar(item_name)
+        locator = ChatFileLocator.get_recently_page_top_nav_bar(item_name)
         nav_bar = self.find_element(locator, timeout=timeout)
         if not nav_bar:
             logger.error(f"{LogIcon.FAIL} 未获取到最近页面顶部导航栏: {item_name}")
@@ -444,7 +444,7 @@ class ChatFilePage(ChatPage):
     def click_file_search_button(self, timeout: int = 2) -> bool:
         """ 点击文件选择页搜索按钮 """
         logger.info(f"{LogIcon.FIND} 检索文件选择页搜索按钮...")
-        search_btn = self.find_element(_ChatFileLocator.SEARCH_BTN, timeout=timeout, raise_exception=False, expect_missing=True)
+        search_btn = self.find_element(ChatFileLocator.SEARCH_BTN, timeout=timeout, raise_exception=False, expect_missing=True)
         if search_btn is None:
             logger.error(f"{LogIcon.FAIL} 未找到搜索按钮")
             return False
@@ -457,7 +457,7 @@ class ChatFilePage(ChatPage):
     def input_search_file_name(self, file_name: str, timeout: int = 2) -> bool:
         """ 在搜索框中输入文件名 """
         logger.info(f"{LogIcon.FIND} 检索搜索输入框并输入: {file_name}...")
-        search_input = self.find_element(_ChatFileLocator.SEARCH_INPUT, timeout=timeout)
+        search_input = self.find_element(ChatFileLocator.SEARCH_INPUT, timeout=timeout)
         if not search_input:
             logger.error(f"{LogIcon.FAIL} 未找到搜索输入框")
             return False
@@ -475,7 +475,7 @@ class ChatFilePage(ChatPage):
     def get_action_mode_close_button(self) -> Optional[WebElement]:
         """ 获取多选状态时的关闭按钮 """
         logger.info(f"{LogIcon.FIND} 获取多选状态时的关闭按钮...")
-        close_button = self.find_element(_ChatFileLocator.ACTION_MODE_CLOSE_BUTTON, timeout=2)
+        close_button = self.find_element(ChatFileLocator.ACTION_MODE_CLOSE_BUTTON, timeout=2)
         if not close_button:
             logger.error(f"{LogIcon.FAIL} 未获取到多选状态时的关闭按钮")
             return None
@@ -486,14 +486,14 @@ class ChatFilePage(ChatPage):
     def click_action_mode_close_button(self) -> None:
         """ 点击关闭多选模式的按钮 """
         logger.info(f"{LogIcon.ACTION} 准备点击关闭多选模式的按钮...")
-        self.click(_ChatFileLocator.ACTION_MODE_CLOSE_BUTTON)
+        self.click(ChatFileLocator.ACTION_MODE_CLOSE_BUTTON)
         logger.info(f"{LogIcon.ACTION} 点击关闭多选模式的按钮完成")
 
     # 文件 - 获取多选状态标题
     def get_action_bar_title(self) -> str:
         """ 获取多选状态标题 """
         logger.info(f"{LogIcon.FIND} 获取多选状态标题...")
-        title = self.get_attribute(_ChatFileLocator.ACTION_BAR_TITLE, 'text')
+        title = self.get_attribute(ChatFileLocator.ACTION_BAR_TITLE, 'text')
         logger.info(f"{LogIcon.ACTION} 获取多选状态标题: {title}")
         return title
 
@@ -501,14 +501,14 @@ class ChatFilePage(ChatPage):
     def click_action_menu_select(self) -> None:
         """ 点击确认/完成按钮 """
         logger.info(f"{LogIcon.ACTION} 准备点击确认/完成按钮...")
-        self.click(_ChatFileLocator.ACTION_MENU_SELECT)
+        self.click(ChatFileLocator.ACTION_MENU_SELECT)
         logger.info(f"{LogIcon.ACTION} 点击确认/完成按钮完成")
 
     # 文件 - 获取多选状态顶部的选择按钮
     def get_top_check_button(self) -> Optional[WebElement]:
         """ 获取多选状态顶部的选择按钮 """
         logger.info(f"{LogIcon.FIND} 获取多选状态顶部的选择按钮...")
-        select_elem = self.find_element(_ChatFileLocator.ACTION_MENU_SELECT, timeout=2)
+        select_elem = self.find_element(ChatFileLocator.ACTION_MENU_SELECT, timeout=2)
         if not select_elem:
             logger.error(f"{LogIcon.FAIL} 未获取到多选状态顶部的选择按钮")
             return None
@@ -519,7 +519,7 @@ class ChatFilePage(ChatPage):
     def get_check_icon(self) -> Optional[WebElement]:
         """ 获取多选状态选择文件左边的勾选按钮 """
         logger.info(f"{LogIcon.FIND} 获取多选状态选择文件左边的勾选按钮...")
-        select_elem = self.find_element(_ChatFileLocator.ICON_CHECK, timeout=2)
+        select_elem = self.find_element(ChatFileLocator.ICON_CHECK, timeout=2)
         if not select_elem:
             logger.error(f"{LogIcon.FAIL} 未获取到多选状态选择文件左边的勾选按钮")
             return None
@@ -602,7 +602,7 @@ class ChatFilePage(ChatPage):
         visited_dirs = set(ignore_dirs)
         
         while True:
-            elements = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=3, expect_missing=True)
+            elements = self.find_elements(ChatFileLocator.DIR_NAME, timeout=3, expect_missing=True)
             if not elements:
                 break
 
@@ -656,7 +656,7 @@ class ChatFilePage(ChatPage):
         last_source = ""
         for i in range(loop_max):
             new_elems = []
-            elements = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=3)
+            elements = self.find_elements(ChatFileLocator.DIR_NAME, timeout=3)
             if elements:
                 for elem in elements:
                     raw_file_text = self.read_element_attr(elem, "text")
@@ -697,7 +697,7 @@ class ChatFilePage(ChatPage):
         last_source = ""
         target = target_name.lower() if ignore_case else target_name
         for i in range(loop_max):
-            elements = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
+            elements = self.find_elements(ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
             if elements:
                 for elem in elements:
                     raw_text = self.read_element_attr(elem, "text")
@@ -742,14 +742,14 @@ class ChatFilePage(ChatPage):
                 logger.info(f"{LogIcon.SUCCESS} 当前文件数量较少({len(file_elems)}个)，无需额外滑动，直接选中最后一个: {self.read_element_attr(target_elem, 'text')}")
             else:
                 logger.info(f"{LogIcon.WAIT} 模式 absolute_last: 文件数量较多，开始滑动到底部获取最后一个文件...")
-                self.swipe_page_quickly(slid_type='up', duration=300, item_locator=_ChatFileLocator.DIR_NAME)
+                self.swipe_page_quickly(slid_type='up', duration=300, item_locator=ChatFileLocator.DIR_NAME)
 
                 close_elem = self.get_action_mode_close_button()
                 if close_elem:
                     logger.info(f"{LogIcon.SUCCESS} 准备点击关闭多选模式的按钮: {self.read_element_attr(close_elem, 'text')}...")
                     self.click_element(close_elem, desc="关闭多选模式按钮")
 
-                bottom_elems = self.find_elements(_ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
+                bottom_elems = self.find_elements(ChatFileLocator.DIR_NAME, timeout=2, expect_missing=True)
                 if bottom_elems:
                     candidate_files = [e for e in bottom_elems if "." in self.read_element_attr(e, "text")]
                     target_elem = candidate_files[-1] if candidate_files else bottom_elems[-1]

@@ -8,6 +8,7 @@ import allure
 import pytest
 import pytest_check as check
 
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from common.cmd_msg_enums import CmdMsg
 from core.logger_utils import LogIcon, logger
 from pages.chat.core.chat_long_press_page import ChatLongPressPage
@@ -31,6 +32,12 @@ from utils.file_reader.data_loader import load_yaml_data
 
 # 冒烟用例单条文本发送状态轮询上限（秒），避免沿用 120s 默认值拖垮冒烟总时长
 SMOKE_SEND_TIMEOUT: int = 10
+# 产品规则：发送消息后 2 分钟内长按仅显示【撤回】，超过 2 分钟后才显示【删除】（预留 5s 时钟冗余）
+DELETE_UNLOCK_WAIT_SECONDS: float = 125.0
+# 等待满 2 分钟期间的驱动保活心跳间隔（秒），防止静默等待触发熄屏或 Appium 会话超时
+DELETE_WAIT_KEEPALIVE_INTERVAL: float = 20.0
+# 同次冒烟运行中预埋的待删除消息状态（利用后续用例耗时自然跨越 2 分钟，减少空等）
+_DELETE_SEED_STATE: dict[str, Any] = {}
 # 聊天密码默认测试口令（优先读取环境变量，未配置时回退默认 6 位密码）
 DEFAULT_CHAT_PASSWORD: str = os.environ.get("CHAT_PASSWORD", "111111")
 # 单聊测试数据集（安全兜底，避免配置缺失导致模块导入阶段崩溃）
@@ -108,14 +115,84 @@ class BaseSmokeChat:
         prefix: str,
         target_name: str = PRIVATE_USER1.name,
         sep: str = "_",
+        enter_chat: bool = True,
     ) -> str:
         """进入指定单聊发送带唯一标识的消息并强校验发送成功，防止后续断言或操作误命中历史消息。"""
         payload = f"{prefix}{sep}{_unique_tag()}"
-        self.chatListPage.enter_chat(target_name)
+        if enter_chat:
+            self.chatListPage.enter_chat(target_name)
         self.chatPage.send_message(payload)
         is_sent = self.chatPage.wait_for_last_message_send_status(timeout=SMOKE_SEND_TIMEOUT)
         assert is_sent, f"❌ 测试消息在 {SMOKE_SEND_TIMEOUT}s 内未确认发送成功: {payload}"
         return payload
+
+    def _preseed_delete_message_if_needed(self, request: pytest.FixtureRequest) -> None:
+        """
+        若后续队列包含删除用例（且不再包含清空 PRIVATE_USER2 的用例）且尚未尝试预埋，
+        提前向独立会话发一条待删消息以利用中间用例耗时跨越 2 分钟。
+        预埋属于提速优化，非致命异常完全隔离，绝不污染其他无关用例的 setup。
+        """
+        if _DELETE_SEED_STATE.get("attempted"):
+            return
+        items = request.session.items
+        try:
+            curr_idx = items.index(request.node)
+        except ValueError:
+            return
+        upcoming_names = [
+            item.originalname
+            for item in items[curr_idx + 1 :]
+            if item.path == request.node.path
+        ]
+        if "test_long_press_action_delete" not in upcoming_names:
+            return
+        if "test_clear_chat_records" in upcoming_names:
+            return
+
+        _DELETE_SEED_STATE["attempted"] = True
+        logger.info(f"{LogIcon.SETUP} 提前向 {PRIVATE_USER2.name} 预埋待删除消息，用于压缩 2 分钟等待时间...")
+        try:
+            payload = self._send_unique_message("临时待删-除的消息", target_name=PRIVATE_USER2.name)
+            _DELETE_SEED_STATE.update(
+                {
+                    "target": PRIVATE_USER2.name,
+                    "payload": payload,
+                    "sent_at": time.monotonic(),
+                }
+            )
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 预埋待删除消息失败，将降级由删除用例自行发送: {err}")
+        finally:
+            try:
+                self.mainPage.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception as err:
+                logger.warning(f"{LogIcon.WARN} 预埋后返回主页失败: {err}")
+
+    def _wait_with_keepalive(self, seconds: float) -> None:
+        """分段等待至消息发送满 2 分钟，期间定时轻点顶部非交互区保活，同时防系统熄屏与 Appium 会话超时。"""
+        if seconds <= 0:
+            return
+        logger.info(f"{LogIcon.WAIT} 等待消息发送满 2 分钟以解锁【删除】菜单，需补等 {seconds:.1f}s...")
+        win = self.chatPage.get_window_size_cached()
+        keepalive_x = int(win["width"] * 0.5)
+        keepalive_y = int(win["height"] * 0.08)
+        deadline = time.monotonic() + seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(DELETE_WAIT_KEEPALIVE_INTERVAL, remaining))
+            if deadline - time.monotonic() > 0:
+                try:
+                    self.chatPage.tap_point(x=keepalive_x, y=keepalive_y, duration=50)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
+                except Exception as err:
+                    logger.debug(f"{LogIcon.WAIT} 等待期间触摸保活异常: {err}")
 
 
 @allure.epic("IM核心功能测试")
@@ -317,9 +394,15 @@ class TestSmokeChatSearch(BaseSmokeChat):
     """聊天记录全文文本检索、空结果边界及分类入口冒烟用例。"""
 
     @pytest.fixture(autouse=True)
-    def setup_search(self, driver_sender: Any) -> None:
-        """按需初始化检索页面对象。"""
+    def setup_search(
+        self,
+        driver_sender: Any,
+        setup_base: None,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        """按需初始化检索页面对象；整文件运行时在此处（清空用例之后）提前预埋待删除消息。"""
         self.chatSearchPage = ChatSearchPage(driver_sender)
+        self._preseed_delete_message_if_needed(request)
 
     def _open_search_from_setting(self) -> None:
         """从单聊设置页进入查找聊天记录页并校验页面加载完成。"""
@@ -395,18 +478,25 @@ class TestSmokeChatSearch(BaseSmokeChat):
             assert self.chatSearchPage.wait_for_search_page_load(), "❌ 从文件分类返回检索页失败"
 
 
+
 @allure.epic("IM核心功能测试")
 @allure.feature("冒烟测试-单聊-长按菜单")
 class TestSmokeChatLongPress(BaseSmokeChat):
     """消息气泡长按动作（复制、收藏、删除、撤回）冒烟用例。"""
 
     @pytest.fixture(autouse=True)
-    def setup_long_press(self, driver_sender: Any) -> None:
-        """按需初始化长按菜单与收藏相关页面对象。"""
+    def setup_long_press(
+        self,
+        driver_sender: Any,
+        setup_base: None,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        """按需初始化长按菜单与收藏相关页面对象；仅跑长按类时提前预埋待删除消息。"""
         self.longPressPage = ChatLongPressPage(driver_sender)
         self.chatCollectionPage = ChatCollectionPage(driver_sender)
         self.collectionPage = CollectionPage(driver_sender)
         self.sideSlipPage = SideSlipPage(driver_sender)
+        self._preseed_delete_message_if_needed(request)
 
 
     @pytest.mark.p1
@@ -472,20 +562,75 @@ class TestSmokeChatLongPress(BaseSmokeChat):
                     except Exception as err:
                         logger.warning(f"{LogIcon.WARN} 后置清理删除收藏项失败: {err}")
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
     @allure.story("长按菜单删除")
     @allure.title("长按菜单操作专项：删除消息-状态：已完成")
     def test_long_press_action_delete(self) -> None:
-        """长按刚发出的唯一消息点击【删除】，校验该条消息已从聊天流中移除。"""
-        with allure.step("1. 进入私聊并发送待删除的唯一测试消息"):
-            payload = self._send_unique_message("临时待删-除的消息")
-        with allure.step("2. 校验最后一条发送的消息内容为待删除文本"):
-            last_msg = self.chatPage.get_text_message_content_by_index(index=-1, side="sent")
-            assert last_msg == payload, f"❌ 发送待删除的消息内容不匹配，实际: '{last_msg}'，预期: '{payload}'"
-        with allure.step("3. 长按消息点击【删除】并校验该内容已成功抹除"):
+        """验证发送 2 分钟内仅显示【撤回】不显示【删除】，超过 2 分钟后长按点击【删除】成功移除消息。"""
+        target_name = PRIVATE_USER2.name
+        payload = ""
+        sent_at = 0.0
+
+        with allure.step("1. 进入私聊并确认待删除消息就绪（优先复用前置预埋消息）"):
+            entered_target_chat = False
+            if _DELETE_SEED_STATE.get("target") == target_name and _DELETE_SEED_STATE.get("payload"):
+                self.chatListPage.enter_chat(target_name)
+                entered_target_chat = True
+                last_msg = self.chatPage.get_text_message_content_by_index(
+                    index=-1,
+                    side="sent",
+                    expect_missing=True,
+                )
+                if last_msg == _DELETE_SEED_STATE["payload"]:
+                    payload = str(_DELETE_SEED_STATE["payload"])
+                    sent_at = float(_DELETE_SEED_STATE["sent_at"])
+                    logger.info(
+                        f"{LogIcon.SUCCESS} 复用前置预埋消息 '{payload}'，已过 {time.monotonic() - sent_at:.1f}s"
+                    )
+                else:
+                    _DELETE_SEED_STATE.clear()
+
+            if not payload:
+                payload = self._send_unique_message(
+                    "临时待删-除的消息",
+                    target_name=target_name,
+                    enter_chat=not entered_target_chat,
+                )
+                sent_at = time.monotonic()
+                _DELETE_SEED_STATE.update(
+                    {
+                        "target": target_name,
+                        "payload": payload,
+                        "sent_at": sent_at,
+                    }
+                )
+                last_msg = self.chatPage.get_text_message_content_by_index(index=-1, side="sent")
+                assert last_msg == payload, f"❌ 发送待删除的消息内容不匹配，实际: '{last_msg}'，预期: '{payload}'"
+
+        remaining = DELETE_UNLOCK_WAIT_SECONDS - (time.monotonic() - sent_at)
+        if remaining > 10.0:
+            with allure.step("2. 校验发送 2 分钟内仅显示【撤回】且不显示【删除】，并等待满 2 分钟"):
+                self.longPressPage.long_press_last_message(msg_type="text")
+                has_revoke = self.longPressPage.is_menu_item_visible("撤回", timeout=2.0)
+                has_delete = self.longPressPage.is_menu_item_visible("删除", timeout=1.0)
+                check.is_true(has_revoke, "❌ 消息发送 2 分钟内长按菜单未显示【撤回】")
+                check.is_false(has_delete, "❌ 消息发送 2 分钟内长按菜单不应显示【删除】")
+                self.longPressPage.dismiss_long_press_menu()
+                self._wait_with_keepalive(DELETE_UNLOCK_WAIT_SECONDS - (time.monotonic() - sent_at))
+        elif remaining > 0:
+            with allure.step("2. 补足剩余等待时间至发送满 2 分钟"):
+                self._wait_with_keepalive(remaining)
+
+        with allure.step("3. 发送满 2 分钟后长按消息点击【删除】并校验该内容已成功抹除"):
             self.longPressPage.long_press_last_message(msg_type="text")
+            if not self.longPressPage.is_menu_item_visible("删除", timeout=1.5):
+                logger.warning(f"{LogIcon.WARN} 满 125s 仍未展示【删除】，兼容端云时钟偏差补等 10s 后重试一次...")
+                self.longPressPage.dismiss_long_press_menu()
+                self._wait_with_keepalive(10.0)
+                self.longPressPage.long_press_last_message(msg_type="text")
             is_ok = self.longPressPage.execute_and_verify_menu_item("删除")
             assert is_ok, "❌ 长按点击【删除】失败"
             post_last_msg = _poll_until(
@@ -498,6 +643,9 @@ class TestSmokeChatLongPress(BaseSmokeChat):
                 timeout=2.0,
             )
             check.not_equal(post_last_msg, payload, "❌ 删除消息后，最后一条消息内容仍为已删除的文本")
+            if post_last_msg != payload:
+                _DELETE_SEED_STATE.clear()
+
 
     @pytest.mark.p0
     @allure.severity(allure.severity_level.BLOCKER)

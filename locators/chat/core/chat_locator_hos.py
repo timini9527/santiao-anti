@@ -85,11 +85,11 @@ class _ChatLocatorHos:
     # 2.4 取消视频上传按钮
     VDIEO_UPLAOD_CANCLE = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack//Row/Image")
 
-    # 2.4 语音消息 (语音播放条与时长气泡)
+    # 2.4 语音消息 (语音气泡内时长文本，依托独有的 ImageAnimator 波形动画精准隔离文本/时间戳/未读)
     AUDIO_BUBBLE_ID = "__AudioBubble__"
     AUDIO_BUBBLE = (
         AppiumBy.XPATH,
-        "//ListItem//Row//Row/Text"
+        "//ListItem//Row[ImageAnimator]/Text"
     )
 
     # 2.5 定位消息 (位置卡片容器、标题与副标题)

@@ -7,7 +7,7 @@ from typing import Tuple
 from appium.webdriver.common.appiumby import AppiumBy
 from core.locator_manager import DynamicLocatorMeta
 from locators.chat.core.chat_locator import _ChatLocatorAndroid
-from locators.chat.core.chat_panel_locator import _ChatPanelLocator
+from locators.chat.core.chat_panel_locator import _ChatPanelLocatorAndroid
 from locators.common.common_locator import _CommonLoactroAndroid
 from locators.mine.collection.collection_locator_hos import _CollectionLocatorHos
 from locators.mine.collection.collection_locator_ios import _CollectionLocatorIos
@@ -25,7 +25,7 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.XPATH,
         f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and contains(@text, "收藏")]',
     )
-    CHAT_COLLECTION_BUTTON = _ChatPanelLocator.BTN_COLLECTION                            # 聊天页面：收藏入口
+    CHAT_COLLECTION_BUTTON = _ChatPanelLocatorAndroid.BTN_COLLECTION                     # 聊天页面：收藏入口
     MENU_MINE = (AppiumBy.ID, "lottie_mine")                                            # 底部导航我的入口（兼容旧链路）
     MINE_COLLECTION_ENTRANCE = (                                                        # 我的页面收藏入口
         AppiumBy.ANDROID_UIAUTOMATOR,

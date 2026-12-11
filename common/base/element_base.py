@@ -157,6 +157,10 @@ class ElementBase(BasePageCore):
             ignored_exceptions=(NoSuchElementException, StaleElementReferenceException),
         )
 
+        # 鸿蒙 hypium-driver 的单元素 XPath 查找 (findComponentByXpath) 底层硬编码 5s 内部轮询，
+        # 会导致短超时 / expect_missing 负向检查白等 5s+；改走 find_elements 单次 dump 取首项即可精确遵守 timeout
+        use_hos_xpath_list = self._platform_name == "harmonyos" and locator[0] == AppiumBy.XPATH
+
         if condition in ("visibility", "clickable"):
             require_enabled = condition == "clickable"
             if self._platform_name == "ios":
@@ -165,6 +169,15 @@ class ElementBase(BasePageCore):
                     return wait.until(EC.presence_of_element_located(ios_fast_locator))
 
             def _first_usable_element(driver: Any) -> WebElement | bool:
+                if use_hos_xpath_list:
+                    for candidate in driver.find_elements(*locator) or []:
+                        try:
+                            if candidate.is_displayed() and (not require_enabled or candidate.is_enabled()):
+                                return candidate
+                        except (StaleElementReferenceException, NoSuchElementException):
+                            continue
+                    return False
+
                 # 1. 优先走单元素短路查找，确保常规唯一定位场景零额外树扫描开销
                 first_el = driver.find_element(*locator)
                 if first_el is not None and first_el.is_displayed() and (not require_enabled or first_el.is_enabled()):
@@ -180,6 +193,13 @@ class ElementBase(BasePageCore):
                 return False
 
             return wait.until(self._guard_harmony_rpc_poll(_first_usable_element, timeout, poll_interval))
+
+        if use_hos_xpath_list:
+            def _first_present_element(driver: Any) -> WebElement | bool:
+                candidates = driver.find_elements(*locator) or []
+                return candidates[0] if candidates else False
+
+            return wait.until(self._guard_harmony_rpc_poll(_first_present_element, timeout, poll_interval))
 
         return wait.until(
             self._guard_harmony_rpc_poll(EC.presence_of_element_located(locator), timeout, poll_interval)
@@ -492,6 +512,9 @@ class ElementBase(BasePageCore):
             return elements
         except FATAL_DRIVER_EXCEPTIONS:
             raise
+        except NoSuchElementException:
+            # 鸿蒙 appium-harmonyos-driver 在容器内无匹配子元素时会返回 404 NoSuchElementError，属正常空结果
+            return []
         except Exception as e:
             logger.debug(f"{LogIcon.FIND} 容器内子元素查找异常 ({resolved_locator}): {e}")
             return []

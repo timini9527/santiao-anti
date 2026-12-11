@@ -1,53 +1,33 @@
-from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import _CommonLoactroAndroid
-from locators.chat_options.media_select_locator import _MediaSelectLocator
-from locators.chat.core.chat_locator import ChatLocator, _ChatLocatorAndroid
+# -*- coding: utf-8 -*-
+"""
+聊天图片相册与图片气泡跨端定位器入口
+包含 Android 原生实现 (_ChatImageLocatorAndroid) 与三端透明代理 (ChatImageLocator)。
+"""
+from core.locator_manager import DynamicLocatorMeta
+from locators.chat.core.chat_locator import _ChatLocatorAndroid
+from locators.chat_options.images.chat_image_locator_hos import _ChatImageLocatorHos
+from locators.chat_options.images.chat_image_locator_ios import _ChatImageLocatorIos
+from locators.chat_options.media_select_locator import _MediaSelectLocatorAndroid
 
 
-class _ChatImageLocator(_MediaSelectLocator):
-    """聊天功能 - 底部加号面板 - 相册内部相关的元素定位器"""
-    PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
+class _ChatImageLocatorAndroid(_MediaSelectLocatorAndroid):
+    """Android 平台聊天图片相册与图片气泡元素定位器（网格与定向过滤继承自 _MediaSelectLocatorAndroid）"""
 
-    # 注：所有基础的相册网格定位已继承自 _MediaSelectLocator
-
-    # 定向勾选（XPath 过滤，不含视频/长图/webp/gif 等媒体）
-    # 仅纯图片元素
-    PHOTO_ONLY_IMAGE_ITEM = (AppiumBy.XPATH, f'//*[./*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]'
-                                            f'and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"])'
-                                            f'and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_LONG_IMAGE_VIEW_ID}"])]'
-                                            f'/*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]')
-    # 仅纯图片勾选按钮
-    PHOTO_CHECK_BUTTON_NOT_MEDIA = (AppiumBy.XPATH, f'//*[./*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]'
-                                                    f' and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"])'
-                                                    f' and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_LONG_IMAGE_VIEW_ID}"])]'
-                                                    f'/*[@resource-id="{_MediaSelectLocator.PHOTO_CHECK_BUTTON_ID}"]')
-
-    # 仅不包含视频元素
-    PHOTO_NOT_VIDEO_ITEM = (AppiumBy.XPATH, f'//*[./*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]'
-                                            f'and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"])]'
-                                            f'/*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]')
-    # 仅不包含视频的勾选按钮
-    PHOTO_CHECK_BUTTON_NOT_VIDEO = (AppiumBy.XPATH, f'//*[./*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]'
-                                                    f' and not(./*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"])]'
-                                                    f'/*[@resource-id="{_MediaSelectLocator.PHOTO_CHECK_BUTTON_ID}"]')
-
-    # 仅视频元素
-    PHOTO_VIDEO_ITEM = (AppiumBy.XPATH,     f'//*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"]'
-                                        f'/preceding-sibling::*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]')
-    # 仅视频勾选按钮
-    PHOTO_CHECK_BUTTON_VIDEO      = (AppiumBy.XPATH, f'//*[@resource-id="{_MediaSelectLocator.PHOTO_VIDEO_DURATTON_VIEW_ID}"]'
-                                                     f'/preceding-sibling::*[@resource-id="{_MediaSelectLocator.PHOTO_CHECK_BUTTON_ID}"]')
-    
-    # 仅长图、webp图片、gif图片元素
-    PHOTO_IMAGE_LONG_WEBP_GIF_ITEM = (AppiumBy.XPATH, f'//*[@resource-id="{_MediaSelectLocator.PHOTO_LONG_IMAGE_VIEW_ID}"]'
-                                            f'/preceding-sibling::*[@resource-id="{_MediaSelectLocator.PHOTO_ITEM_ID}"]')
-    # 仅长图、webp图片、gif图片勾选按钮
-    PHOTO_CHECK_BUTTON_IMAGE_LONG_WEBP_GIF = (AppiumBy.XPATH, f'//*[@resource-id="{_MediaSelectLocator.PHOTO_LONG_IMAGE_VIEW_ID}"]'
-                                                     f'/preceding-sibling::*[@resource-id="{_MediaSelectLocator.PHOTO_CHECK_BUTTON_ID}"]')
-
-    PHOTO_CHECK_BUTTON_LONG_WEBP_GIF = PHOTO_CHECK_BUTTON_IMAGE_LONG_WEBP_GIF
-    PHOTO_ONLY_VIDEO_ITEM = PHOTO_VIDEO_ITEM
-
-    # ==================== 聊天页面中的图片气泡 ====================
     IMAGE_ID = _ChatLocatorAndroid.IMAGE_ID
-    IMAGE_ITEM = ChatLocator.IMAGE_ITEM
+    IMAGE_ITEM = _ChatLocatorAndroid.IMAGE_ITEM
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+class ChatImageLocator(
+    _ChatImageLocatorHos,
+    _ChatImageLocatorAndroid,
+    _ChatImageLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端聊天图片相册与图片气泡定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""
+
+    _android_cls = _ChatImageLocatorAndroid
+    _harmony_cls = _ChatImageLocatorHos
+    _ios_cls = _ChatImageLocatorIos

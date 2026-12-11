@@ -1,4 +1,14 @@
+# -*- coding: utf-8 -*-
+"""
+聊天文件选择器跨端元素定位器入口
+包含 Android 原生实现 (_ChatFileLocatorAndroid) 与三端透明代理 (ChatFileLocator)。
+"""
+from typing import Tuple
+
 from appium.webdriver.common.appiumby import AppiumBy
+from core.locator_manager import DynamicLocatorMeta
+from locators.chat_options.file.chat_file_locator_hos import _ChatFileLocatorHos
+from locators.chat_options.file.chat_file_locator_ios import _ChatFileLocatorIos
 from locators.common.common_locator import _CommonLoactroAndroid
 
 
@@ -35,8 +45,8 @@ def _build_doc_xpath(
     return f"{prefix}//{inner}" if prefix else f"//{inner}"
 
 
-class _ChatFileLocator:
-    """聊天-文件功能定位器"""
+class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
+    """Android 平台聊天-文件功能定位器"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
@@ -178,7 +188,7 @@ class _ChatFileLocator:
 
     # 根据完整/部分文件名定位元素（全品牌通用：精准匹配文件名文本）
     @classmethod
-    def get_file_by_name(cls, file_name: str):
+    def get_file_by_name(cls, file_name: str) -> Tuple[str, str]:
         """ 根据完整/部分文件名精准定位（自适应全品牌文件管理器） """
         return (
             AppiumBy.XPATH,
@@ -190,4 +200,20 @@ class _ChatFileLocator:
                 text=file_name
             )
         )
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+class ChatFileLocator(
+    _ChatFileLocatorHos,
+    _ChatFileLocatorAndroid,
+    _ChatFileLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端聊天文件选择器定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""
+
+    _android_cls = _ChatFileLocatorAndroid
+    _harmony_cls = _ChatFileLocatorHos
+    _ios_cls = _ChatFileLocatorIos
 

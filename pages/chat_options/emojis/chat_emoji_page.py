@@ -6,7 +6,7 @@ from typing import List
 from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
-from locators.chat_options.emojis.chat_emoji_locator import _ChatEmojiLocator
+from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
 
 
@@ -19,7 +19,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
     def _get_all_emoji(self) -> list[WebElement]:
         """ 获取所有表情中表情 """
         logger.info(f"{LogIcon.FIND} 获取所有表情中可见的表情列表...")
-        all_emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=3)
+        all_emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=3)
         if not all_emoji_list:
             raise RuntimeError("当前页面未找到任何表情元素")
         logger.info(f"{LogIcon.ACTION} 初始状态下，当前可见所有表情总数: {len(all_emoji_list)}")
@@ -29,7 +29,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
     def _get_late_emoji(self) -> list[WebElement]:
         """  查找最近使用的表情   """
         logger.info(f"{LogIcon.FIND} 查找最近使用的表情...")
-        late_emoji_list = self.find_elements(_ChatEmojiLocator.EMOJI_RECENT_ITEM_IN, 'visibility', timeout=3)
+        late_emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_RECENT_ITEM_IN, 'visibility', timeout=3)
         if not late_emoji_list:
             raise RuntimeError("当前页面未找到最近使用的表情元素")
         logger.info(f"{LogIcon.ACTION} 初始状态下，当前可见最近使用的表情总数: {len(late_emoji_list)}")
@@ -41,8 +41,8 @@ class ChatEmojiPage(ChatEmojiPanelBase):
         logger.info(f"{LogIcon.ACTION} 准备按行分页发送表情...")
         # 1. 获取表情面板布局度量数据
         metrics = self.get_grid_layout_metrics(
-            _ChatEmojiLocator.EMOJI_ALL, 
-            _ChatEmojiLocator.EMOJI_ALL_ITEM_OUT
+            ChatEmojiLocator.EMOJI_ALL, 
+            ChatEmojiLocator.EMOJI_ALL_ITEM_OUT
         )
 
         if not metrics:
@@ -65,7 +65,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
         last_bottom_signature = []   # 用于判定是否触底的指纹
         
         for step in range(max_slide):
-            emoji_elems = self.find_elements(_ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=1)
+            emoji_elems = self.find_elements(ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=1)
             if not emoji_elems:
                 logger.warning(f"{LogIcon.WARN} 未找到可见表情元素")
                 break
@@ -85,7 +85,7 @@ class ChatEmojiPage(ChatEmojiPanelBase):
             current_y_signature = [self.get_element_rect(e)['y'] for e in emoji_elems]
             
             if is_changed or current_y_signature != last_y_signature:
-                out_elem_new = self.find_element(_ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2, raise_exception=False)
+                out_elem_new = self.find_element(ChatEmojiLocator.EMOJI_ALL_ITEM_OUT, 'visibility', timeout=2, raise_exception=False)
                 if out_elem_new:
                     out_new_rect = self.get_element_rect(out_elem_new)
                     out_elem_new_height = out_new_rect['height']
@@ -178,16 +178,16 @@ class ChatEmojiPage(ChatEmojiPanelBase):
         last_source = ""
         for i in range(max_slide):
             is_changed, last_source = self.is_element_source_changed(
-                _ChatEmojiLocator.EMOJI_ALL, 
+                ChatEmojiLocator.EMOJI_ALL, 
                 last_source
             )
             if not is_changed:
                 logger.info(f"{LogIcon.SUCCESS} 经过 {i} 次滑动，已到达表情面板最底部")
-                return self.find_elements(_ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=2)
+                return self.find_elements(ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=2)
             self.swipe_on_element(panel_elem, slid_type='up', duration=400)
             time.sleep(0.3)
         logger.warning(f"{LogIcon.WARN} 达到最大滑动次数 {max_slide}，可能未到绝对底部")
-        return self.find_elements(_ChatEmojiLocator.EMOJI_ALL_ITEM_IN)
+        return self.find_elements(ChatEmojiLocator.EMOJI_ALL_ITEM_IN)
 
     # 表情 - 根据策略获取目标表情元素列表
     def _get_target_elements(self, emoji_type: str, count: int, emoji_list: list[WebElement], panel_elem: WebElement) -> list[WebElement]:

@@ -11,6 +11,7 @@ import pytest
 import yaml
 import allure
 from core.driver_factory import DriverFactory
+from core.locator_manager import resolve_driver_platform
 from pages.main.main_page import MainPage
 from core.logger_utils import logger, LogIcon
 
@@ -79,10 +80,14 @@ def pytest_sessionstart(session):
     """测试会话启动时自动清理超过 3 天的历史日志、截屏与测试报告（xdist 下仅主进程执行）。"""
     if hasattr(session.config, "workerinput"):
         return
+    allure_dir = getattr(session.config.option, "allure_report_dir", None)
     try:
         from utils.artifact_cleanup import cleanup_expired_artifacts
 
-        stats = cleanup_expired_artifacts(retention_days=3)
+        stats = cleanup_expired_artifacts(
+            retention_days=3,
+            protected_dirs=(allure_dir,) if allure_dir else (),
+        )
         total_removed = sum(stats.values())
         if total_removed > 0:
             logger.info(
@@ -91,6 +96,9 @@ def pytest_sessionstart(session):
             )
     except Exception as e:
         logger.warning(f"{LogIcon.WARN} 自动清理历史产物跳过: {e}")
+    finally:
+        if allure_dir:
+            os.makedirs(allure_dir, exist_ok=True)
 
 
 
@@ -211,10 +219,13 @@ def pytest_runtest_makereport(item, call):
     # 无论处于 setup / call / teardown 哪一阶段，均统一确保最终 Allure 报告标题与左侧用例树标题 100% 严格一致
     _apply_allure_unified_title(item)
 
-    # 失败时自动截图并保存到 Allure 报告（同时覆盖 setup 前置与 call 执行阶段，全量覆盖三端与多设备夹具）
+    # 失败时自动采集现场取证并保存到 Allure 报告（覆盖 setup 前置与 call 执行阶段、三端与多设备夹具）
+    # 鸿蒙端调用 snapshot_display/screenCap 会触发系统截屏广播导致 IM 聊天页弹出“您在聊天中进行了截屏”，
+    # 因此鸿蒙默认改为采集无副作用的页面 XML 控件树；如需强行截图可设环境变量 HARMONY_FAILURE_SCREENSHOT=1
     if report.when in ("setup", "call") and report.failed:
         seen_drivers: set[int] = set()
         stage_label = "前置阶段" if report.when == "setup" else "执行阶段"
+        allow_hos_screenshot = os.environ.get("HARMONY_FAILURE_SCREENSHOT", "").strip().lower() in ("1", "true", "yes")
         for driver_name in (*_DRIVER_FIXTURE_NAMES, "driver"):
             if driver_name not in item.funcargs:
                 continue
@@ -223,30 +234,42 @@ def pytest_runtest_makereport(item, call):
                 continue
             seen_drivers.add(id(driver))
             try:
-                allure.attach(
-                    driver.get_screenshot_as_png(),
-                    name=f"失败现场截图-{stage_label} ({driver_name})",
-                    attachment_type=allure.attachment_type.PNG,
-                )
-                logger.info(f"{LogIcon.CAMERA} 自动捕获{stage_label}失败截图: {driver_name}")
+                if resolve_driver_platform(driver) == "harmonyos" and not allow_hos_screenshot:
+                    page_xml = driver.page_source or ""
+                    allure.attach(
+                        page_xml,
+                        name=f"失败现场控件树-{stage_label} ({driver_name})",
+                        attachment_type=allure.attachment_type.XML,
+                    )
+                    logger.info(
+                        f"{LogIcon.FIND} [harmonyos] 已捕获{stage_label}失败控件树(XML，不触发系统截屏通知): {driver_name}"
+                    )
+                else:
+                    allure.attach(
+                        driver.get_screenshot_as_png(),
+                        name=f"失败现场截图-{stage_label} ({driver_name})",
+                        attachment_type=allure.attachment_type.PNG,
+                    )
+                    logger.info(f"{LogIcon.CAMERA} 自动捕获{stage_label}失败截图: {driver_name}")
             except Exception as e:
-                logger.warning(f"{LogIcon.WARN} 捕获{stage_label}失败截图 {driver_name} 失败: {e}")
+                logger.warning(f"{LogIcon.WARN} 捕获{stage_label}失败现场取证 {driver_name} 失败: {e}")
 
     # 重跑统计仅处理 "call" 阶段的结果（跳过 setup / teardown）
     if report.when != "call":
         return
 
     # ---- 重跑检测 ----
-    # pytest-rerunfailures 会在 item 上挂载 execution_count 属性
+    # pytest-rerunfailures 首次执行时 execution_count == 1，真正重跑从 > 1 开始（第 exec_count - 1 次重跑）
     exec_count = getattr(item, "execution_count", 0)
+    rerun_num = exec_count - 1
 
-    if report.failed and exec_count > 0:
+    if report.failed and exec_count > 1:
         # 本次是重跑后的结果
         _session_rerun_count += 1
 
         if LOG_RERUN:
             logger.warning(
-                f"{LogIcon.WARN} 用例 [{item.nodeid}] 第 {exec_count} 次重跑仍失败 "
+                f"{LogIcon.WARN} 用例 [{item.nodeid}] 第 {rerun_num} 次重跑仍失败 "
                 f"{LogIcon.WARN} | Session 已重跑: {_session_rerun_count}/{SESSION_MAX_RERUNS}"
             )
 
@@ -263,13 +286,13 @@ def pytest_runtest_makereport(item, call):
             # 通过移除 reruns marker 来阻止后续用例重跑
             item.config.option.reruns = 0
 
-    elif report.passed and exec_count > 0:
+    elif report.passed and exec_count > 1:
         # 重跑后通过了
         _session_rerun_count += 1
 
         if LOG_RERUN:
             logger.info(
-                f"{LogIcon.SUCCESS} 用例 [{item.nodeid}] 第 {exec_count} 次重跑后通过 "
+                f"{LogIcon.SUCCESS} 用例 [{item.nodeid}] 第 {rerun_num} 次重跑后通过 "
                 f"{LogIcon.ACTION} | Session 已重跑: {_session_rerun_count}/{SESSION_MAX_RERUNS}"
             )
 
