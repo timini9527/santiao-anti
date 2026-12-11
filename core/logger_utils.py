@@ -200,6 +200,7 @@ class AdvancedFormatter(logging.Formatter):
     }
 
     def format(self, record):
+        """格式化单条文件日志记录，按开关替换为图标或纯文本级别标识并规整消息内容。"""
         orig_levelname = record.levelname
         orig_msg = record.msg
         if ENABLE_LOG_ICONS:
@@ -231,6 +232,7 @@ class AdvancedColoredFormatter(colorlog.ColoredFormatter):
     }
 
     def format(self, record):
+        """格式化单条彩色控制台日志记录，并在多行输出时为每个物理行维持级别配色。"""
         orig_levelname = record.levelname
         orig_msg = record.msg
         line_color = parse_colors(self.log_colors.get(orig_levelname, ""))
@@ -286,6 +288,7 @@ class LoggerUtils:
             lg.camera = lambda msg, *args, **kwargs: lg.info(f"{LogIcon.CAMERA} {msg}", *args, stacklevel=kwargs.pop("stacklevel", 2), **kwargs)
 
     def initialize_handlers(self):
+        """初始化分级别滚动文件日志处理器（error/warning/info/all）与彩色控制台处理器。"""
         # 1. 定义文件日志输出格式（包含毫秒精确度，用特殊的管道符号分隔，结构极度清晰）
         # 格式：[时间] [级别] [文件名:行号] - 信息
         # 确保格式字符串完全正确，不要漏掉 's' 或 'd'
@@ -374,7 +377,9 @@ class LoggerUtils:
             self.logger.addHandler(console_handler)
 
     def get_logger(self):
+        """返回已完成处理器初始化与语义方法绑定的全局 Logger 实例。"""
         return self.logger
+
 
 logger = LoggerUtils().get_logger()
 
@@ -383,5 +388,4 @@ logger = LoggerUtils().get_logger()
 # logger.warning("warning")
 # logger.error("error")
 # logger.critical("critical")
-
 

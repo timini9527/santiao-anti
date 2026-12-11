@@ -5,6 +5,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.home.home_locator import HomeLocator
+from locators.home.side_slip_locator import SideSlipLocator
 
 
 class HomePage(BasePage):
@@ -79,18 +80,35 @@ class HomePage(BasePage):
 
     # 主页 - 打开侧边栏
     def open_left_menu(self, timeout: int = 2) -> None:
-        """ 主页 - 点击打开侧边栏（若被首次登录布局引导弹窗遮挡则自动关闭后重试一次） """
+        """主页 - 点击打开侧边栏（若被首次登录布局引导弹窗遮挡则自动关闭后重试；未展开时自动补点一次）。"""
         logger.info(f"{LogIcon.ACTION} 主页 - 点击打开侧边栏")
-        try:
-            self.click(HomeLocator.LEFT_MENU, timeout=timeout)
-        except FATAL_DRIVER_EXCEPTIONS:
-            raise
-        except Exception:
-            if not self.dismiss_layout_guide_if_present(timeout=0.5):
+        for attempt in range(2):
+            try:
+                self.click(HomeLocator.LEFT_MENU, timeout=timeout)
+            except FATAL_DRIVER_EXCEPTIONS:
                 raise
-            self.click(HomeLocator.LEFT_MENU, timeout=timeout)
-        if self._platform_name != "ios":
-            time.sleep(0.5)
+            except Exception:
+                if attempt == 0 and self.dismiss_layout_guide_if_present(timeout=0.5):
+                    continue
+                raise
+
+            if self._platform_name == "ios":
+                return
+
+            # 确认侧边栏确实已展开（替代盲等 sleep，并兜底页面过渡期吞点击）
+            if self.find_element(
+                SideSlipLocator.NAV_ITEM_SETTINGS,
+                timeout=1.2,
+                raise_exception=False,
+                expect_missing=True,
+            ) is not None:
+                return
+
+            if attempt == 0:
+                logger.warning(f"{LogIcon.WARN} 首次点击左上角菜单后侧边栏未展开，重新点击一次...")
+                self.dismiss_layout_guide_if_present(timeout=0.3)
+            else:
+                logger.warning(f"{LogIcon.WARN} 两次点击左上角菜单后仍未检测到侧边栏设置入口")
 
     # 主页 - 点击主页标题
     def click_home_title(self, timeout: int = 2) -> None:

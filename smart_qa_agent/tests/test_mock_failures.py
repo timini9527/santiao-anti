@@ -1,4 +1,3 @@
-import pytest
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
 
 def test_mock_success():

@@ -48,12 +48,21 @@ class ChatVideoPage(ChatImagePage):
             logger.error(f"{LogIcon.FAIL} 相册中未检测到任何可用纯视频")
             return False
 
-        if mode == 0:
+        def _find_buttons_with_scroll(max_scrolls: int = 1) -> list:
+            """首屏无纯视频时按需向上滑屏探测，直到找到纯视频或达到次数上限。"""
             buttons = only_video_check_buttons
-            if not buttons:
+            if buttons:
+                return buttons
+            for _ in range(max_scrolls):
                 self.swipe_page(slid_type='up', duration=300)
                 time.sleep(0.3)
                 buttons = self.get_only_video_check_button(raise_exception=False) or []
+                if buttons:
+                    return buttons
+            return []
+
+        if mode == 0:
+            buttons = _find_buttons_with_scroll(max_scrolls=1)
             if not buttons:
                 logger.error(f"{LogIcon.FAIL} 相册中无可用视频，无法模拟反悔操作")
                 return False
@@ -64,16 +73,10 @@ class ChatVideoPage(ChatImagePage):
             self.click_element(buttons[0], desc="第一张视频取消勾选框")
             logger.info(f"{LogIcon.SUCCESS} 再次点击取消勾选完成，模拟选后反悔")
             return True
-        elif mode == 1:
-            buttons = only_video_check_buttons
-            if not buttons:
+        if mode == 1:
+            if not only_video_check_buttons:
                 logger.info(f"{LogIcon.FIND} 相册首屏未见视频，微幅向下滑动寻找相册第一条视频...")
-                for _ in range(3):
-                    self.swipe_page(slid_type='up', duration=300)
-                    time.sleep(0.3)
-                    buttons = self.get_only_video_check_button(raise_exception=False) or []
-                    if buttons:
-                        break
+            buttons = _find_buttons_with_scroll(max_scrolls=3)
             if not buttons:
                 logger.error(f"{LogIcon.FAIL} 深度探索后相册中仍未检测到任何可用纯视频")
                 return False
@@ -81,12 +84,8 @@ class ChatVideoPage(ChatImagePage):
             self.click_element(buttons[0], desc="相册第一张纯视频勾选框")
             logger.info(f"{LogIcon.SUCCESS} 成功选中相册中的第一张纯视频")
             return True
-        elif mode == 2:
-            buttons = only_video_check_buttons
-            if not buttons:
-                self.swipe_page(slid_type='up', duration=300)
-                time.sleep(0.3)
-                buttons = self.get_only_video_check_button(raise_exception=False) or []
+        if mode == 2:
+            buttons = _find_buttons_with_scroll(max_scrolls=1)
             if not buttons:
                 logger.error(f"{LogIcon.FAIL} 相册中未检测到可用纯视频，无法随机选中")
                 return False

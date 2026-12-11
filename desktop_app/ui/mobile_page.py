@@ -25,13 +25,13 @@ from typing import Optional, List, Dict, Any, Set, Tuple, Callable
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
-    QLineEdit, QComboBox, QCheckBox, QPushButton, QRadioButton,
-    QButtonGroup, QTreeWidget, QTreeWidgetItem, QSplitter,
-    QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QApplication,
+    QLineEdit, QComboBox, QCheckBox, QPushButton,
+    QTreeWidget, QTreeWidgetItem, QSplitter,
+    QPlainTextEdit, QMessageBox, QFrame, QApplication,
     QHeaderView, QSizePolicy, QDialog, QTextBrowser, QProgressBar, QTextEdit
 )
-from PyQt6.QtCore import Qt, QTimer, QEvent, QThread, pyqtSignal
-from PyQt6.QtGui import QTextCursor, QFont, QTextDocument, QTextCharFormat, QColor, QKeySequence, QShortcut
+from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
+from PyQt6.QtGui import QTextCursor, QFont, QTextCharFormat, QColor
 
 # 工业级运行时环境自愈：自适应注入项目根路径，同时完美兼容主程序模块化导入与独立脚本运行调试
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))

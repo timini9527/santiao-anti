@@ -12,16 +12,16 @@
 """
 import os
 import sys
-from typing import Dict, Any, List
+from typing import List
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QLabel, QPushButton, QStackedWidget, QFrame, QToolTip
+    QLabel, QStackedWidget, QFrame, QToolTip
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QLineF
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF
 from PyQt6.QtGui import (
-    QPainter, QColor, QPen, QBrush, QLinearGradient, QRadialGradient,
-    QFont, QPalette, QPainterPath, QMouseEvent, QPixmap, QIcon, QKeySequence, QShortcut
+    QPainter, QColor, QPen, QBrush, QRadialGradient,
+    QFont, QPalette, QMouseEvent, QPixmap, QIcon, QKeySequence, QShortcut
 )
 
 from ..config import desktop_config

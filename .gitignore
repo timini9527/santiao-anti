@@ -25,6 +25,7 @@ env/
 .cursor/
 .agents/*
 !.agents/rules/
+!.agents/AGENTS.md
 .claude/
 *.suo
 *.ntvs*

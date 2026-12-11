@@ -19,14 +19,14 @@
 import os
 import sys
 import time
-from typing import List, Dict, Any
+from typing import Dict, Any
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QPlainTextEdit, QFrame, QScrollArea, QApplication, QLayout
+    QPushButton, QPlainTextEdit, QFrame, QScrollArea, QLayout
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QTimer
-from PyQt6.QtGui import QPainter, QColor, QBrush, QPen, QFont
+from PyQt6.QtGui import QPainter, QColor, QBrush
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_CURRENT_DIR))
 if _PROJECT_ROOT not in sys.path:

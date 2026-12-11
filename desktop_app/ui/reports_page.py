@@ -35,7 +35,7 @@ try:
 except (ImportError, ValueError):
     from desktop_app.ui.allure_dashboard import AllureDashboardWidget
 from desktop_app.core.paths import REPORTS_DIR
-from desktop_app.core.report_scanner import scan_available_reports, get_reports_count
+from desktop_app.core.report_scanner import scan_available_reports
 
 class ReportHistoryItem(QFrame):
     """左侧历史任务卡片项"""

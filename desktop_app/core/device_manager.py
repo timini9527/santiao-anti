@@ -4,11 +4,8 @@
 三条 IM 自动化测试控制台 (原生桌面端) - 设备与端口管理
 =======================================================
 """
-import os
 import sys
-import socket
-import urllib.request
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, Tuple
 
 from desktop_app.config import PROJECT_ROOT
 

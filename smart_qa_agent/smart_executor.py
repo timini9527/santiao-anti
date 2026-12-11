@@ -3,7 +3,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 import re
 import sys
-from typing import List, Dict, Any
+from typing import Dict, Any
 
 # 动态将当前包目录和项目根目录加入 sys.path 防止导包失败
 current_dir = os.path.dirname(os.path.abspath(__file__))

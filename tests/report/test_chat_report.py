@@ -71,21 +71,22 @@ class TestChatReport:
         """随机选取投诉路径进行端到端提交的冒烟测试"""
         report_tree = load_yaml_data('report/report_tree_output.yaml')
 
-        def collect_submit_paths(node, current_path=[]):
+        def collect_submit_paths(node, current_path=None):
+            base_path = list(current_path) if current_path else []
             paths = []
             if isinstance(node, dict):
                 for k, v in node.items():
                     if '拉入黑名单' in k:
                         continue
-                    paths.extend(collect_submit_paths(v, current_path + [k]))
+                    paths.extend(collect_submit_paths(v, base_path + [k]))
             elif isinstance(node, list):
                 if len(node) == 0:
-                    paths.append(current_path)
+                    paths.append(base_path)
                 else:
                     for item in node:
                         if '拉入黑名单' in item:
                             continue
-                        paths.append(current_path + [item])
+                        paths.append(base_path + [item])
             return paths
         all_paths = collect_submit_paths(report_tree)
         assert len(all_paths) > 0, '❌ 未能在 YAML 树中解析出任何合法的投诉提交路径'
@@ -100,6 +101,7 @@ class TestChatReport:
             self.reportPage.submit_report_complete_flow()
         with allure.step('4、提交投诉并校验反馈 Toast 提示'):
             actual_toast = self.reportPage.submit_report()
-        with allure.step('4、返回设置页面'):
+            check.is_true(bool(actual_toast and str(actual_toast).strip()), f'❌ 提交投诉后未捕获到反馈 Toast，实际值: {actual_toast!r}')
+        with allure.step('5、返回设置页面'):
             actual_title = self.chatSettingPage.get_chat_setting_title()
             check.is_in('聊天信息', actual_title, f'❌ 返回聊天设置页面失败')

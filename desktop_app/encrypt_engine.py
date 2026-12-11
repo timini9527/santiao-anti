@@ -14,7 +14,7 @@ import sys
 import json
 import shutil
 import time
-from typing import List, Tuple
+from typing import Tuple
 
 # 当前文件路径与工程根路径
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))

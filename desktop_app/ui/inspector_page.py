@@ -15,10 +15,9 @@ from typing import Any, Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QSizePolicy, QApplication
+    QFrame
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QEvent
-from PyQt6.QtGui import QFont, QColor, QIcon, QPainter, QBrush, QPen
+from PyQt6.QtCore import Qt, pyqtSignal
 
 # 确保项目根路径在搜寻路径中
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))

@@ -13,14 +13,12 @@
    - ＋ 增加普通项 (浅灰胶囊)
 4. 底部操作栏：取消 + 保存配置 (高定科技蓝)
 """
-import json
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Tuple
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QFrame, QScrollArea, QWidget, QSizePolicy
+    QPushButton, QFrame, QScrollArea, QWidget
 )
-from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QFont, QColor
+from PyQt6.QtCore import Qt
 from .widgets import RedTrashButton
 
 

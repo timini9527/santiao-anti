@@ -11,7 +11,6 @@
 5. 提供统一 PyQt 信号 tests_changed，无缝协同 UI 树热更新。
 """
 import os
-import sys
 from typing import Optional, Set
 from PyQt6.QtCore import QObject, QFileSystemWatcher, QTimer, pyqtSignal
 

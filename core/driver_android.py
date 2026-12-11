@@ -129,18 +129,20 @@ def create_android_driver(
             if target_udid:
                 forward_command.extend(["-s", target_udid])
             forward_command.extend(["forward", "--remove", f"tcp:{preferred_port}"])
-            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理原始配置端口的 adb 转发规则: tcp:{preferred_port}")
             if target_udid:
                 subprocess.run(
                     ["adb", "-s", target_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    timeout=5,
                 )
                 subprocess.run(
                     ["adb", "-s", target_udid, "shell", "am", "force-stop", "io.appium.uiautomator2.server.test"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    timeout=5,
                 )
                 logger.info(
                     f"{LogIcon.SETUP} [DriverFactory] 已强杀手机端残留的 UiAutomator2 Server 进程 (设备: {target_udid})"
@@ -185,7 +187,7 @@ def create_android_driver(
             if selected_udid:
                 forward_command.extend(["-s", selected_udid])
             forward_command.extend(["forward", "--remove", f"tcp:{system_port}"])
-            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(forward_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             logger.info(f"{LogIcon.SETUP} [DriverFactory] 已清理新分配端口的 adb 转发规则: tcp:{system_port}")
         except Exception as e:
             logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理新分配端口 adb 转发异常: {e}")

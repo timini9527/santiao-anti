@@ -7,7 +7,6 @@
 1. RedTrashButton: 高定纯原生矢量红色垃圾桶删除按键 (彻底杜绝系统 Emoji 灰色铁丝网问题)
 2. create_red_trash_icon: 矢量红色垃圾桶 QIcon 生成器
 """
-import sys
 from typing import Optional, Set
 import weakref
 

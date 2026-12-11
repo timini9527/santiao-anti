@@ -18,7 +18,7 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     # =========================================================================
     # 1. 页面顶部标题、入口与搜索栏（基于鸿蒙真机“我的收藏”ArkUI 树校准）
     # =========================================================================
-    TV_COLLECTION_XPATH = HosBy.type_text("Text", "我的收藏")                            # 我的收藏顶部标题 (id='title')
+    TV_COLLECTION_XPATH = HosBy.expr('BY.type("Text").id("title").text("我的收藏")')    # 我的收藏顶部标题 (限定 id='title'，避免误匹配侧边栏入口)
     TOP_TV_TITLE = TV_COLLECTION_XPATH                                                  # 通用顶部标题
     SEARCH_INPUT = HosBy.type_only("TextInput")                                         # 收藏页顶部搜索框 (hint='搜索内容/昵称/群名')
 

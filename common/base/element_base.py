@@ -5,8 +5,11 @@ from typing import Any, Optional, Union
 import allure
 from appium.webdriver.common.appiumby import AppiumBy
 from selenium.common.exceptions import (
+    InvalidSessionIdException,
     NoSuchElementException,
     StaleElementReferenceException,
+    TimeoutException,
+    WebDriverException,
 )
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
@@ -21,6 +24,48 @@ from utils.except_utils import catch_elements_exception, catch_exception
 
 class ElementBase(BasePageCore):
     """元素查找、显式等待、子元素作用域过滤与跨端属性读取基类。"""
+
+    _HARMONY_TRANSIENT_RPC_RETRIES = 2
+
+    def _is_harmony_transient_rpc_error(self, error: WebDriverException) -> bool:
+        """判断是否为鸿蒙页面转场/控件瞬态销毁引起的 uitest 偶发 RPC 抖动。"""
+        if self._platform_name != "harmonyos" or isinstance(error, (FATAL_DRIVER_EXCEPTIONS, InvalidSessionIdException)):
+            return False
+        return "rpc call failed" in str(error).lower()
+
+    def _guard_harmony_rpc_poll(self, check_fn: Any, timeout: int | float, poll_interval: float) -> Any:
+        """
+        包装 WebDriverWait 轮询函数：仅在鸿蒙平台下，且剩余等待窗口足够再轮询一次时，
+        最多容忍连续 2 次转场瞬态 `Rpc call failed`；超限或无剩余时间立即原样上抛，
+        严禁将持久通信中断伪装为元素不存在。
+        """
+        if self._platform_name != "harmonyos":
+            return check_fn
+        deadline = time.monotonic() + max(0.0, float(timeout or 0))
+        consecutive_rpc_errors = 0
+
+        def _guarded(driver: Any) -> Any:
+            nonlocal consecutive_rpc_errors
+            try:
+                result = check_fn(driver)
+                consecutive_rpc_errors = 0
+                return result
+            except WebDriverException as err:
+                has_time_for_retry = (time.monotonic() + poll_interval) < deadline
+                if (
+                    has_time_for_retry
+                    and self._is_harmony_transient_rpc_error(err)
+                    and consecutive_rpc_errors < self._HARMONY_TRANSIENT_RPC_RETRIES
+                ):
+                    consecutive_rpc_errors += 1
+                    logger.warning(
+                        f"{LogIcon.WARN} [harmonyos] 检测到转场瞬态 Rpc call failed "
+                        f"(第 {consecutive_rpc_errors}/{self._HARMONY_TRANSIENT_RPC_RETRIES} 次)，继续轮询等待..."
+                    )
+                    return False
+                raise
+
+        return _guarded
 
     @staticmethod
     def _build_ios_single_pass_locator(locator: tuple, require_enabled: bool = False) -> tuple | None:
@@ -134,9 +179,11 @@ class ElementBase(BasePageCore):
                         continue
                 return False
 
-            return wait.until(_first_usable_element)
+            return wait.until(self._guard_harmony_rpc_poll(_first_usable_element, timeout, poll_interval))
 
-        return wait.until(EC.presence_of_element_located(locator))
+        return wait.until(
+            self._guard_harmony_rpc_poll(EC.presence_of_element_located(locator), timeout, poll_interval)
+        )
 
     @catch_elements_exception
     def find_elements(
@@ -192,9 +239,11 @@ class ElementBase(BasePageCore):
                         continue
                 return matched if matched else False
 
-            return wait.until(_usable_elements)
+            return wait.until(self._guard_harmony_rpc_poll(_usable_elements, timeout, poll_interval))
 
-        return wait.until(EC.presence_of_all_elements_located(locator))
+        return wait.until(
+            self._guard_harmony_rpc_poll(EC.presence_of_all_elements_located(locator), timeout, poll_interval)
+        )
 
     def is_element_exist(
         self,
@@ -504,34 +553,46 @@ class ElementBase(BasePageCore):
                 query_locator = fast_loc
                 ios_pushed_visible = True
 
-        end_time = time.time() + timeout
-        expected_list = [expected_text] if isinstance(expected_text, str) else expected_text
+        expected_list = [expected_text] if isinstance(expected_text, str) else list(expected_text)
+        expected_list = [exp for exp in expected_list if exp]
+        if not expected_list:
+            return False
 
-        while time.time() < end_time:
-            try:
-                elements = self.driver.find_elements(*query_locator)
-                for el in elements:
+        def _has_expected_text(driver: Any) -> bool:
+            for el in driver.find_elements(*query_locator):
+                try:
+                    text = self.read_element_attr(el, "text")
+                    if not text:
+                        continue
+                    matched_exp = next((exp for exp in expected_list if exp in text), None)
+                    if matched_exp is None:
+                        continue
                     if not ios_pushed_visible and not el.is_displayed():
                         continue
-                    text = self.read_element_attr(el, "text")
-                    if text:
-                        for exp in expected_list:
-                            if exp in text:
-                                logger.info(
-                                    f"{LogIcon.SUCCESS} [BasePage-wait_element_text] 成功匹配文本: '{text}' (预期包含: '{exp}')"
-                                )
-                                return True
-            except FATAL_DRIVER_EXCEPTIONS:
-                raise
-            except Exception:
-                pass
-            time.sleep(poll_frequency)
+                    logger.info(
+                        f"{LogIcon.SUCCESS} [BasePage-wait_element_text] 成功匹配文本: '{text}' (预期包含: '{matched_exp}')"
+                    )
+                    return True
+                except (StaleElementReferenceException, NoSuchElementException):
+                    continue
+            return False
 
-        if raise_exception:
-            logger.error(f"{LogIcon.FAIL} [BasePage-wait_element_text] 超时 {timeout}s 未等到 {resolved_locator} 匹配文本: {expected_text}")
-        else:
-            logger.warning(f"{LogIcon.WARN} [BasePage-wait_element_text] 未在 {timeout}s 内匹配到文本: {expected_text} (探测判定不存在)")
-        return False
+        wait = WebDriverWait(
+            self.driver,
+            timeout,
+            poll_frequency=poll_frequency,
+            ignored_exceptions=(NoSuchElementException, StaleElementReferenceException),
+        )
+        try:
+            return bool(
+                wait.until(self._guard_harmony_rpc_poll(_has_expected_text, timeout, poll_frequency))
+            )
+        except TimeoutException:
+            if raise_exception:
+                logger.error(f"{LogIcon.FAIL} [BasePage-wait_element_text] 超时 {timeout}s 未等到 {resolved_locator} 匹配文本: {expected_text}")
+            else:
+                logger.warning(f"{LogIcon.WARN} [BasePage-wait_element_text] 未在 {timeout}s 内匹配到文本: {expected_text} (探测判定不存在)")
+            return False
 
     @allure.step("按文本跨平台查找元素: {text}")
     def find_by_text(
