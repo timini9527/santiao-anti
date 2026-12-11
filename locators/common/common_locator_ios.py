@@ -109,6 +109,8 @@ class _CommonLocatorIos:
         AppiumBy.IOS_PREDICATE,
         "type IN {'XCUIElementTypeAlert', 'XCUIElementTypeActionSheet', 'XCUIElementTypeSheet'}",
     )
+    DIALOG_OVERLAY = SYSTEM_DIALOG_CONTAINER
+    MODAL_OVERLAY = (AppiumBy.IOS_PREDICATE, "type == 'XCUIElementTypeSheet'")
 
     # 通用弹窗标题 (命中自定义弹窗容器下首个 TextView；若弹窗采用 StaticText 或 Alert，推荐走 CommonPage.get_dialog_title)
     DIALOG_CONFIRM_TITLE = (

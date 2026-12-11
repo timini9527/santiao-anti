@@ -1,9 +1,11 @@
+import re
 import time
 import random
 from selenium.common import NoSuchElementException
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from appium.webdriver.webelement import WebElement
+from locators.chat.core.chat_locator import ChatLocator
 from locators.chat_options.images.chat_image_locator import ChatImageLocator
 from pages.chat.core.chat_page import ChatPage
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, CropRect
@@ -149,11 +151,12 @@ class ChatImagePage(ChatPage):
     
     # 点击预览按钮
     def click_preview_button(self) -> None:
-        """点击预览按钮"""
+        """点击预览按钮并等待大图预览页完成挂载。"""
         logger.info(f"{LogIcon.ACTION} 准备点击左下角【预览】按钮...")
         self.click(ChatImageLocator.PHOTO_PREVIEW_TEXT)
+        self.find_element(ChatImageLocator.PHOTO_PREVIEW_CHECK_BOX, timeout=3, raise_exception=False)
         logger.info(f"{LogIcon.ACTION} 已点击左下角【预览】按钮，跳转至大图预览全屏页")
-        time.sleep(0.5)
+        time.sleep(0.3)
     
     # 点击原图按钮
     def click_original_image_button(self) -> None:
@@ -172,12 +175,20 @@ class ChatImagePage(ChatPage):
     
     # 获取发送前所勾选的图片/视频数量
     def get_selected_image_count(self, raise_exception: bool = True) -> int:
-        """获取发送前所勾选的图片数量"""
+        """获取发送前所勾选的图片数量（兼容纯数字角标与鸿蒙 “已选 X/9” 格式）。"""
         logger.info(f"{LogIcon.FIND} 获取已勾选图片数量...")
         selected_text = self.get_attribute(ChatImageLocator.PHOTO_SELECTED_COUNT_TEXT, 'text', timeout=1, raise_exception=raise_exception)
-        if selected_text and str(selected_text).isdigit():
-            logger.info(f"{LogIcon.SUCCESS} 已勾选 {selected_text} 张图片")
-            return int(selected_text)
+        if selected_text is not None:
+            text_str = str(selected_text).strip()
+            if text_str.isdigit():
+                logger.info(f"{LogIcon.SUCCESS} 已勾选 {text_str} 张图片")
+                return int(text_str)
+            # 鸿蒙系统 Photo Picker 角标格式为 “已选 3/9”
+            match = re.search(r"(\d+)\s*/\s*\d+", text_str)
+            if match:
+                count = int(match.group(1))
+                logger.info(f"{LogIcon.SUCCESS} 已勾选 {count} 张图片 (原始文案: {text_str})")
+                return count
         logger.info(f"{LogIcon.FIND} 未获取到已勾选图片数量")
         return 0
     
@@ -448,17 +459,37 @@ class ChatImagePage(ChatPage):
     def get_preview_signature(self) -> str:
         """
         获取预览页图片抗噪指纹。
-        使用 dHash 自动提取中心 50% 纯净区域，精准避开顶部状态栏/页码与底部操作栏的系统噪音。
+        使用 dHash 自动提取图片主体中心 60%x50% 纯净区域，避开顶部状态栏/页码与底部操作栏噪音。
         """
         logger.info(f"{LogIcon.FIND} 正在计算预览页抗噪指纹...")
-        # 定义绝对居中对称的安全区域（水平居中 60%，垂直居中 50%）
+        base_x, base_y = 0, 0
         size = self.get_window_size_cached()
         w, h = size['width'], size['height']
+
+        # 鸿蒙系统相册预览页会将大图等比缩放渲染在 image_pixmap 区域内（四周带灰边与底部缩略图条），
+        # 按其真实渲染框计算中心 60%x50%，确保与发送后全屏大图视图裁切到同一图像区域。
+        if self._platform_name == "harmonyos":
+            preview_imgs = self.find_elements(
+                ChatImageLocator.PHOTO_PREVIEW_IMAGE,
+                timeout=0.1,
+                condition="presence",
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if preview_imgs:
+                img_rect = self.get_element_rect(preview_imgs[0])
+                if img_rect and img_rect.get("width", 0) > 100 and img_rect.get("height", 0) > 100:
+                    base_x = int(img_rect["x"])
+                    base_y = int(img_rect["y"])
+                    w = int(img_rect["width"])
+                    h = int(img_rect["height"])
+                    logger.info(f"{LogIcon.FIND} [harmonyos] 已对齐系统相册预览图渲染框: {img_rect}")
+
         rect = {
-            'x': int(w * 0.2), 
-            'y': int(h * 0.25), 
-            'width': int(w * 0.6), 
-            'height': int(h * 0.5)
+            'x': base_x + int(w * 0.2),
+            'y': base_y + int(h * 0.25),
+            'width': int(w * 0.6),
+            'height': int(h * 0.5),
         }
         safe_rect = CropRect.from_rect_dict(rect)
         
@@ -483,14 +514,14 @@ class ChatImagePage(ChatPage):
     
     # 点击最后一张发送的图片
     def click_last_sent_image(self) -> None:
-        """
-        点击最后一张发送的图片
-        """
+        """点击最后一张发送的图片，并等待全屏大图预览页完成渲染。"""
         logger.info(f"{LogIcon.FIND} 检索最后一张发送的图片...")
         image_elems = self.get_message_elements('image', side='sent')
         if not image_elems:
             raise NoSuchElementException("未找到发送的图片")
         logger.info(f"{LogIcon.ACTION} 准备点击最后一张发送的图片, 进行预览验证...")
         self.click_element(image_elems[-1], desc="最后一张发送的图片气泡")
+        # 等待全屏大图页下载/保存按钮出现，避免截到未展开的转场动画帧
+        self.find_element(ChatLocator.IV_DOWNLOAD_ITEM, timeout=3, raise_exception=False)
         logger.info(f"{LogIcon.ACTION} 点击最后一张发送的图片完成")
-        time.sleep(0.5)
+        time.sleep(0.3)

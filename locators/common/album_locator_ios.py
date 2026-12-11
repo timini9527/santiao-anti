@@ -72,6 +72,10 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeNavigationBar/XCUIElementTypeButton[-1]",
     )
+    PHOTO_PREVIEW_IMAGE = (                                                              # 预览页大图渲染节点
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeScrollView/XCUIElementTypeImage[1]",
+    )
     TV_CONTENT = _CommonLocatorIos.DIALOG_CONFIRM_TITLE                                  # 超限弹窗内容
     BTN_OK = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                        # 超限弹窗确认按钮
 

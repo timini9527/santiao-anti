@@ -52,7 +52,7 @@ class BaseSmokeChatOptions:
         self.contactDetailPage = ContactDetailPage(driver_sender)
         yield
         try:
-            self.mainPage.go_to_main_page()
+            self.mainPage.go_to_main_page(timeout=0.3)
         except Exception as err:
             logger.warning(f'{LogIcon.WARN} 后置清理返回主页失败，可能影响后续用例状态: {err}')
 
@@ -73,17 +73,23 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
         hold_time = 5
         with allure.step('1. 进入私聊并开启语音输入'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
-            self.voicePage.click_voice_button()
+            self.voicePage.ensure_voice_input_mode()
             pre_snapshot = self.voicePage.get_voice_list_snapshot()
-        with allure.step(f'2. 长按录音并发送 ({hold_time}秒)'):
-            self.voicePage.send_voice_message(hold_time=hold_time)
-        with allure.step('3. 校验语音消息显示'):
-            is_success = self.voicePage.verify_voice_message_display(
-                expected_time=hold_time,
-                pre_snapshot=pre_snapshot,
-                expect_sent=True,
-            )
-            check.is_true(is_success, '❌ 语音消息气泡未正常显示')
+        try:
+            with allure.step(f'2. 长按录音并发送 ({hold_time}秒)'):
+                self.voicePage.send_voice_message(hold_time=hold_time)
+            with allure.step('3. 校验语音消息显示'):
+                is_success = self.voicePage.verify_voice_message_display(
+                    expected_time=hold_time,
+                    pre_snapshot=pre_snapshot,
+                    expect_sent=True,
+                )
+                check.is_true(is_success, '❌ 语音消息气泡未正常显示')
+        finally:
+            try:
+                self.voicePage.restore_text_input_mode()
+            except Exception as err:
+                logger.warning(f'{LogIcon.WARN} 恢复文字输入态失败（不掩盖主断言结果）: {err}')
 
 
     @pytest.mark.p0
@@ -93,9 +99,11 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.title('单张图片发送-纯发送-状态：已完成')
     def test_image_send_success(self) -> None:
         """相册选择单张图片记录预览指纹后发送，点击已发大图校验图像指纹一致性。"""
-        with allure.step('1. 进入会话并打开相册'):
+        with allure.step('1. 进入会话记录基线并打开相册'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
+            pre_image_count = len(self.chatPage.get_message_elements('image', side='sent', expect_missing=True))
             self.imagePage.open_panel_to_album()
+            assert self.imagePage.wait_for_image_page_load(timeout=10), '❌ 相册图片选择页未成功加载'
         with allure.step('2. 选择单张图片并获取预览指纹'):
             result = self.imagePage.select_single_image(mode=1)
             assert result, '❌ 勾选图片失败'
@@ -104,19 +112,29 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             assert preview_signature, '❌ 未能获取发送前大图预览指纹'
         with allure.step('3. 点击发送图片并等待消息成功上屏'):
             self.imagePage.click_send_button()
-            is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='image', timeout=20)
+            is_sent = self.chatPage.wait_for_batch_media_send_completed(
+                expected_count=1,
+                msg_type='image',
+                timeout=20,
+                pre_count=pre_image_count,
+            )
             assert is_sent, '❌ 图片消息未在规定时间内发送完成'
         with allure.step('4. 点击已发送图片气泡并校验图像指纹一致性'):
             self.imagePage.click_last_sent_image()
-            sent_signature = self.imagePage.get_preview_signature()
-            assert sent_signature, '❌ 未能获取发送后大图预览指纹'
-            distance = ScreenshotUtils.hamming_distance(preview_signature, sent_signature)
-            logger.info(
-                f'{LogIcon.FIND} [Image Hash Compare] 发送前 Hash: {preview_signature}, '
-                f'发送后 Hash: {sent_signature}, 汉明距离: {distance}'
-            )
-            check.is_true(distance <= 5, f'❌ 大图预览与发送出去的图片不一致 (汉明距离 {distance} > 5)')
-            self.imagePage.back()
+            try:
+                sent_signature = self.imagePage.get_preview_signature()
+                assert sent_signature, '❌ 未能获取发送后大图预览指纹'
+                distance = ScreenshotUtils.hamming_distance(preview_signature, sent_signature)
+                logger.info(
+                    f'{LogIcon.FIND} [Image Hash Compare] 发送前 Hash: {preview_signature}, '
+                    f'发送后 Hash: {sent_signature}, 汉明距离: {distance}'
+                )
+                check.is_true(distance <= 5, f'❌ 大图预览与发送出去的图片不一致 (汉明距离 {distance} > 5)')
+            finally:
+                try:
+                    self.imagePage.back()
+                except Exception as err:
+                    logger.warning(f'{LogIcon.WARN} 退出大图预览页失败（不掩盖主断言结果）: {err}')
 
 
     @pytest.mark.p1

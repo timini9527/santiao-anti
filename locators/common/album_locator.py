@@ -55,6 +55,7 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
     # 预览详情页
     # ==================================================================================================================
     PHOTO_PREVIEW_CHECK_BOX = (AppiumBy.ID, f'{PACKAGE_ID}/ps_tv_selected')     # 预览页右上角勾选按钮
+    PHOTO_PREVIEW_IMAGE = (AppiumBy.ID, f'{PACKAGE_ID}/preview_image')          # 预览页大图渲染节点
 
     # 选中超过10张的弹窗
     TV_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_content')                      # 选中超过10张的弹窗内容

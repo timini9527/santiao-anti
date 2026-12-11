@@ -371,13 +371,50 @@ class InteractionBase(GestureBase):
         self.driver.execute_script("mobile: replaceElementValue", {"elementId": element_id, "text": text})
         logger.info(f"{LogIcon.ACTION} 极速注入文本成功: {text}")
 
+    @allure.step("侧边内滑返回")
+    def swipe_back(self, side: str = "left", timeout: float = 0.2, y_ratio: float = 0.5) -> None:
+        """
+        执行系统边缘向内滑动返回手势（支持鸿蒙 NEXT / Android 左右两侧内滑，iOS 仅支持左缘右滑）。
+        :param side: 起始边缘方向，可选 'left'（左缘右滑）或 'right'（右缘左滑）
+        :param timeout: 手势完成后的短暂过渡等待（秒）
+        :param y_ratio: 滑动纵坐标占屏高比例（默认 0.5，自动钳制在 0.2~0.8 避开状态栏与底部条）
+        """
+        if side not in ("left", "right"):
+            raise ValueError(f"不支持的侧滑返回方向: {side!r}，可选值为 'left' / 'right'")
+
+        actual_side = "left" if self._platform_name == "ios" else side
+        size = self.get_window_size_cached()
+        default_w, default_h = (1224, 2776) if self._platform_name == "harmonyos" else (390, 844)
+        w = int(size.get("width", default_w))
+        h = int(size.get("height", default_h))
+        y = int(h * max(0.2, min(0.8, float(y_ratio))))
+
+        if actual_side == "left":
+            start_x = 2 if self._platform_name == "harmonyos" else 4
+            end_x = int(w * (0.35 if self._platform_name == "harmonyos" else 0.75))
+            duration = 200 if self._platform_name == "harmonyos" else 220
+            direction_desc = "左缘右滑"
+        else:
+            start_x = max(0, w - 2)
+            end_x = int(w * 0.65)
+            duration = 200
+            direction_desc = "右缘左滑"
+
+        self.swipe(start_x, y, end_x, y, duration=duration, toptime=10)
+        logger.info(
+            f"{LogIcon.ACTION} [{self._platform_name}] 已执行{direction_desc}返回手势: "
+            f"({start_x}, {y}) -> ({end_x}, {y})"
+        )
+        if timeout > 0:
+            time.sleep(timeout)
+
     @allure.step("智能UI安全返回")
     def back(self, prefer_ui: bool = True, timeout: float = 0.3) -> None:
         """
         三端统一智能安全返回（以应用 UI 导航栈为核心，兼容 Android / iOS / HarmonyOS）：
         1. 软键盘抑制：检测到软键盘打开时先行尝试收起，防止遮挡页面控件或鸿蒙 driver.back() 仅收起键盘；
         2. UI 按钮精准回退（prefer_ui=True）：极速定位顶部左上角返回按钮点击回退，规避 iOS driver.back() 失效问题；
-        3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 异常时回落左缘右滑手势。
+        3. 系统返回兜底：未命中 UI 返回按钮时执行 driver.back()；iOS 走左缘右滑手势，鸿蒙系统返回异常时回落右缘左滑兜底。
         """
         # 1. 软键盘若开启则先轻量收起（仅 Android 支持标准 is_keyboard_shown；鸿蒙在未命中顶部 UI 返回、即将调用 driver.back() 前再按需收起，避免常规 UI 返回额外触发 hidumper）
         if self._platform_name == "android":
@@ -414,13 +451,8 @@ class InteractionBase(GestureBase):
         # 3. 系统返回兜底（iOS 无物理返回键，且 XCUITest driver.back() 找不到原生 NavigationBar 时会静默返回不抛异常，直接走 W3C 左缘右滑手势）
         if self._platform_name == "ios":
             try:
-                size = self.get_window_size_cached()
-                w, h = int(size.get("width", 390)), int(size.get("height", 844))
                 # 使用 W3C 零长按滑动（mobile: dragFromToForDuration 的 duration 为起点长按秒数且要求 >=0.5s，不适合边缘侧滑返回）
-                self.swipe(4, int(h * 0.5), int(w * 0.75), int(h * 0.5), duration=220, toptime=10)
-                logger.info(f"{LogIcon.ACTION} [ios] 未命中顶部 UI 返回按钮，已通过左缘右滑手势返回")
-                if timeout > 0:
-                    time.sleep(timeout)
+                self.swipe_back(side="left", timeout=timeout)
             except FATAL_DRIVER_EXCEPTIONS:
                 raise
             except Exception as swipe_err:
@@ -441,6 +473,14 @@ class InteractionBase(GestureBase):
             raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 系统返回未响应或执行失败: {e}")
+            if self._platform_name == "harmonyos":
+                try:
+                    # 右缘左滑避开 IM 左侧侧滑抽屉，作为鸿蒙系统返回异常时的最后兜底
+                    self.swipe_back(side="right", timeout=timeout)
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
+                except Exception as swipe_err:
+                    logger.warning(f"{LogIcon.WARN} [harmonyos] 侧边内滑兜底返回失败: {swipe_err}")
 
     @allure.step("按键操作: 触发物理/软键盘按键")
     def press_keycode(self, keycode: int = 66, input_locator: Any = None) -> bool:

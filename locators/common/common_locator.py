@@ -80,6 +80,8 @@ class _CommonLoactroAndroid:
     )
 
     # 弹窗确认/积极按钮 (btn_positive / tv_confirm / btn_confirm)
+    DIALOG_OVERLAY = (AppiumBy.XPATH, "//*[@resource-id='android:id/alertTitle' or @resource-id='android:id/custom']")
+    MODAL_OVERLAY = (AppiumBy.XPATH, "//*[@resource-id='com.android.systemui:id/modal_container']")
     DIALOG_CONFIRM_BTN = (
         AppiumBy.XPATH,
         (

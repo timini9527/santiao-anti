@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 鸿蒙 NEXT 平台聊天“+”号扩展面板元素定位器 (HarmonyOS ArkUI 专享架构)
-优先使用 HosBy 原生文本/类型直查（TODO: 二级通话弹层需对照真机 DOM 复核）。
+已对照鸿蒙真机“+”号面板 DOM 校准（二级通话弹层待真机复核）。
 """
 from typing import Tuple
 
@@ -30,7 +30,7 @@ class _ChatPanelLocatorHos(_CommonLocatorHos):
     BTN_COLLECTION = HosBy.type_text("Text", "收藏")                                     # 收藏入口
     BTN_CARD = HosBy.type_text("Text", "名片")                                           # 名片入口
     BTN_LOCATION = HosBy.type_text("Text", "位置")                                       # 位置入口
-    BTN_VIDEO_CALL = HosBy.type_text("Text", "视频通话")                                 # 视频通话入口
+    BTN_VIDEO_CALL = HosBy.text_regex("^(视频聊天|视频通话)$", comp_type="Text")          # 视频聊天/视频通话入口
     BTN_ALBUM = HosBy.text_regex("^(图片|相册)$", comp_type="Text")                       # 图片/相册入口
     BTN_CAMERA = HosBy.type_text("Text", "拍摄")                                         # 拍摄入口
 

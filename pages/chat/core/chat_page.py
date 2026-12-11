@@ -337,21 +337,24 @@ class ChatPage(BasePage):
     # 聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮
     def click_add_button(self, is_open: bool = True) -> None:
         """
-        聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮
+        聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮（单次定位读取 checked 状态并复用句柄点击，避免重复查询）
         :param is_open: True 为展开面板，False 为收起/关闭面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作加号扩展按钮 (is_open={is_open})...")
-        is_checked = self.get_attribute(ChatLocator.ADD_BUTTON, 'checked') == 'true'
+        add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
+        if add_btn is None:
+            raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
+        is_checked = self.read_element_attr(add_btn, 'checked').lower() == 'true'
         if is_open:
             if not is_checked:
                 logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，展开其它功能元素")
-                self.click(ChatLocator.ADD_BUTTON, force_wait=True)
+                self.click_element(add_btn, desc="+ 号扩展按钮")
             else:
                 logger.info(f"{LogIcon.ACTION} + 号按钮已处于展开状态，无需重复点击")
         else:
             if is_checked:
                 logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，收起/关闭其它功能元素")
-                self.click(ChatLocator.ADD_BUTTON, force_wait=True)
+                self.click_element(add_btn, desc="+ 号扩展按钮")
             else:
                 logger.info(f"{LogIcon.ACTION} + 号按钮已处于关闭状态，无需重复点击")
 
@@ -588,20 +591,22 @@ class ChatPage(BasePage):
 
     # 消息状态-智能等待批量多媒体消息挂载并完成发送
     def wait_for_batch_media_send_completed(
-        self, 
+        self,
         expected_count: int,
-        msg_type: Literal['image', 'video'], 
-        timeout: int = 30
+        msg_type: Literal['image', 'video'],
+        timeout: int = 30,
+        pre_count: Optional[int] = None,
     ) -> bool:
         """
         消息状态-智能等待批量多媒体消息挂载并完成发送（工业级四重闭环保障）
         1. 页面守卫：确保回到聊天主页（输入框可见）
-        2. 挂载守卫：轮询等待屏幕内目标媒体开始挂载，最新消息变为目标媒体
+        2. 挂载守卫：轮询等待屏幕内目标媒体开始挂载，最新消息变为目标媒体（若提供 pre_count>0 则优先确认数量增长，防误命中历史旧媒体）
         3. 传输守卫：全局监控当前屏幕内所有发送中转圈(delivery_status)全部消失
         4. 防抖确认：持续 0.5s 无状态翻转，确保后端 ACK 完全持久化
         :param expected_count: 预期批量发送的消息数量
         :param msg_type: 'image' 或 'video'
         :param timeout: 最大超时时间(秒)
+        :param pre_count: 可选，发送前同方向同类型可见消息数；>0 时用于防止连跑场景瞬间误命中历史媒体
         :return: 是否全部就绪并发送成功
         """
         logger.info(f"{LogIcon.WAIT} [Media-Wait] 启动批量 {msg_type} × {expected_count} 消息就绪监控 (Max: {timeout}s)...")
@@ -615,14 +620,35 @@ class ChatPage(BasePage):
 
         # 2. 挂载守卫：等待最新消息确认为目标媒体，且至少有消息开始挂载
         mount_start = time.time()
+        need_count_growth = isinstance(pre_count, int) and pre_count > 0
         while time.time() - mount_start < min(12, timeout):
-            last_item = self.get_last_message_layout_item()
-            if last_item:
-                media_elems = self.find_child_elements(last_item, target_locator)
-                if media_elems:
+            if need_count_growth:
+                current_sent = self.get_message_elements(msg_type, side='sent', expect_missing=True)
+                if len(current_sent) > pre_count:
                     mounted = True
-                    logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} (耗时: {round(time.time() - mount_start, 2)}s)")
+                    logger.info(
+                        f"{LogIcon.SUCCESS} [Media-Wait] 检测到新增 {msg_type} 消息已挂载 "
+                        f"({pre_count} -> {len(current_sent)}, 耗时: {round(time.time() - mount_start, 2)}s)"
+                    )
                     break
+                # 兜底：若视口原本已铺满同类媒体导致总数不变，满 2.5s 且末行仍为目标媒体时放行
+                if time.time() - mount_start >= 2.5 and current_sent:
+                    last_item = self.get_last_message_layout_item()
+                    if last_item and self.find_child_elements(last_item, target_locator):
+                        mounted = True
+                        logger.info(
+                            f"{LogIcon.SUCCESS} [Media-Wait] 视口已满且末行确认为 {msg_type} "
+                            f"(耗时: {round(time.time() - mount_start, 2)}s)"
+                        )
+                        break
+            else:
+                last_item = self.get_last_message_layout_item()
+                if last_item:
+                    media_elems = self.find_child_elements(last_item, target_locator)
+                    if media_elems:
+                        mounted = True
+                        logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} (耗时: {round(time.time() - mount_start, 2)}s)")
+                        break
             time.sleep(0.3)
 
         if not mounted:
@@ -634,11 +660,13 @@ class ChatPage(BasePage):
         # 3. 传输守卫 + 防抖确认：监控当前聊天流内所有发送中转圈彻底清零
         quiescent_count = 0  # 连续静默采样计数
         last_log_time = time.time()
+        # 鸿蒙/iOS 外层已有 while 轮询，内层用单次探测避免 XPath/WDA 每次轮询被拉成双倍耗时；Android 保持 1s 维持既有弱网防抖窗口
+        status_probe_timeout: float = 0.1 if self._platform_name in ("harmonyos", "ios") else 1.0
 
         while time.time() - start_time < timeout:
             try:
                 # 获取当前屏幕上所有可能正在发送的图标
-                status_icons = self.find_elements(ChatLocator.FAIL_MSG, timeout=1, expect_missing=True) or []
+                status_icons = self.find_elements(ChatLocator.FAIL_MSG, timeout=status_probe_timeout, expect_missing=True) or []
                 
                 # 检查是否有处于展示态的发送中图标
                 in_flight = any(icon.is_displayed() for icon in status_icons)

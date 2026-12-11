@@ -2,6 +2,7 @@ import time
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.driver_factory import activate_driver_app, is_driver_app_in_foreground
 from core.logger_utils import logger, LogIcon
+from locators.common.album_locator import CommonAlbumLocator
 from locators.common.common_locator import CommonLocator
 from locators.home.home_locator import HomeLocator
 from locators.home.side_slip_locator import SideSlipLocator
@@ -130,13 +131,71 @@ class MainPage(BasePage):
             return False
         return True
 
-    def _step_back_harmonyos(self, timeout: float = 0.2) -> None:
+    def _step_back_harmonyos(self, timeout: float = 0.2, force_system_back: bool = False) -> None:
         """
-        鸿蒙单步归位回退：
-        1. 用 find_elements 单次快查顶部返回按钮（避开 find_element 5s XPath 内部轮询），命中直接点击；
-        2. 无顶部返回按钮时检测搜索覆盖层右下角 × / 取消按钮，直接点击关闭搜索覆盖层；
-        3. 仍未命中时回落系统返回。
+        鸿蒙单步归位回退（按 ArkUI 真实窗口层级从顶层浮层到常规页面栈逐级处理）：
+        1. 末轮破局开启时直接走系统返回，防止未知自定义遮罩导致原地空点死循环；
+        2. 优先拦截顶层 Dialog 弹窗（有取消/关闭钮则点击，无则直接系统返回，不碰底层页面）；
+        3. 其次拦截顶层 ModalPage 浮层（系统相册优先点关闭钮，其他模态页直接走系统返回）；
+        4. 再用 find_elements 单次快查常规子页顶部返回按钮；
+        5. 未命中时检测主页搜索覆盖层关闭按钮，仍未命中则回落系统返回。
         """
+        if force_system_back:
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 末轮启用系统返回破局，避免未知顶层遮罩阻断 UI 返回")
+            self.back(prefer_ui=False, timeout=timeout)
+            return
+
+        # 1. 顶层 Dialog 弹窗拦截（先原生 type 快查容器，无弹窗直接跳过，避免无谓查询按钮）
+        if self.find_elements(
+            CommonLocator.DIALOG_OVERLAY,
+            condition="presence",
+            timeout=0.1,
+            raise_exception=False,
+            expect_missing=True,
+        ):
+            dialog_cancel_els = self.find_elements(
+                CommonLocator.DIALOG_CANCEL_BTN,
+                condition="visibility",
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if dialog_cancel_els:
+                self.click_element(dialog_cancel_els[0], desc="弹窗取消/关闭按钮")
+                logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到顶层 Dialog 弹窗，已点击取消/关闭按钮退出")
+                if timeout > 0:
+                    time.sleep(timeout)
+                return
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到无取消键的顶层 Dialog，改走系统返回关闭")
+            self.back(prefer_ui=False, timeout=timeout)
+            return
+
+        # 2. 顶层 ModalPage 浮层拦截（覆盖系统相册、文件选择器、半屏 ActionSheet 等所有模态浮层）
+        if self.find_elements(
+            CommonLocator.MODAL_OVERLAY,
+            condition="presence",
+            timeout=0.1,
+            raise_exception=False,
+            expect_missing=True,
+        ):
+            picker_close_els = self.find_elements(
+                CommonAlbumLocator.TOP_IV_BACK_BTN,
+                condition="visibility",
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if picker_close_els:
+                self.click_element(picker_close_els[0], desc="系统相册关闭按钮")
+                logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到系统相册浮层，已点击关闭按钮退出")
+                if timeout > 0:
+                    time.sleep(timeout)
+                return
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 检测到顶层 ModalPage 浮层，跳过底层返回键改走系统返回")
+            self.back(prefer_ui=False, timeout=timeout)
+            return
+
+        # 3. 常规子页顶部 UI 返回按钮
         back_els = self.find_elements(
             CommonLocator.TOP_IV_BACK_BTN,
             condition="visibility",
@@ -151,6 +210,7 @@ class MainPage(BasePage):
                 time.sleep(timeout)
             return
 
+        # 4. 主页搜索覆盖层关闭按钮（保持在常规返回键之后，避免普通子页额外执行 XPath）
         cancel_els = self.find_elements(
             HomeLocator.SEARCH_CANCEL,
             condition="visibility",
@@ -165,6 +225,7 @@ class MainPage(BasePage):
                 time.sleep(timeout)
             return
 
+        # 5. 系统返回兜底
         self.back(prefer_ui=False, timeout=timeout)
 
     def go_to_main_page(self, timeout: float = 0.8, raise_exception: bool = False, max_retries: int = 5) -> bool:
@@ -199,7 +260,10 @@ class MainPage(BasePage):
                         return True
                     continue
                 if self._platform_name == "harmonyos":
-                    self._step_back_harmonyos(timeout=0.2)
+                    self._step_back_harmonyos(
+                        timeout=0.2,
+                        force_system_back=(step == max_retries - 1 and max_retries > 1),
+                    )
                 else:
                     self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):

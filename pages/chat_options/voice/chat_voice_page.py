@@ -12,6 +12,19 @@ class ChatVoicePage(ChatPage):
     负责处理聊天页面下的语音相关功能：例如按住说话、试听、取消、听筒外放切换等
     """
 
+    def ensure_voice_input_mode(self) -> None:
+        """幂等切换至语音输入态（若已处于“按住说话”态则跳过点击，避免重跑时反向切回文字框）。"""
+        if self.is_element_exist(ChatVoiceLocator.VOICE_PRESS_BUTTON, timeout=0.5, expect_missing=True):
+            logger.info(f"{LogIcon.SUCCESS} 当前已处于语音输入态，无需重复切换")
+            return
+        self.click_voice_button()
+
+    def restore_text_input_mode(self) -> None:
+        """若当前仍处于语音输入态则切回文字输入态，避免影响同会话后续依赖输入框的用例。"""
+        if self.is_element_exist(ChatVoiceLocator.VOICE_PRESS_BUTTON, timeout=0.5, expect_missing=True):
+            logger.info(f"{LogIcon.ACTION} 检测到仍处于语音输入态，切换回文字输入态")
+            self.click_voice_button()
+
     # 点击按住说话按钮
     def click_voice_press_button(self) -> None:
         """点击聊天页面底部的按住说话按钮，进入语音录制模式"""
@@ -306,7 +319,14 @@ class ChatVoicePage(ChatPage):
         logger.info(f"{LogIcon.CAMERA} [{role}] 准备获取语音消息列表快照...")
         try:
             side = 'sent' if role == 'sender' else 'received'
+            # 发送后若已有历史语音，首次查询可能瞬间命中旧气泡；为 expect_sent=True 增加短轮询等待新气泡上屏
+            deadline = time.monotonic() + (3.0 if expect_sent else 0.0)
             elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
+            while expect_sent and time.monotonic() < deadline:
+                if elems and len(elems) > pre_snapshot["count"]:
+                    break
+                time.sleep(0.3)
+                elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
             if not elems:
                 logger.info(f"{LogIcon.CAMERA} [{role}] 语音消息列表快照：当前无消息（count=0）")
                 return {"count": 0, "last_elem_id": None}
@@ -334,7 +354,14 @@ class ChatVoicePage(ChatPage):
         logger.info(f"{LogIcon.FIND} 验证语音消息显示: expected={expected_time}s, expect_sent={expect_sent}, role={role}...")
         try:
             side = 'sent' if role == 'sender' else 'received'
+            # 发送后若已有历史语音，首次查询可能瞬间命中旧气泡；为 expect_sent=True 增加短轮询等待新气泡上屏
+            deadline = time.monotonic() + (3.0 if expect_sent else 0.0)
             elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
+            while expect_sent and time.monotonic() < deadline:
+                if elems and len(elems) > pre_snapshot["count"]:
+                    break
+                time.sleep(0.3)
+                elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
             if not elems:
                 if expect_sent:
                     logger.error(f"{LogIcon.FAIL} 验证失败：消息列表为空，未找到任何语音消息气泡")

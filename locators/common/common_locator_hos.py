@@ -82,6 +82,10 @@ class _CommonLocatorHos:
     # --------------------------------------------------------------------------
     # 4. 通用弹窗与对话框交互 (Dialogs & Confirm/Cancel Buttons)
     # --------------------------------------------------------------------------
+    # 顶层浮层容器原生类型直查（用于归位退栈前识别模态遮挡，避免误点底层返回键）
+    DIALOG_OVERLAY = HosBy.type_only("Dialog")
+    MODAL_OVERLAY = HosBy.type_only("ModalPage")
+
     # 二次弹窗
     DIALOG_ID = "//Dialog/Column/Stack/Column"
     DIALOG_CONTAINER = (AppiumBy.XPATH, f"//Dialog/Column/Stack/Column")
