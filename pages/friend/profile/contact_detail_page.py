@@ -141,18 +141,40 @@ class ContactDetailPage(CommonPage):
     # ======================================================================
     # 资料详情页 - 验证当前是否在资料详情页
     def verify_is_on_detail_page(self, card_info: dict, msgType: Literal['friend', 'group'] = 'friend') -> bool:
-        """ 验证当前是否在资料详情页 """
+        """验证当前是否在资料详情页（好友模式兼容已设备注名：主标题 tv_name 或昵称行 tv_small_name 任一命中即可）。"""
         self.wait_for_detail_page_load()
 
         if msgType == 'friend':
-            nickName = self.get_raw_nickname()
+            expected_name = str(card_info.get('name', '')).strip()
+            expected_st_id = str(card_info.get('stId', '')).strip()
+            display_name = self.get_raw_nickname()
+            small_nickname = ""
+            name_matched = bool(expected_name) and expected_name in display_name
+            if not name_matched:
+                raw_small = self.get_attribute(
+                    ContactDetailLocator.INFO_NICKNAME,
+                    "text",
+                    timeout=1,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                small_nickname = self.clean_ui_text(raw_small)
+                name_matched = bool(expected_name) and expected_name in small_nickname
+
             stId = self.get_st_id()
-            if card_info['name'] in nickName and card_info['stId'] in stId:
-                logger.info(f"{LogIcon.SUCCESS} 资料详情页(好友) - 页面信息匹配成功")
+            st_id_matched = (not expected_st_id) or (expected_st_id in stId)
+            if name_matched and st_id_matched:
+                logger.info(
+                    f"{LogIcon.SUCCESS} 资料详情页(好友) - 页面信息匹配成功 "
+                    f"(主标题={display_name!r}, 昵称行={small_nickname!r}, stId={stId!r})"
+                )
                 return True
-            else:
-                logger.error(f"{LogIcon.FAIL} 资料详情页(好友) - 页面信息匹配失败，预期: {card_info['name']}, {card_info.get('stId', '')}, 实际: {nickName}, {stId}")
-                return False
+            logger.error(
+                f"{LogIcon.FAIL} 资料详情页(好友) - 页面信息匹配失败，"
+                f"预期: name={expected_name!r}, stId={expected_st_id!r}；"
+                f"实际: 主标题={display_name!r}, 昵称行={small_nickname!r}, stId={stId!r}"
+            )
+            return False
         elif msgType == 'group':
             group_name = ChatContactCardPage(self.driver).get_group_name()
             if card_info['name'] in group_name:

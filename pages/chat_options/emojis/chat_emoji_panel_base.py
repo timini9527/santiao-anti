@@ -53,9 +53,19 @@ class ChatEmojiPanelBase(BasePage):
 
     # 打开表情包商店
     def open_emoji_store(self) -> None:
-        """  打开表情包商店   """
+        """打开表情包商店（Android 兼容新版 Tab 0 先弹出表情搜索页、再点击右侧商店按钮进入）。"""
         logger.info(f"{LogIcon.ACTION} emoji_panel 准备打开表情包商店...")
         self.click(ChatEmojiLocator.EMOJI_STORE)
+        if self._platform_name == "android":
+            search_store_btn = self.find_element(
+                ChatEmojiLocator.EMOJI_SEARCH_STORE_BTN,
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if search_store_btn is not None:
+                logger.info(f"{LogIcon.ACTION} [android] 检测到新版表情搜索页，点击右侧【表情商店】按钮进入商店...")
+                self.click_element(search_store_btn, desc="表情搜索页右侧表情商店按钮")
         logger.info(f"{LogIcon.ACTION} emoji_panel 打开表情包商店完成")
 
     # 打开管理表情包设置
@@ -143,13 +153,29 @@ class ChatEmojiPanelBase(BasePage):
 
     # 循环尝试返回表情包面板页面
     def back_to_emoji_page(self, max_retry: int = 10) -> None:
-        """  返回表情包页面   """
+        """返回表情包页面（Android 若停留在新版表情搜索半屏页则优先点击关闭按钮退出）。"""
         logger.info(f"{LogIcon.ACTION} emoji_panel 尝试返回表情包面板页面")
         while max_retry > 0:
+            if self._platform_name == "android":
+                close_search_btn = self.find_element(
+                    ChatEmojiLocator.EMOJI_SEARCH_CLOSE,
+                    timeout=0.5,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                if close_search_btn is not None:
+                    logger.info(f"{LogIcon.ACTION} [android] 检测到表情搜索页，点击关闭按钮返回表情面板...")
+                    self.click_element(close_search_btn, desc="关闭表情搜索按钮")
+                    max_retry -= 1
+                    if len(self.find_elements(ChatEmojiLocator.EMOJI_PANEL_CONTAINER, timeout=1, expect_missing=True)) > 0:
+                        logger.info(f"{LogIcon.ACTION} emoji_panel 成功返回表情包页面")
+                        return
+                    continue
+
             logger.info(f"{LogIcon.ACTION} 执行返回操作...")
             self.back()
             max_retry -= 1
-            if len(self.find_elements(ChatEmojiLocator.EMOJI_PANEL_CONTAINER)) > 0:
+            if len(self.find_elements(ChatEmojiLocator.EMOJI_PANEL_CONTAINER, timeout=1, expect_missing=True)) > 0:
                 logger.info(f"{LogIcon.ACTION} emoji_panel 成功返回表情包页面")
                 return
             
@@ -169,11 +195,11 @@ class ChatEmojiPanelBase(BasePage):
 
     # [内部方法] 绝对坐标点击（用于精准点击表情）
     def _click_single_emoji(self, element: WebElement) -> None:
-        """ 计算坐标并点击指定的表情元素 """
+        """计算表情元素中心坐标并点击（避免左上边缘偏移误触）。"""
         rect = self.get_element_rect(element)
-        click_x = rect['x'] + 5
-        click_y = rect['y'] + 5
-        logger.info(f"{LogIcon.ACTION} 准备点击表情，坐标: ({click_x}, {click_y})")
+        click_x = rect['x'] + max(rect.get('width', 0) // 2, 5)
+        click_y = rect['y'] + max(rect.get('height', 0) // 2, 5)
+        logger.info(f"{LogIcon.ACTION} 准备点击表情中心，坐标: ({click_x}, {click_y})")
         self.click_by_coordinate(click_x, click_y)
 
     # [内部方法] 动态对齐滑动（用于滑动表情）

@@ -21,9 +21,9 @@ class _ChatImageLocatorAndroid(_MediaSelectLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatImageLocator(
-    _ChatImageLocatorHos,
     _ChatImageLocatorAndroid,
     _ChatImageLocatorIos,
+    _ChatImageLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端聊天图片相册与图片气泡定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

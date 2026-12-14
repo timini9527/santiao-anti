@@ -1,15 +1,19 @@
 import re
 import time
-from typing import List, Tuple, Optional
+from typing import List, Literal, Optional, Tuple
 from selenium.webdriver.remote.webelement import WebElement
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from locators.chat_options.location.chat_position_locator import ChatPositionLocator
+from locators.common.common_locator import CommonLocator
 from pages.chat.core.chat_panel_page import ChatPanelPage
 
 
 class ChatPositionPage(ChatPage):
     """聊天面板-位置发送与定位相关页面对象"""
+
+    # 第三方地图服务达到调用上限时的业务提示文案（非 App 缺陷）
+    MAP_QUOTA_LIMIT_TOAST: str = "太快了，休息一下吧！"
 
     # 聊天页面位置 - 点击位置图标进入位置选择页面
     def click_location_button(self) -> None:
@@ -35,9 +39,10 @@ class ChatPositionPage(ChatPage):
 
     # 聊天页面位置 - 点击定位当前所在位置
     def click_current_location_button(self) -> None:
-        """聊天页面位置 - 点击定位当前所在位置"""
+        """聊天页面位置 - 点击定位当前所在位置并短暂等待地图回中与 POI 刷新稳定"""
         logger.info(f"{LogIcon.ACTION} 准备点击定位当前所在位置按钮...")
         self.click(ChatPositionLocator.LOCATION_BUTTON)
+        time.sleep(0.5)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 点击定位当前所在位置完成")
     
     # 聊天页面位置 - 获取地图上定位的图标
@@ -122,12 +127,57 @@ class ChatPositionPage(ChatPage):
         ChatPanelPage(self.driver).click_location()
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 打开面板进入位置选择页面完成")
 
+    # 聊天页面位置 - 检测是否触发地图服务使用上限提示
+    def is_map_quota_limited(self, timeout: float = 0.15) -> bool:
+        """检测页面是否弹出地图配额上限提示（太快了，休息一下吧！），静默零异常。"""
+        return bool(
+            self.find_elements(
+                CommonLocator.get_element_by_text(self.MAP_QUOTA_LIMIT_TOAST, exact=False),
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+        )
+
+    # 聊天页面位置 - 等待位置选择页 POI 列表加载完成（即时识别地图配额上限）
+    def wait_for_location_page_load(self, timeout: int = 10) -> Literal["loaded", "quota_limited", "timeout"]:
+        """
+        等待位置选择页面及 POI 列表加载就绪：
+        - 'loaded': POI 列表正常渲染，可选点发送；
+        - 'quota_limited': 捕获到地图配额上限提示（太快了，休息一下吧！），由用例层按环境限制跳过；
+        - 'timeout': 超时未加载出 POI 且未捕获上限提示，视为异常失败。
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.find_elements(
+                ChatPositionLocator.LOCATION_TITLE,
+                timeout=0.3,
+                raise_exception=False,
+                expect_missing=True,
+            ):
+                logger.info(f"{LogIcon.SUCCESS} 位置选择页 POI 列表已就绪")
+                return "loaded"
+            if self.is_map_quota_limited(timeout=0.15):
+                logger.warning(
+                    f"{LogIcon.WARN} 检测到地图服务上限提示【{self.MAP_QUOTA_LIMIT_TOAST}】，"
+                    f"当前第三方地图配额已耗尽，停止继续等待 POI"
+                )
+                return "quota_limited"
+            time.sleep(0.2)
+
+        logger.warning(f"{LogIcon.WARN} 位置选择页在 {timeout}s 内未加载出 POI 列表")
+        return "timeout"
+
     # 聊天页面位置 - 获取位置标题和详细标题
     def get_selected_location_info(self) -> tuple[Optional[str], Optional[str]]:
-        """聊天页面位置 - 获取位置标题和详细标题（默认第一个位置）"""
+        """聊天页面位置 - 获取位置标题和详细标题（默认第一个位置，若恰逢刷新为空则短暂重试一次）"""
         logger.info(f"{LogIcon.FIND} 获取位置标题和详细标题...")
         location_title = self.get_location_title()
         location_detail_title = self.get_location_detail_title()
+        if not location_title or not location_detail_title:
+            time.sleep(0.5)
+            location_title = self.get_location_title()
+            location_detail_title = self.get_location_detail_title()
         if not location_title and not location_detail_title:
             logger.error(f"{LogIcon.FAIL} 聊天页面位置 - 未获取到位置标题或详细标题")
             return None, None

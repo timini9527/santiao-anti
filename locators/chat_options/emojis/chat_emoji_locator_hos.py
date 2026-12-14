@@ -14,13 +14,13 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
 
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
-    # 顶部菜单 Tab 栏
-    EMOJI_TOP_MENU = (AppiumBy.XPATH, "//NavDestination//Scroll/Row")                    # 表情面板顶部 Tab 容器
+    # 顶部菜单 Tab 栏（兼容固定 Tab 的 Image 与已下载表情包 Tab 的 Stack 占位）
+    EMOJI_TOP_MENU = (AppiumBy.XPATH, "//NavDestination//Scroll/Row")                               # 表情面板顶部 Tab 容器
     EMOJI_TOP_MENU_ITEM_ID = "__EmojiTabItem__"
-    EMOJI_TOP_MENU_ITEM = (AppiumBy.XPATH, "//NavDestination//Scroll/Row//Image")        # 顶部 Tab 项列表
+    EMOJI_TOP_MENU_ITEM = (AppiumBy.XPATH, "//NavDestination//Scroll/Row/Column[@clickable='true']") # 顶部全部 Tab 项列表
 
     # 表情包商店 (Tab 0)
-    EMOJI_STORE = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row//Image)[1]")           # 表情商店入口
+    EMOJI_STORE = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row/Column[@clickable='true'])[1]")   # 表情商店入口
     TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN                                  # 左上角返回按钮
     TOP_IV_ACTION_BTN = _CommonLocatorHos.TOP_IV_ACTION_BTN                              # 右上角设置按钮
     TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                                        # 表情包商店标题
@@ -45,7 +45,7 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
     MY_EMOJI = HosBy.type_text("Text", "我的表情")                                       # 我的表情入口
 
     # 收藏表情包管理 (Tab 1)
-    EMOJI_MANAGE = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row//Image)[2]")          # 收藏表情 Tab
+    EMOJI_MANAGE = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row/Column[@clickable='true'])[2]")  # 收藏表情 Tab
     COLLECT_EMOJI_ID = "__CollectEmoji__"
     COLLECT_EMOJI_PKG_ITEM = (AppiumBy.XPATH, "//Grid/GridItem//Image")                  # 收藏表情项
     COLLECT_RECYCLER = HosBy.type_only("Grid")                                           # 收藏表情列表框
@@ -57,35 +57,38 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
     COLLECT_DEL_CANCEL_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN                         # 二次删除取消
 
     # 基础小表情 (Tab 2)
-    EMOJI_BTN_ID = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row//Image)[3]")          # 基础小表情 Tab
-    EMOJI_PANEL_CONTAINER = HosBy.type_only("Swiper")                                    # 表情面板主容器
-    EMOJI_PANEL_OUT = EMOJI_PANEL_CONTAINER                                              # 外部框
-    EMOJI_PANEL_IN = HosBy.type_only("Scroll")                                           # 内部滚动框
+    EMOJI_BTN_ID = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row/Column[@clickable='true'])[3]")  # 基础小表情 Tab
+    EMOJI_PANEL_CONTAINER = HosBy.type_only("Swiper")                                               # 表情面板主容器
+    EMOJI_PANEL_OUT = EMOJI_PANEL_CONTAINER                                                         # 外部框
+    EMOJI_PANEL_IN = (AppiumBy.XPATH, "//Swiper//Scroll")                                           # 内部滚动框（隔离顶部 Tab Scroll）
     EMOJI_ID = "__EmojiItem__"
-    EMOJI_ITEM = (AppiumBy.XPATH, "//Grid/GridItem//Image")                              # 单个表情图标
+    EMOJI_ITEM = (AppiumBy.XPATH, "//Swiper//Grid/GridItem")                                        # 单个表情/贴图项（兼容贴图 Stack 占位与基础表情 Image）
     EMOJI_RECENT_ID = "__HistoryEmojis__"
-    EMOJI_RECENT = (AppiumBy.XPATH, "//Column[Text[@text='最近使用']]//Grid")            # 最近使用框
-    EMOJI_RECENT_ITEM_IN = (AppiumBy.XPATH, "//Column[Text[@text='最近使用']]//GridItem//Image")
-    EMOJI_RECENT_ITEM_OUT = (AppiumBy.XPATH, "//Column[Text[@text='最近使用']]//GridItem")
+    EMOJI_RECENT = (AppiumBy.XPATH, "//Text[@text='最近使用']/following-sibling::Grid[1]")          # 最近使用框
+    EMOJI_RECENT_ITEM_IN = (AppiumBy.XPATH, "//Text[@text='最近使用']/following-sibling::Grid[1]/GridItem/Image")
+    EMOJI_RECENT_ITEM_OUT = (AppiumBy.XPATH, "//Text[@text='最近使用']/following-sibling::Grid[1]/GridItem")
     EMOJI_ALL_ID = "__AllEmojis__"
-    EMOJI_ALL = (AppiumBy.XPATH, "//Column[Text[@text='所有表情']]//Grid")               # 所有表情框
-    EMOJI_ALL_ITEM_OUT = (AppiumBy.XPATH, "//Column[Text[@text='所有表情']]//GridItem")
-    EMOJI_ALL_FIRST_ITEM_OUT = (AppiumBy.XPATH, "(//Column[Text[@text='所有表情']]//GridItem)[1]")
-    EMOJI_ALL_ITEM_IN = (AppiumBy.XPATH, "//Column[Text[@text='所有表情']]//GridItem//Image")
+    EMOJI_ALL = (AppiumBy.XPATH, "//Text[@text='所有表情']/following-sibling::Grid[1]")             # 所有表情框
+    EMOJI_ALL_ITEM_OUT = (AppiumBy.XPATH, "//Text[@text='所有表情']/following-sibling::Grid[1]/GridItem")
+    EMOJI_ALL_FIRST_ITEM_OUT = (AppiumBy.XPATH, "(//Text[@text='所有表情']/following-sibling::Grid[1]/GridItem)[1]")
+    EMOJI_ALL_ITEM_IN = (AppiumBy.XPATH, "//Text[@text='所有表情']/following-sibling::Grid[1]/GridItem/Image")
     EMOJI_PANEL_OUT_FRAME = EMOJI_ALL_ITEM_OUT
-    EMOJI_DEL_BTN = (AppiumBy.XPATH, "//NavDestination//Stack/Image[last()]")            # 删除表情按钮（待真机复核）
+    EMOJI_DEL_BTN = (AppiumBy.XPATH, "//Swiper/Stack/Row[@clickable='true']")                       # 悬浮删除表情按钮
 
     # 已下载表情包
     EMOJI_PACKAGE_ITEM = EMOJI_TOP_MENU_ITEM                                             # 顶部所有表情包 Tab
     EMOJI_PACKAGE_TITLE = (AppiumBy.XPATH, "//Swiper//Column/Text[1]")                   # 表情包标题
     EMOJI_PACKAGE_CONTAINER = HosBy.type_only("Grid")                                    # 表情包贴图容器
 
-    # 聊天消息列表中的大表情包（与图片共用气泡定位）
-    EMOJI_PACKAGE_MSG_ID = _ChatLocatorHos.IMAGE_ID
-    CHAT_EMOJI_PACKAGE = _ChatLocatorHos.IMAGE_ITEM                                      # 表情包气泡列表
-    CHAT_EMOJI_LAST_PACKAGE = (                                                          # 最后一条表情包气泡
+    # 聊天消息列表中的大表情包（独立于普通图片 __Common__/Stack/Image 与头像双层 Stack，兼容收发双侧）
+    EMOJI_PACKAGE_MSG_ID = "__EmojiPackageBubble__"
+    CHAT_EMOJI_PACKAGE = (                                                                          # 表情包气泡列表
         AppiumBy.XPATH,
-        f"({_ChatLocatorHos.IMAGE_ITEM[1]})[last()]",
+        "//ListItem/Column/Column/Row[./Stack//Image]/Column//Stack[@clickable='true']/Stack/Stack/__Common__/Image",
+    )
+    CHAT_EMOJI_LAST_PACKAGE = (                                                                     # 最后一条表情包气泡
+        AppiumBy.XPATH,
+        f"({CHAT_EMOJI_PACKAGE[1]})[last()]",
     )
 
     # 常量区

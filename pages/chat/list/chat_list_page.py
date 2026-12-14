@@ -182,6 +182,38 @@ class ChatListPage(ChatPage):
                 logger.error(f"{LogIcon.FAIL} 使用 {result_locator} 点击搜索结果失败: {e}")
         # 场景 B：默认复用名称匹配逻辑去点击
         else:
+            if self._platform_name == "android":
+                # Android 搜索结果浮层覆盖在首页之上，且 VIP 联系人文本在 tv_name 子 TextView 中并带 \ufffc 徽标占位符；
+                # 限定在 rv_search_results 内查候选节点，再用 clean_ui_text 过滤 \ufffc 后按 exact/partial 精准命中
+                search_result_loc = HL.get_search_result_by_name(chat_name)
+                candidates = self.find_elements(
+                    search_result_loc,
+                    condition="visibility",
+                    timeout=max(timeout, 3),
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+                target_clean = self.clean_ui_text(chat_name.strip())
+                matched_elem = None
+                for cand in candidates:
+                    try:
+                        cand_text = self.clean_ui_text(self.read_element_attr(cand, "text").strip())
+                        if (match_type == "exact" and cand_text == target_clean) or (
+                            match_type == "partial" and target_clean in cand_text
+                        ):
+                            matched_elem = cand
+                            break
+                    except FATAL_DRIVER_EXCEPTIONS:
+                        raise
+                    except Exception:
+                        continue
+                if matched_elem is not None:
+                    logger.info(f"{LogIcon.ACTION} [Android 搜索] 命中搜索结果条目，点击进入: 【{chat_name}】...")
+                    self.click_element(matched_elem, desc=f"搜索结果会话 {chat_name}")
+                    self.wait_for_chat_page_load()
+                    logger.info(f"{LogIcon.SUCCESS} 在 Android 搜索结果中成功进入: {chat_name}")
+                    return
+
             if self.enter_session(chat_name, match_type=match_type, timeout=timeout):
                 logger.info(f"{LogIcon.SUCCESS} 在搜索列表中找到并成功进入: {chat_name}")
                 return

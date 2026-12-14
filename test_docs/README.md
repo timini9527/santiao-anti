@@ -31,19 +31,18 @@
 | 4 | **聊天设置** | `test_chat_search.py` | [聊天设置](02_单聊与会话消息(chat)/【聊天设置】test_chat_search.md) | `7` |
 | 5 | **聊天模块-单聊设置** | `test_chat_setting.py` | [聊天模块-单聊设置](02_单聊与会话消息(chat)/【聊天模块-单聊设置】test_chat_setting.md) | `5` |
 
-### 📂 03_聊天多媒体附件(chat_options) `[共 9 个功能模块 / 50 个测试用例]`
+### 📂 03_聊天多媒体附件(chat_options) `[共 8 个功能模块 / 159 个测试用例]`
 
 | 序号 | 业务功能模块 (Feature) | 原始代码脚本 | 业务用例文档 (点击直达) | 核心用例数 |
 | :---: | :--- | :--- | :--- | :---: |
 | 1 | **聊天面板-名片** | `test_contact_card.py` | [聊天面板-名片](03_聊天多媒体附件(chat_options)/【聊天面板-名片】test_contact_card.md) | `5` |
 | 2 | **聊天面板-表情** | `test_chat_basic_emoji.py` | [聊天面板-表情](03_聊天多媒体附件(chat_options)/【聊天面板-表情】test_chat_basic_emoji.md) | `3` |
-| 3 | **聊天面板-表情包** | `test_chat_emoji_collection.py` | [聊天面板-表情包](03_聊天多媒体附件(chat_options)/【聊天面板-表情包】test_chat_emoji_collection.md) | `2` |
-| 4 | **聊天面板-表情包** | `test_chat_emoji_store.py` | [聊天面板-表情包](03_聊天多媒体附件(chat_options)/【聊天面板-表情包】test_chat_emoji_store.md) | `3` |
-| 5 | **聊天面板-文件** | `test_file.py` | [聊天面板-文件](03_聊天多媒体附件(chat_options)/【聊天面板-文件】test_file.md) | `9` |
-| 6 | **聊天面板-图片** | `test_images.py` | [聊天面板-图片](03_聊天多媒体附件(chat_options)/【聊天面板-图片】test_images.md) | `6` |
-| 7 | **聊天面板-位置** | `test_position.py` | [聊天面板-位置](03_聊天多媒体附件(chat_options)/【聊天面板-位置】test_position.md) | `10` |
-| 8 | **聊天面板-视频** | `test_videos.py` | [聊天面板-视频](03_聊天多媒体附件(chat_options)/【聊天面板-视频】test_videos.md) | `6` |
-| 9 | **聊天面板-语音** | `test_voice.py` | [聊天面板-语音](03_聊天多媒体附件(chat_options)/【聊天面板-语音】test_voice.md) | `6` |
+| 3 | **聊天面板-表情包** | `test_chat_emoji_store.py` / `test_chat_emoji_collection.py` | [聊天面板-表情包](03_聊天多媒体附件(chat_options)/【聊天面板-表情包】test_chat_emoji_package.md) | `114` |
+| 4 | **聊天面板-文件** | `test_file.py` | [聊天面板-文件](03_聊天多媒体附件(chat_options)/【聊天面板-文件】test_file.md) | `9` |
+| 5 | **聊天面板-图片** | `test_images.py` | [聊天面板-图片](03_聊天多媒体附件(chat_options)/【聊天面板-图片】test_images.md) | `6` |
+| 6 | **聊天面板-位置** | `test_position.py` | [聊天面板-位置](03_聊天多媒体附件(chat_options)/【聊天面板-位置】test_position.md) | `10` |
+| 7 | **聊天面板-视频** | `test_videos.py` | [聊天面板-视频](03_聊天多媒体附件(chat_options)/【聊天面板-视频】test_videos.md) | `6` |
+| 8 | **聊天面板-语音** | `test_voice.py` | [聊天面板-语音](03_聊天多媒体附件(chat_options)/【聊天面板-语音】test_voice.md) | `6` |
 
 ### 📂 04_群聊体系与群助手(groups) `[共 16 个功能模块 / 65 个测试用例]`
 

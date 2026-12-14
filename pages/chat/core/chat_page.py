@@ -97,10 +97,11 @@ class ChatPage(BasePage):
         self.click(ChatLocator.TOP_IV_BACK_BTN)
 
     # 聊天信息-获取顶部聊天对象昵称
-    def get_top_name(self) -> str:
-        """聊天信息-获取顶部聊天对象昵称"""
+    def get_top_name(self) -> Optional[str]:
+        """聊天信息-获取顶部聊天对象昵称（自动清洗 VIP 图标占位符等不可见字符）"""
         logger.info(f"{LogIcon.ACTION} 获取顶部聊天对象昵称")
-        name = self.get_attribute(ChatLocator.TOP_USER_NAME_XPATH, 'text')
+        raw_name = self.get_attribute(ChatLocator.TOP_USER_NAME_XPATH, 'text')
+        name = self.clean_ui_text(raw_name)
         if not name:
             logger.error(f"{LogIcon.FAIL} 未获取到聊天对象昵称")
             return None
@@ -217,11 +218,15 @@ class ChatPage(BasePage):
 
     # 聊天输入-清空文本输入框中的内容
     def clear_input_text(self) -> None:
-        """聊天输入-清空文本输入框中的内容"""
+        """聊天输入-清空文本输入框中的内容（鸿蒙下同步检测富文本小表情图标）"""
         logger.info(f"{LogIcon.ACTION} 清空输入框中的数据")
         input_elem = self.find_element(ChatLocator.TEXT_INPUT)
         if input_elem is not None:
-            self.clear_input_element(input_elem)
+            has_hos_emoji = (
+                self._platform_name == "harmonyos"
+                and bool(self.find_elements(ChatLocator.INPUT_EMOJI_IMAGE, timeout=0.5, expect_missing=True))
+            )
+            self.clear_input_element(input_elem, force_select_all=has_hos_emoji)
 
     # 聊天输入-获取当前文本输入框中的内容
     def get_input_text(self) -> str:
@@ -1120,18 +1125,131 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.FIND} 获取已发送消息内容: {content}")
         return content
 
+    # 基础小表情-跨端校验输入框已成功键入小表情（鸿蒙检查 RichEditor 内 ImageSpan，Android/iOS 读取表情代号文本）
+    def verify_basic_emoji_in_input(self, expected_count: int = 1, timeout: int = 3) -> tuple[bool, str]:
+        """
+        跨端校验输入框中是否已键入预期数量的基础小表情。
+        - HarmonyOS：ArkUI RichEditor 将小表情渲染为内嵌 <Image>，text 属性恒为空，校验内嵌图标数量；
+        - Android / iOS：读取输入框表情代号文本并校验非空。
+        :param expected_count: 预期键入的小表情数量（鸿蒙严格校验个数）
+        :param timeout: 等待输入框渲染超时时间（秒）
+        :return: (是否校验通过, 输入框代号文本；鸿蒙返回空串)
+        """
+        if self._platform_name == "harmonyos":
+            start_time = time.time()
+            actual_count = 0
+            while time.time() - start_time < timeout:
+                emoji_imgs = self.find_elements(
+                    ChatLocator.INPUT_EMOJI_IMAGE,
+                    timeout=0.5,
+                    expect_missing=True,
+                )
+                actual_count = len(emoji_imgs)
+                if actual_count >= expected_count:
+                    break
+                time.sleep(0.2)
+            logger.info(
+                f"{LogIcon.FIND} [harmonyos] 输入框富文本小表情图标数: actual={actual_count}, expected={expected_count}"
+            )
+            return actual_count == expected_count, ""
+
+        input_text = self.get_input_text()
+        return bool(input_text), input_text
+
+    # 基础小表情-跨端校验最新一条消息气泡已上屏并发送成功
+    def verify_last_basic_emoji_sent(
+        self,
+        expected_text: str = "",
+        expected_count: int = 1,
+        timeout: int = 10,
+    ) -> tuple[bool, str]:
+        """
+        跨端校验最新一条基础小表情消息已挂载至列表末尾且发送成功。
+        - HarmonyOS：校验末条气泡内富文本 <Text>/<Image> 图标个数 == expected_count 且发送成功；
+        - Android / iOS：校验末条气泡文本 == expected_text 且发送成功。
+        :param expected_text: Android / iOS 预期的表情代号文本
+        :param expected_count: HarmonyOS 预期的小表情图标个数
+        :param timeout: 等待气泡挂载与发送完成超时时间（秒）
+        :return: (是否校验通过, 实际结果描述或文本)
+        """
+        start_time = time.time()
+        if self._platform_name == "harmonyos":
+            actual_count = 0
+            mounted = False
+            while time.time() - start_time < timeout:
+                try:
+                    last_item = self.get_last_message_layout_item()
+                    if last_item is not None:
+                        emoji_imgs = self.find_child_elements(last_item, ChatLocator.BUBBLE_EMOJI_IMAGE)
+                        actual_count = len(emoji_imgs)
+                        if actual_count == expected_count:
+                            mounted = True
+                            break
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
+                except Exception:
+                    pass
+                time.sleep(0.3)
+            if not mounted:
+                logger.error(
+                    f"{LogIcon.FAIL} [harmonyos] 超时 {timeout}s 未检测到末条基础小表情气泡挂载 "
+                    f"(actual_count={actual_count}, expected={expected_count})"
+                )
+                return False, f"emoji_images={actual_count}"
+            is_sent = self.wait_for_last_message_send_status(timeout=timeout)
+            logger.info(
+                f"{LogIcon.SUCCESS if is_sent else LogIcon.FAIL} "
+                f"[harmonyos] 末条基础小表情气泡校验: count={actual_count}, sent={is_sent}"
+            )
+            return is_sent, f"emoji_images={actual_count}"
+
+        actual_text = ""
+        mounted = False
+        while time.time() - start_time < timeout:
+            try:
+                last_item = self.get_last_message_layout_item()
+                if last_item is not None:
+                    text_elems = self.find_child_elements(last_item, ChatLocator.MESSAGE_CONTENT_ITEM)
+                    if text_elems:
+                        actual_text = self.read_element_attr(text_elems[-1], "text")
+                        if actual_text == expected_text:
+                            mounted = True
+                            break
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception:
+                pass
+            time.sleep(0.3)
+        if not mounted:
+            logger.error(
+                f"{LogIcon.FAIL} 超时 {timeout}s 未匹配到末条基础小表情文本气泡 "
+                f"(actual={actual_text!r}, expected={expected_text!r})"
+            )
+            return False, actual_text
+        is_sent = self.wait_for_last_message_send_status(timeout=timeout)
+        return is_sent, actual_text
+
     # 媒体消息-验证连续发送的多条媒体消息数量与描述文本
-    def verify_batch_sent_messages(self, expected_count: int, msg_type: Literal['image', 'video'], expect_text: str = "", max_slide: int = 5) -> tuple[int, bool, int]:
+    def verify_batch_sent_messages(
+        self,
+        expected_count: int,
+        msg_type: Literal['image', 'video'],
+        expect_text: str = "",
+        max_slide: int = 5,
+        wait_completed: bool = True,
+    ) -> tuple[int, bool, int]:
         """
         媒体消息-验证连续发送的多条媒体消息数量与描述文本（自适应沉浸式透明顶底栏安全视口）
         :param expected_count: 预期成功发送的媒体数量
         :param msg_type: 'image' 或 'video'
         :param expect_text: 期待匹配的基准锚点文本（用于圈定本次批量发送的边界）
         :param max_slide: 最大向上回溯滑动次数
+        :param wait_completed: 是否先执行发送完成等待（外层已完成等待时传 False 避免重复轮询）
         :return: (实际找到的媒体消息数, 描述文本是否匹配成功, 失败红点消息数)
         """
         # 1. 智能等待最新一条媒体消息挂载并完成发送
-        self.wait_for_batch_media_send_completed(expected_count=expected_count, msg_type=msg_type, timeout=30)
+        if wait_completed:
+            self.wait_for_batch_media_send_completed(expected_count=expected_count, msg_type=msg_type, timeout=30)
         
         found_count = 0
         fail_count = 0
@@ -1427,7 +1545,10 @@ class ChatPage(BasePage):
     def get_last_message_video_status(self) -> bool:
         """视频消息-验证最后一条视频消息的状态是否完整成功"""
         last_item = self.get_last_message_layout_item()
-        
+        if last_item is None:
+            logger.warning(f"{LogIcon.WARN} 未获取到最后一条消息容器，无法校验视频状态")
+            return False
+
         has_play = len(self.find_child_elements(last_item, ChatLocator.VIDEO_PLAY_BUTTON_ITEM)) > 0
         has_duration = len(self.find_child_elements(last_item, ChatLocator.VIDEO_DURATION_ITEM)) > 0
         has_fail = len(self.find_child_elements(last_item, ChatLocator.FAIL_MSG)) > 0
@@ -1598,20 +1719,47 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 所有位置消息标题: {msg_titles}")
         return msg_titles
 
+    # 位置消息 - 等待新发送的位置气泡挂载为聊天流最后一条消息
+    def wait_for_last_location_message_mounted(self, timeout: int = 10) -> bool:
+        """等待聊天流最后一条消息容器挂载为位置气泡（配合前置锚点杜绝命中历史同地址气泡）。"""
+        logger.info(f"{LogIcon.WAIT} 等待新发送的位置气泡挂载至列表底部 (Max: {timeout}s)...")
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            try:
+                last_item = self.get_last_message_layout_item()
+                if last_item is not None and self.find_child_elements(last_item, ChatLocator.LOCATION_MESSAGE_TITLE):
+                    logger.info(f"{LogIcon.SUCCESS} 最新消息已挂载为位置气泡 (耗时: {round(time.time() - start_time, 2)}s)")
+                    return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception:
+                pass
+            time.sleep(0.3)
+        logger.warning(f"{LogIcon.WARN} 超时 {timeout}s 未检测到最新消息挂载为位置气泡")
+        return False
+
     # 位置消息 - 获取已发送最后一条位置消息的标题与副标题
-    def verify_location_sent_status(self) -> dict[str, str]:
-        """位置消息 - 获取已发送最后一条位置消息的标题与副标题字典"""
-        logger.info(f"{LogIcon.ACTION} 验证并获取已发送最后一条位置消息的标题与副标题")
-        titles = self.get_message_elements('locTitle', side='sent')
-        subtitles = self.get_message_elements('locSubTitle', side='sent')
-        
+    def verify_location_sent_status(self, require_last_item: bool = False) -> dict[str, str]:
+        """
+        位置消息 - 获取已发送最后一条位置消息的标题与副标题字典
+        :param require_last_item: 为 True 时严格仅从聊天流末条消息容器提取，杜绝误读历史位置气泡
+        """
+        logger.info(f"{LogIcon.ACTION} 验证并获取已发送最后一条位置消息的标题与副标题 (require_last_item={require_last_item})")
+        if require_last_item:
+            last_item = self.get_last_message_layout_item()
+            titles = self.find_child_elements(last_item, ChatLocator.LOCATION_MESSAGE_TITLE) if last_item else []
+            subtitles = self.find_child_elements(last_item, ChatLocator.LOCATION_MESSAGE_SUBTITLE) if last_item else []
+        else:
+            titles = self.get_message_elements('locTitle', side='sent')
+            subtitles = self.get_message_elements('locSubTitle', side='sent')
+
         if not titles or not subtitles:
             logger.error(f"{LogIcon.FAIL} 没有找到已发送的位置气泡")
             raise NoSuchElementException("位置气泡未上屏")
 
         address_dict = {
             "title": self.read_element_attr(titles[-1], "text"),
-            "detail_address": self.read_element_attr(subtitles[-1], "text")
+            "detail_address": self.read_element_attr(subtitles[-1], "text"),
         }
         logger.info(f"{LogIcon.SUCCESS} 获取发送位置气泡信息: {address_dict}")
         return address_dict
@@ -1693,22 +1841,69 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 已发送名片信息: {card_info_list}")
         return card_info_list
 
-    # 名片消息-验证聊天气泡中是否成功显示指定名片信息
-    def verify_card_in_chat(self, name: str) -> tuple[bool, Optional[dict[str, str]]]:
-        """名片消息-验证聊天气泡中是否成功显示指定名片信息"""
-        logger.info(f"{LogIcon.ACTION} 正在验证聊天气泡中是否成功显示指定名片信息: '{name}'...")
-        card_info_list = self.get_all_send_contact_card_infos()
-        if not card_info_list:
-            logger.warning(f"{LogIcon.WARN} 未检测到已发送的名片气泡")
-            return False, None
+    # 名片消息-等待最新一条消息挂载为名片气泡（配合前置锚点杜绝命中历史同名名片）
+    def wait_for_last_card_message_mounted(self, timeout: int = 10) -> bool:
+        """等待聊天流最后一条消息容器挂载为名片气泡（配合前置锚点杜绝命中历史同名名片气泡）。"""
+        logger.info(f"{LogIcon.WAIT} 等待新发送的名片气泡挂载至列表底部 (Max: {timeout}s)...")
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            try:
+                last_item = self.get_last_message_layout_item()
+                if (
+                    last_item is not None
+                    and self.find_child_elements(last_item, ChatLocator.CARD_NICKNAME_ITEM)
+                    and self.find_child_elements(last_item, ChatLocator.CARD_ST_ITEM)
+                ):
+                    logger.info(f"{LogIcon.SUCCESS} 最新消息已挂载为名片气泡 (耗时: {round(time.time() - start_time, 2)}s)")
+                    return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception:
+                pass
+            time.sleep(0.3)
+        logger.warning(f"{LogIcon.WARN} 超时 {timeout}s 未检测到最新消息挂载为名片气泡")
+        return False
 
-        last_info = card_info_list[-1]
+    # 名片消息-验证聊天气泡中是否成功显示指定名片信息
+    def verify_card_in_chat(
+        self,
+        name: str,
+        require_last_item: bool = False,
+    ) -> tuple[bool, Optional[dict[str, str]]]:
+        """
+        名片消息-验证聊天气泡中是否成功显示指定名片信息。
+        :param name: 预期名片名称
+        :param require_last_item: 为 True 时严格限定在最后一条消息容器内校验，防止误读历史同名名片
+        """
+        logger.info(f"{LogIcon.ACTION} 正在验证聊天气泡中是否成功显示指定名片信息: '{name}' (require_last_item={require_last_item})...")
+        if require_last_item:
+            last_item = self.get_last_message_layout_item()
+            if last_item is None:
+                logger.warning(f"{LogIcon.WARN} 未找到聊天列表最后一条消息容器，无法校验名片气泡")
+                return False, None
+            titles = self.find_child_elements(last_item, ChatLocator.CARD_NICKNAME_ITEM)
+            st_ids = self.find_child_elements(last_item, ChatLocator.CARD_ST_ITEM)
+            if not titles or not st_ids:
+                logger.warning(f"{LogIcon.WARN} 聊天列表最后一条消息容器内未检测到名片气泡信息")
+                return False, None
+            card_types = self.find_child_elements(last_item, ChatLocator.CARD_TAG)
+            last_info = {
+                "name": self.clean_ui_text(self.read_element_attr(titles[0], "text")),
+                "stId": self.clean_ui_text(self.read_element_attr(st_ids[0], "text")),
+                "card_type": self.read_element_attr(card_types[0], "text").strip() if card_types else "个人名片",
+            }
+        else:
+            card_info_list = self.get_all_send_contact_card_infos()
+            if not card_info_list:
+                logger.warning(f"{LogIcon.WARN} 未检测到已发送的名片气泡")
+                return False, None
+            last_info = card_info_list[-1]
+
         if last_info['name'] == name:
             logger.info(f"{LogIcon.SUCCESS} 聊天气泡成功显示名片信息，名片名称={last_info['name']}, stId={last_info['stId']}, 名片类型={last_info['card_type']}")
             return True, last_info
-        else:
-            logger.error(f"{LogIcon.FAIL} 聊天气泡没有显示名片信息，期待的名片是{name}, 实际是{last_info['name']}")
-            return False, None
+        logger.error(f"{LogIcon.FAIL} 聊天气泡没有显示名片信息，期待的名片是{name}, 实际是{last_info['name']}")
+        return False, None
 
     # 名片消息-点击最后一条名片消息进入详情页面
     def click_last_card_message(self) -> None:

@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from core.locator_manager import LocatorPlatformManager
 
 
 @dataclass
@@ -49,19 +51,33 @@ FILE_SELECT_MODES = [SELECT_FIRST_FILE, SELECT_LAST_FILE, SELECT_SECOND_FILE, SE
 @dataclass
 class ExactFileScenario:
     """
-    固定文件名搜索测试场景：用于精准搜索和强一致性断言
+    固定文件名搜索测试场景：用于精准搜索和强一致性断言（支持按运行平台覆写文件名）
     """
-    exact_file_name: str    # 完整固定文件名（包含后缀）
+    default_file_name: str  # 默认完整固定文件名（包含后缀）
     desc: str               # 用于 Allure 报告和 pytest ids 显示
+    platform_overrides: dict[str, str] = field(default_factory=dict)
 
-    def __str__(self):
+    @property
+    def exact_file_name(self) -> str:
+        """按当前激活平台返回对应固定文件名，未配置覆写时回落默认文件名。"""
+        if self.platform_overrides:
+            platform = LocatorPlatformManager.get_current_platform()
+            if platform in self.platform_overrides:
+                return self.platform_overrides[platform]
+        return self.default_file_name
+
+    def __str__(self) -> str:
         return self.desc
 
 
 # ==================== 固定文件名场景实例 ====================
-EXACT_IMAGE = ExactFileScenario(exact_file_name="测试-图片.jpg",        desc="固定图片文件")
-EXACT_VIDEO = ExactFileScenario(exact_file_name="测试-视频.mp4",        desc="固定视频文件")
-EXACT_DOC   = ExactFileScenario(exact_file_name="测试-文档-12345.pdf",  desc="固定PDF文档")
-EXACT_AUDIO = ExactFileScenario(exact_file_name="测试-音乐.ogg",        desc="固定音频文件")
+EXACT_IMAGE = ExactFileScenario(
+    default_file_name="测试-图片.jpg",
+    desc="固定图片文件",
+    platform_overrides={"harmonyos": "测试-图片.png"},
+)
+EXACT_VIDEO = ExactFileScenario(default_file_name="测试-视频.mp4",        desc="固定视频文件")
+EXACT_DOC   = ExactFileScenario(default_file_name="测试-文档-12345.pdf",  desc="固定PDF文档")
+EXACT_AUDIO = ExactFileScenario(default_file_name="测试-音乐.ogg",        desc="固定音频文件")
 
 EXACT_FILE_SCENARIOS = [EXACT_IMAGE, EXACT_VIDEO, EXACT_DOC, EXACT_AUDIO]

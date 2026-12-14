@@ -17,8 +17,8 @@
 #   - PRIVATE_USER3 : 双端用例中的【发送端】自身昵称（接收端通过此昵称定位发送端会话）
 # ==============================================================================
 
-test:
-  default:
+prod:
+  default: &prod_default
     private_users:
       PRIVATE_USER1: { name: "测试0222", phone: "38100000222", st_id: "MN0123" }
       PRIVATE_USER2: { name: "测试0224", phone: "38100000224", st_id: "" }
@@ -86,30 +86,16 @@ gray:
     ios: {}
     android: {}
 
-prod:
-  default:
-    # TODO: 仅填入正式环境专用巡检联系人与测试群，严禁复用测试/灰度数据
-    private_users:
-      PRIVATE_USER1: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER2: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER3: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER4: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER5: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER6: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER7: { name: "", phone: "", st_id: "" }
-      PRIVATE_USER8: { name: "", phone: "", st_id: "" }
-    disabled_users:
-      PRIVATE_DISABLE1: { name: "", phone: "", st_id: "" }
-      PRIVATE_DISABLE2: { name: "", phone: "", st_id: "" }
-    groups:
-      GROUP_STRATEGY:  { name: "", is_admin: true }
-      GROUP_STRATEGY2: { name: "", is_admin: true }
-      GROUP_STRATEGY3: { name: "", is_admin: true }
-      GROUP_STRATEGY4: { name: "", is_admin: true }
-      GROUP_STRATEGY5: { name: "", is_admin: true }
-    slide_targets:
-      SLIDE_STRATEGY:  { name: "" }
-    batch_private_users: []
-    batch_groups: []
+test:
+  # 测试环境与正式环境复用同一套默认目标配置（单端差异可在下方 overrides 按平台覆写）。
+  # 后续如需局部覆盖或彻底拆分（strategy/chat/chat_strategy.py 无需改动）：
+  # 1. 仅某个分组不同（如 groups / slide_targets），可用 YAML 合并语法增量覆盖：
+  #    default:
+  #      <<: *prod_default
+  #      groups:
+  #        GROUP_STRATEGY: { name: "测试专用群", is_admin: true }
+  #    注意：`<<:` 为浅合并，覆写 private_users 等子分组时会整组替换（若只改单个槽位，可给对应子分组加锚点合并或写入 overrides）。
+  # 2. 若测试环境与正式环境完全分家，直接把 default: *prod_default 改为独立字典配置即可。
+  default: *prod_default
   overrides: {}
 

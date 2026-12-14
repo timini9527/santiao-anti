@@ -25,9 +25,15 @@ from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2
 from strategy.chat_options.file_strategy import EXACT_IMAGE
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils
 
+
+
+
 # 冒烟多媒体消息发送状态轮询上限（秒），避免沿用 120s 默认值拖垮冒烟总时长
+SMOKE_VIDEO_SEND_TIMEOUT: int = 30
 SMOKE_LOCATION_SEND_TIMEOUT: int = 15
 SMOKE_FILE_SEND_TIMEOUT: int = 20
+
+
 
 
 class BaseSmokeChatOptions:
@@ -143,7 +149,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送视频消息')
     @allure.title('单条视频发送并校验-状态：已完成')
     def test_video_send_success(self) -> None:
-        """发送唯一前置锚点消息后选择单条视频发送，多维度校验上屏数量、无失败红点及时长特征。"""
+        """发送唯一前置锚点消息隔断历史视频后发送单条视频，校验数量、锚点边界、无失败红点及时长特征。"""
         anchor_text = f'冒烟测试: 单条视频发送_{uuid4().hex[:6]}'
         with allure.step('1. 进入会话并发送前置锚点消息'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
@@ -151,14 +157,24 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 视频前置锚点消息未在 10s 内确认发送成功'
         with allure.step('2. 进入相册并选择视频'):
             self.videoPage.open_panel_to_album()
+            assert self.videoPage.wait_for_image_page_load(timeout=10), '❌ 相册选择页未成功加载'
             result = self.videoPage.select_single_video(mode=1)
             assert result, '❌ 勾选视频失败，相册中未检测到可用视频'
             check.equal(self.videoPage.get_selected_image_count(raise_exception=False), 1, '❌ 勾选后角标数量显示不为 1')
             self.videoPage.click_send_button()
         with allure.step('3. 智能等待发送完成并多维度校验上屏'):
-            is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='video', timeout=30)
-            assert is_sent, '❌ 视频消息未在规定时间内发送完成'
-            video_count, text_matched, fail_count = self.chatPage.verify_batch_sent_messages(1, 'video', anchor_text)
+            is_sent = self.chatPage.wait_for_batch_media_send_completed(
+                expected_count=1,
+                msg_type='video',
+                timeout=SMOKE_VIDEO_SEND_TIMEOUT,
+            )
+            assert is_sent, f'❌ 视频消息未在 {SMOKE_VIDEO_SEND_TIMEOUT}s 内发送完成'
+            video_count, text_matched, fail_count = self.chatPage.verify_batch_sent_messages(
+                1,
+                'video',
+                anchor_text,
+                wait_completed=False,
+            )
             check.equal(video_count, 1, f'❌ 聊天区视频数量不匹配: actual={video_count}, expected=1')
             check.is_true(text_matched, '❌ 前置锚点消息未匹配')
             check.equal(fail_count, 0, '❌ 视频发送后检测到失败红点')
@@ -172,35 +188,48 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送位置消息')
     @allure.title('发送定位消息-状态：已完成')
     def test_position_send_success(self) -> None:
-        """打开定位面板发送当前位置，校验位置气泡标题/地址及进入地图详情页展示一致。"""
-        with allure.step('1. 进入会话并打开位置'):
+        """发送唯一前置锚点隔断历史位置后发送当前位置，校验末条位置气泡内容及地图详情页展示一致。"""
+        anchor_text = f'冒烟测试: 发送位置_{uuid4().hex[:6]}'
+        with allure.step('1. 进入会话发送前置锚点并打开位置选择页'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 位置前置锚点消息未在 10s 内确认发送成功'
             self.positionPage.open_panel_enter_location_page()
+            load_status = self.positionPage.wait_for_location_page_load(timeout=10)
+            if load_status == 'quota_limited':
+                pytest.skip('地图服务使用已达上限（提示：太快了，休息一下吧！），跳过位置发送校验')
+            assert load_status == 'loaded', '❌ 位置选择页 POI 列表未在 10s 内加载完成'
         with allure.step('2. 获取当前选中的 POI 信息并发送'):
-            self.positionPage.click_current_location_button()
             poi_title, poi_detail = self.positionPage.get_selected_location_info()
             assert poi_title and poi_detail, f'❌ 未获取到有效位置信息: title={poi_title}, detail={poi_detail}'
             self.positionPage.click_send_button()
-            assert self.chatPage.verify_is_on_chat_page(), '❌ 发送位置后未成功返回聊天页面'
-        with allure.step('3. 验证聊天气泡内容'):
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送位置后未成功返回聊天页面'
+        with allure.step('3. 校验最新位置气泡挂载、发送成功及地址一致'):
+            is_mounted = self.chatPage.wait_for_last_location_message_mounted(timeout=SMOKE_LOCATION_SEND_TIMEOUT)
+            assert is_mounted, f'❌ 新发送的位置气泡在 {SMOKE_LOCATION_SEND_TIMEOUT}s 内未挂载至列表底部'
             is_sent = self.chatPage.wait_for_last_message_send_status(timeout=SMOKE_LOCATION_SEND_TIMEOUT)
             assert is_sent, f'❌ 位置消息在 {SMOKE_LOCATION_SEND_TIMEOUT}s 内未确认发送成功'
-            actual_bubble = self.chatPage.verify_location_sent_status()
+            actual_bubble = self.chatPage.verify_location_sent_status(require_last_item=True)
             check.is_in(
                 poi_title,
                 actual_bubble['title'],
-                f"测试发送位置失败，地域匹配失败! Exp: 截取区域[{poi_title}] 未出现在, Act: 气泡地址[{actual_bubble['title']}] 中",
+                f"❌ 位置气泡标题不匹配! Exp: [{poi_title}] 未出现在 Act: [{actual_bubble['title']}] 中",
             )
             check.equal(
                 poi_detail,
                 actual_bubble.get('detail_address'),
-                f"发送位置 Exp: {poi_detail}, Act: {actual_bubble.get('detail_address')} 不匹配",
+                f"❌ 位置气泡详细地址不匹配! Exp: {poi_detail}, Act: {actual_bubble.get('detail_address')}",
             )
-        with allure.step('4. 验证地图显示'):
+        with allure.step('4. 进入地图详情页校验展示并安全返回'):
             self.chatPage.verify_location_enter_map_detail()
-            result = self.positionPage.verify_map_location_info(poi_title, poi_detail)
-            check.is_true(result, f'发送位置 {poi_title} {poi_detail} 地图显示位置信息不一致')
-            self.chatPage.click_back_button()
+            try:
+                result = self.positionPage.verify_map_location_info(poi_title, poi_detail)
+                check.is_true(result, f'❌ 地图详情页显示位置信息不一致: title={poi_title}, detail={poi_detail}')
+            finally:
+                try:
+                    self.chatPage.click_back_button()
+                except Exception as err:
+                    logger.warning(f'{LogIcon.WARN} 退出地图详情页失败（不掩盖主断言结果）: {err}')
 
 
     @pytest.mark.p1
@@ -209,22 +238,27 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送文件消息')
     @allure.title('发送文件-固定文件名搜索-状态：已完成')
     def test_file_send_success(self) -> None:
-        """进入文件选择器搜索并发送固定测试文件，校验气泡文件名精确一致且发送成功。"""
+        """发送唯一前置锚点隔断历史同名文件后搜索发送固定文件，校验末条文件气泡挂载、发送成功及文件名精确一致。"""
         target_file = EXACT_IMAGE.exact_file_name
-        with allure.step('1. 进入会话并打开文件选择页'):
+        anchor_text = f'冒烟测试: 发送文件_{uuid4().hex[:6]}'
+        with allure.step('1. 进入会话发送前置锚点并打开文件选择页'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 文件前置锚点消息未在 10s 内确认发送成功'
             self.filePage.open_panel_enter_file_page()
-            assert self.filePage.wait_for_file_page_load(), '❌ 未能成功进入文件选择页'
-        with allure.step(f'2. 搜索并选择固定文件发送: {target_file}'):
+            assert self.filePage.wait_for_file_page_load(timeout=10), '❌ 未能成功进入文件选择页'
+        with allure.step(f'2. 搜索并选择固定文件发送后返回聊天页: {target_file}'):
             file_is_selected = self.filePage.search_and_select_file_by_name(target_file)
             assert file_is_selected, f'❌ 搜索并选择固定文件失败: {target_file}'
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送文件后未返回聊天主页面'
             self.chatPage.click_add_button(is_open=False)
-        with allure.step('3. 校验气泡文件名 100% 精准匹配并确认发送成功'):
-            assert self.chatPage.wait_for_chat_page_load(), '❌ 发送文件后未返回聊天主页面'
-            actual_file_name = self.filePage.get_last_file_name_in_chat()
-            check.equal(actual_file_name, target_file, f'❌ 发送的文件名不一致。预期: {target_file}, 实际: {actual_file_name}')
+        with allure.step('3. 校验末条文件气泡挂载、发送成功及文件名 100% 精准匹配'):
+            is_mounted = self.filePage.wait_for_last_file_message_mounted(timeout=SMOKE_FILE_SEND_TIMEOUT)
+            assert is_mounted, f'❌ 新发送的文件气泡在 {SMOKE_FILE_SEND_TIMEOUT}s 内未挂载至列表底部'
             is_success = self.chatPage.wait_for_last_message_send_status(timeout=SMOKE_FILE_SEND_TIMEOUT)
-            check.is_true(is_success, f'❌ 文件消息未在 {SMOKE_FILE_SEND_TIMEOUT}s 内发送完成')
+            assert is_success, f'❌ 文件消息未在 {SMOKE_FILE_SEND_TIMEOUT}s 内发送完成'
+            actual_file_name = self.filePage.get_last_file_name_in_chat(require_last_item=True)
+            check.equal(actual_file_name, target_file, f'❌ 发送的文件名不一致。预期: {target_file}, 实际: {actual_file_name}')
 
 
     @pytest.mark.p1
@@ -233,21 +267,31 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送基础小表情消息')
     @allure.title('发送基础小表情消息-正向流程-状态：已完成')
     def test_basic_emoji_send_success(self) -> None:
-        """打开表情面板键入首个基础小表情并发送，校验上屏文本与输入框表情代号一致。"""
-        with allure.step('1. 进入会话并打开表情面板'):
+        """发送唯一前置锚点隔断历史气泡后键入首个基础小表情并发送，跨端校验输入态与上屏气泡。"""
+        anchor_text = f'冒烟测试: 基础小表情_{uuid4().hex[:6]}'
+        with allure.step('1. 进入会话发送前置锚点并打开表情面板'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 小表情前置锚点消息未在 10s 内确认发送成功'
             self.chatPage.enter_emoji_page()
-            self.chatPage.clear_input_text()
-        with allure.step('2. 选择第一个基础小表情'):
+        with allure.step('2. 选择第一个基础小表情并校验输入框已键入'):
             self.emojiPage.sent_emoji('first')
-            input_text = self.chatPage.get_input_text()
-            assert input_text, '❌ 未能在输入框中成功键入基础表情代号'
-        with allure.step('3. 点击发送并校验上屏显示'):
+            has_emoji, input_text = self.chatPage.verify_basic_emoji_in_input(expected_count=1)
+            assert has_emoji, '❌ 未能在输入框中成功键入基础小表情'
+        with allure.step('3. 点击发送并校验末条气泡上屏与发送成功'):
             self.chatPage.click_send_button()
-            active_text = self.chatPage.verify_message_content_by_input(input_text)
-            check.equal(active_text, input_text, f'❌ 表情上屏文本不匹配！Act: {active_text}, Exp: {input_text}')
+            is_sent, actual_detail = self.chatPage.verify_last_basic_emoji_sent(
+                expected_text=input_text,
+                expected_count=1,
+                timeout=2,
+            )
+            check.is_true(
+                is_sent,
+                f'❌ 基础小表情上屏或发送校验失败！Act: {actual_detail}, Exp: {input_text or "emoji_images=1"}',
+            )
 
 
+    # TODO：新UI三端需要优化
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -289,9 +333,12 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送好友名片')
     @allure.title('发送好友名片-正向流程-状态：已完成')
     def test_contact_card_send_success(self) -> None:
-        """发送好友名片后校验名片气泡、点击进入资料详情页核对信息并跳转回该好友会话。"""
-        with allure.step('1. 进入会话并打开名片选择页'):
+        """发送唯一前置锚点隔断历史名片后发送好友名片，校验末条名片气泡、资料详情页及跳转会话标题一致。"""
+        anchor_text = f'冒烟测试: 发送名片_{uuid4().hex[:6]}'
+        with allure.step('1. 进入会话发送前置锚点并打开名片选择页'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 名片前置锚点消息未在 10s 内确认发送成功'
             self.contactCardPage.open_panel_enter_contact_card_page()
             is_loaded = self.contactSelectPage.wait_for_contact_select_page_load()
             assert is_loaded, '❌ 名片联系人选择页加载失败'
@@ -299,21 +346,27 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             is_selected = self.contactSelectPage.click_contact_by_name(name=PRIVATE_USER2.name)
             assert is_selected, f'❌ 未能成功选择好友名片 {PRIVATE_USER2.name}'
             self.contactSelectPage.click_confirm()
-            assert self.chatPage.wait_for_chat_page_load(), '❌ 确认发送名片后未返回聊天主页面'
-        with allure.step('3. 验证聊天气泡内容显示'):
-            result, card_info = self.chatPage.verify_card_in_chat(PRIVATE_USER2.name)
-            assert result, f'❌ 聊天气泡中未发现好友 {PRIVATE_USER2.name} 的名片'
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 确认发送名片后未返回聊天主页面'
+        with allure.step('3. 校验末条名片气泡挂载、发送成功及内容匹配'):
+            is_mounted = self.chatPage.wait_for_last_card_message_mounted(timeout=10)
+            assert is_mounted, '❌ 新发送的名片气泡在 10s 内未挂载至列表底部'
+            is_sent = self.chatPage.wait_for_last_message_send_status(timeout=10)
+            assert is_sent, '❌ 名片消息在 10s 内未确认发送成功'
+            result, card_info = self.chatPage.verify_card_in_chat(PRIVATE_USER2.name, require_last_item=True)
+            assert result, f'❌ 末条聊天气泡中未发现好友 {PRIVATE_USER2.name} 的名片'
         with allure.step('4. 点击最后一条名片消息进入资料详情页'):
             self.chatPage.click_last_card_message()
-        with allure.step('5. 验证资料详情页信息'):
+        with allure.step('5. 验证资料详情页信息并记录展示主名称'):
             is_success = self.contactDetailPage.verify_is_on_detail_page(card_info)
             check.is_true(is_success, '❌ 未进入资料详情页或信息不匹配')
-        with allure.step('6. 点击发送消息回到聊天页面'):
+            expected_chat_title = self.contactDetailPage.get_raw_nickname()
+            assert expected_chat_title, '❌ 资料详情页未获取到好友主名称'
+        with allure.step('6. 点击发送消息回到聊天页面并校验顶部标题'):
             self.contactDetailPage.click_send_message()
-            assert self.chatPage.wait_for_chat_page_load(), '❌ 未能成功返回聊天页面'
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 未能成功返回聊天页面'
             chat_object_title = self.chatPage.get_top_name()
             check.equal(
                 chat_object_title,
-                PRIVATE_USER2.name,
-                f'❌ 返回聊天页面后，聊天对象名称与预期不匹配 {chat_object_title}',
+                expected_chat_title,
+                f'❌ 返回聊天页面后，聊天对象名称与预期不匹配！Act: {chat_object_title}, Exp: {expected_chat_title}',
             )

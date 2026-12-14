@@ -12,7 +12,9 @@ class MainPage(BasePage):
     """应用主页面及全局热启动状态自愈引擎（底层应用进程与前后台控制由 core/driver_factory.py 统一提供）"""
 
     def is_in_search_page(self, timeout: float = 0.1) -> bool:
-        """检测当前是否正处于搜索覆盖层页面（基于右下角取消按钮精准探查，静默零异常）"""
+        """检测当前是否正处于搜索覆盖层页面（静默零异常）"""
+        if self._platform_name == "android":
+            return bool(self.find_elements(HomeLocator.SEARCH_CONTAINER, timeout=timeout, raise_exception=False, expect_missing=True))
         return bool(self.find_elements(HomeLocator.SEARCH_CANCEL, timeout=timeout, raise_exception=False, expect_missing=True))
 
     def is_in_side_slip_drawer(self, timeout: float = 0.15) -> bool:
@@ -90,9 +92,15 @@ class MainPage(BasePage):
                 return False
             # 鸿蒙左侧侧滑抽屉展开时底层主页节点仍留在组件树中，需排除抽屉展开态
             return not self.is_in_side_slip_drawer(timeout=0.1)
-        if bool(self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)):
-            return True
-        return bool(self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True))
+        has_main_anchor = bool(
+            self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)
+        ) or bool(
+            self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True)
+        )
+        if not has_main_anchor:
+            return False
+        # Android 展开搜索浮层(search_container)时底层主页节点仍保持 VISIBLE，需排除搜索覆盖态
+        return not self.is_in_search_page(timeout=0.1)
 
     def is_app_in_foreground(self) -> bool:
         """检查当前被测应用是否处于前台运行状态（委托 core 层三端统一实现）"""

@@ -194,9 +194,9 @@ from locators.friend.profile.contact_detail_locator_ios import _ContactDetailLoc
 
 
 class ContactDetailLocator(
-    _ContactDetailLocatorHos,
     _ContactDetailLocatorAndroid,
     _ContactDetailLocatorIos,
+    _ContactDetailLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端好友资料详情页定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""

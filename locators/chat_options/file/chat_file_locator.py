@@ -77,12 +77,12 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.XPATH,
         '//android.widget.ImageButton[@content-desc="显示根目录"]/following-sibling::android.widget.TextView[1]'
     )
-    # 搜索按钮（自适应 AOSP / Google / OPPO ColorOS / OPlus / content-desc）
+    # 搜索按钮（自适应 AOSP / Google / OPPO ColorOS 新旧版 / OPlus / content-desc）
     SEARCH_BTN = (
         AppiumBy.XPATH,
         _build_doc_xpath(
-            'option_menu_search', 'action_search', 'search',
-            extra=["@content-desc='搜索'", "@text='搜索'"]
+            'option_menu_search', 'action_search', 'search', 'search_src_text', 'animated_search_icon',
+            extra=["@content-desc='搜索'", "@text='搜索'", "@text='搜索文件'"]
         )
     )
     # 右上角更多选项
@@ -124,12 +124,12 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
     # 视图名称（网络视图/列表视图）
     VIEW_NAME = (AppiumBy.XPATH, f'{DOC_OR_GOO.format("sub_menu")}/android.widget.TextView')
     
-    # 目录列表
-    DIR_LIST_XPATH = DOC_OR_GOO.format('dir_list')
+    # 目录列表（自适应原生 dir_list 与 ColorOS 新版 pick_recent_recycle_view）
+    DIR_LIST_XPATH = _build_doc_xpath('dir_list', 'pick_recent_recycle_view')
     DIR_LIST = (AppiumBy.XPATH, DIR_LIST_XPATH)
 
-    # 列表 ITEM（自适应原生 item_root 与 OPPO search_item_root
-    DIR_LIST_ITEM_XPATH = _build_doc_xpath('item_root', 'search_item_root')
+    # 列表 ITEM（自适应原生 item_root 与 OPPO search_item_root / recent_file_list_root）
+    DIR_LIST_ITEM_XPATH = _build_doc_xpath('item_root', 'search_item_root', 'recent_file_list_root')
     DIR_LIST_ITEM = (AppiumBy.XPATH, DIR_LIST_ITEM_XPATH)
 
     
@@ -152,9 +152,9 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
     PREVIEW_ICON_XPATH = _build_doc_xpath('preview_icon', 'file_list_item_icon', 'icon')
     PREVIEW_ICON = (AppiumBy.XPATH, PREVIEW_ICON_XPATH)
 
-    # 文件详细信息（自适应原生 line2/metadata 与 OPPO mark_file_list_item_detail）
-    LINE2_INFO = (AppiumBy.XPATH, _build_doc_xpath('line2', 'mark_file_list_item_detail'))
-    METADATA_XPATH = _build_doc_xpath('metadata', 'mark_file_list_item_detail')
+    # 文件详细信息（自适应原生 line2/metadata 与 OPPO file_list_item_detail / mark_file_list_item_detail）
+    LINE2_INFO = (AppiumBy.XPATH, _build_doc_xpath('line2', 'file_list_item_detail', 'mark_file_list_item_detail'))
+    METADATA_XPATH = _build_doc_xpath('metadata', 'file_list_item_detail', 'mark_file_list_item_detail')
     METADATA = (AppiumBy.XPATH, METADATA_XPATH)
 
 
@@ -206,9 +206,9 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatFileLocator(
-    _ChatFileLocatorHos,
     _ChatFileLocatorAndroid,
     _ChatFileLocatorIos,
+    _ChatFileLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端聊天文件选择器定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

@@ -62,6 +62,10 @@ class _ChatLocatorHos:
     )
     ROW_MESSAGE_CONTENT_ITEM = MESSAGE_CONTENT_ITEM                                     # 单行消息容器内文本内容
     TEXT_MESSAGE_VIEW_XPATH = MESSAGE_CONTENT_ITEM
+    BUBBLE_EMOJI_IMAGE = (                                                              # 基础小表情气泡内富文本图标节点
+        AppiumBy.XPATH,
+        "//ListItem//Row//JsView/Column//Text/Image",
+    )
 
     # 2.2 图片 / 动态表情包
     IMAGE_ID = "__ImageMessageContent__"
@@ -212,6 +216,7 @@ class _ChatLocatorHos:
     CHAT_INPUT_CONTENT = (AppiumBy.XPATH, "")
     CHAT_INPUT_BOX = HosBy.type_id("RichEditor", "inputText")
     TEXT_INPUT = HosBy.type_only("RichEditor")
+    INPUT_EMOJI_IMAGE = (AppiumBy.XPATH, "//RichEditor[@id='inputText']//Image")         # 输入框内已键入的富文本小表情图标
     PASTE_MENU_ITEM = HosBy.text("粘贴")                                                # 输入框长按系统菜单【粘贴】项
 
     # 语音 / 键盘切换按钮

@@ -91,9 +91,9 @@ from locators.common.contact_select_locator_ios import _ContactSelectLocatorIos
 
 
 class ContactSelectLocator(
-    _ContactSelectLocatorHos,
     _ContactSelectLocatorAndroid,
     _ContactSelectLocatorIos,
+    _ContactSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端好友/群聊选择组件定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""

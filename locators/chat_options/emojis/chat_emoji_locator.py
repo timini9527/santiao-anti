@@ -23,9 +23,16 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
 
     # =======================================================
     # emoji 页面元素
-    # 表情包商店 0 - new UiSelector().resourceId("com.santiaotalk.im:id/emoji_tab_image").instance(0)
+    # Tab 0：新版 UI 为表情搜索入口（弹窗内右侧含表情商店按钮），旧版为表情商店直达
     # =======================================================
     EMOJI_STORE = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().resourceId("{EMOJI_TOP_MENU_ITEM_ID}").instance(0)')
+    # 新版表情搜索半屏页（点击 Tab 0 后弹出）
+    EMOJI_SEARCH_SHEET = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_sheet')       # 表情搜索半屏容器
+    EMOJI_SEARCH_CLOSE = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_close')       # 关闭表情搜索按钮
+    EMOJI_SEARCH_TITLE = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_title')       # 表情搜索标题
+    EMOJI_SEARCH_INPUT = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_input')       # 表情搜索输入框
+    EMOJI_SEARCH_STORE_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_store')   # 右侧表情商店入口按钮
+    EMOJI_SEARCH_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_content')   # 表情搜索结果内容区
     TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN           # 左上角返回按钮
     TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN       # 右上角设置
     TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                 # 表情包商店名称
@@ -148,9 +155,9 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatEmojiLocator(
-    _ChatEmojiLocatorHos,
     _ChatEmojiLocatorAndroid,
     _ChatEmojiLocatorIos,
+    _ChatEmojiLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端表情面板与表情商店定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

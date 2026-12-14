@@ -141,11 +141,11 @@ class ChatFilePage(ChatPage):
         1. 点击文件选择页顶部搜索按钮。
         2. 在搜索输入框中输入完整文件名（如 'test_doc.pdf', 'IMG_20260817_142457.jpg'）。
         3. 等待搜索结果列表渲染，并通过完整文件名精确匹配目标条目。
-        4. 点击匹配条目，系统自动完成选择并返回聊天页。
+        4. 点击匹配条目；鸿蒙系统文件选择器勾选后需追加点击底部确认按钮提交返回聊天页，Android 点击即自动返回。
         :param exact_file_name: 完整固定文件名（包含扩展名）
         :param search_timeout: 搜索框等待超时时间
         :param select_timeout: 搜索结果条目等待超时时间
-        :return: bool: 是否成功精准选中文件
+        :return: bool: 是否成功精准选中并提交文件
         """
         logger.info(f"{LogIcon.FIND} 开始通过固定文件名精准搜索选择: [{exact_file_name}]")
         # 1. 点击搜索按钮
@@ -167,6 +167,20 @@ class ChatFilePage(ChatPage):
         target_file_name = self.read_element_attr(target_file, "text")
         logger.info(f"{LogIcon.SUCCESS} 成功精准定位到固定文件: {target_file_name}，准备执行选择...")
         self.click_element(target_file, desc=f"搜索结果文件 {target_file_name}")
+
+        # 4. 鸿蒙系统文件选择器点击文件仅勾选（底部出现“已选 1/1”与确认按钮），需再点击底部确认按钮提交发送
+        if self._platform_name == "harmonyos":
+            confirm_btn = self.find_element(
+                ChatFileLocator.ACTION_MENU_SELECT,
+                timeout=select_timeout,
+                raise_exception=False,
+            )
+            if confirm_btn is None:
+                logger.error(f"{LogIcon.FAIL} [harmonyos] 已勾选文件 [{target_file_name}]，但未找到底部确认按钮")
+                return False
+            logger.info(f"{LogIcon.ACTION} [harmonyos] 点击系统文件选择器底部确认按钮提交文件...")
+            self.click_element(confirm_btn, desc="鸿蒙文件选择器底部确认按钮")
+            time.sleep(0.5)
         return True
 
 
@@ -776,10 +790,45 @@ class ChatFilePage(ChatPage):
     # 7. 聊天页面断言与状态获取 (Chat Page Verification Helpers)
     # =======================================================================
 
+    # 等待最新一条消息挂载为文件气泡（配合前置锚点防止命中历史同名文件）
+    def wait_for_last_file_message_mounted(self, timeout: int = 10) -> bool:
+        """等待聊天流最后一条消息容器挂载为文件气泡（配合前置锚点杜绝命中历史同名文件气泡）。"""
+        logger.info(f"{LogIcon.WAIT} 等待新发送的文件气泡挂载至列表底部 (Max: {timeout}s)...")
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            try:
+                last_item = self.get_last_message_layout_item()
+                if last_item is not None and self.find_child_elements(last_item, ChatLocator.FILE_NAME_ITEM):
+                    logger.info(f"{LogIcon.SUCCESS} 最新消息已挂载为文件气泡 (耗时: {round(time.time() - start_time, 2)}s)")
+                    return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception:
+                pass
+            time.sleep(0.3)
+        logger.warning(f"{LogIcon.WARN} 超时 {timeout}s 未检测到最新消息挂载为文件气泡")
+        return False
+
     # 获取最新一条文件气泡的文件名
-    def get_last_file_name_in_chat(self) -> str:
-        """获取聊天列表最新的一条文件消息的名称"""
-        logger.info(f"{LogIcon.FIND} 获取聊天列表最新一条文件消息的名称...")
+    def get_last_file_name_in_chat(self, require_last_item: bool = False) -> str:
+        """
+        获取聊天列表最新的一条文件消息的名称。
+        :param require_last_item: 为 True 时严格限定在最后一条消息容器内查找，防止误读历史同名文件气泡。
+        """
+        logger.info(f"{LogIcon.FIND} 获取聊天列表最新一条文件消息的名称 (require_last_item={require_last_item})...")
+        if require_last_item:
+            last_item = self.get_last_message_layout_item()
+            if last_item is None:
+                logger.warning(f"{LogIcon.WARN} 未找到聊天列表最后一条消息容器，无法读取文件名")
+                return ""
+            elements = self.find_child_elements(last_item, ChatLocator.FILE_NAME_ITEM)
+            if elements:
+                name = self.read_element_attr(elements[0], "text")
+                logger.info(f"{LogIcon.FIND} 在末条消息容器中获取到最新发送的文件名: {name}")
+                return name
+            logger.warning(f"{LogIcon.WARN} 聊天列表最后一条消息容器内未找到文件名元素")
+            return ""
+
         elements = self.find_elements(ChatLocator.FILE_NAME_ITEM, timeout=2, expect_missing=True)
         if elements:
             name = self.read_element_attr(elements[-1], "text")

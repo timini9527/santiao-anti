@@ -129,9 +129,9 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CommonAlbumLocator(
-    _CommonAlbumLocatorHos,
     _CommonAlbumLocatorAndroid,
     _CommonAlbumLocatorIos,
+    _CommonAlbumLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端系统相册与媒体选择通用定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

@@ -144,8 +144,15 @@ def create_android_driver(
                     stderr=subprocess.DEVNULL,
                     timeout=5,
                 )
+                # 同步清理真机元素检视器/uiautomator2 残留的 u2.jar 守护进程，防止独占系统唯一 UiAutomation 句柄
+                subprocess.run(
+                    ["adb", "-s", target_udid, "shell", "pkill", "-f", "com.wetest.uia2.Main"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
                 logger.info(
-                    f"{LogIcon.SETUP} [DriverFactory] 已强杀手机端残留的 UiAutomator2 Server 进程 (设备: {target_udid})"
+                    f"{LogIcon.SETUP} [DriverFactory] 已强杀手机端残留的 UiAutomator2 / uia2 进程 (设备: {target_udid})"
                 )
         except Exception as e:
             logger.debug(f"{LogIcon.WARN} [DriverFactory] 清理原始端口残留异常: {e}")

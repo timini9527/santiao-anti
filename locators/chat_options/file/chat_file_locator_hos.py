@@ -32,7 +32,7 @@ class _ChatFileLocatorHos(_CommonLocatorHos):
     TOP_BAR_XPATH = "//NavDestination//Row[1]"
     DRAWER_MENU_BTN = HosBy.text_regex("^(浏览|根目录|目录)$", comp_type="Text")           # 目录切换按钮
     TOOLBAR_DIR_NAME = _CommonLocatorHos.TOP_TV_TITLE                                    # 当前目录标题
-    SEARCH_BTN = HosBy.type_only("Search")                                               # 搜索入口/搜索栏
+    SEARCH_BTN = HosBy.id_only("top_search")                                             # 搜索入口外层可点击容器（内部 Search 为 disabled）
     MORE_OPTIONS_BTN = _CommonLocatorHos.RIGHT_TOP_BUTTON_ID                             # 右上角更多按钮
 
     # 分类与抽屉目录入口
@@ -71,7 +71,10 @@ class _ChatFileLocatorHos(_CommonLocatorHos):
     # 多选状态
     ACTION_MODE_CLOSE_BUTTON = HosBy.type_text("Text", "取消")                           # 退出多选按钮
     ACTION_BAR_TITLE = _CommonLocatorHos.TOP_TV_TITLE                                    # 多选标题
-    ACTION_MENU_SELECT = HosBy.text_regex("^(完成|确定|发送)(\\(\\d+\\))?$", comp_type="Text")  # 确认/完成按钮
+    ACTION_MENU_SELECT = (                                                               # 底部确认/完成按钮（已选 X/N 右侧可用态）
+        AppiumBy.XPATH,
+        "//ModalPage//Row[./Text[contains(@text, '已选')]]/following-sibling::Row[@clickable='true']/Button[@enabled='true']",
+    )
     ICON_CHECK = HosBy.type_only("Checkbox")                                             # 已选复选框
 
     # 搜索输入框
@@ -84,5 +87,8 @@ class _ChatFileLocatorHos(_CommonLocatorHos):
 
     @classmethod
     def get_file_by_name(cls, file_name: str) -> Tuple[str, str]:
-        """根据完整或部分文件名原生直查对应文件条目。"""
-        return HosBy.text_contains(str(file_name), comp_type="Text")
+        """在系统文件选择器 ModalPage 的 List 结果区域内精确匹配文件名（兼容 List/Row 与 List/ListItem），隔离搜索栏、搜索建议与底层聊天记录。"""
+        return (
+            AppiumBy.XPATH,
+            f"//ModalPage//List//Text[@text='{file_name}']",
+        )

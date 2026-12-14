@@ -27,8 +27,15 @@ class _HomeLocatorAndroid:
     SEARCH = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("搜索")')
     SEARCH_INPUT = (AppiumBy.CLASS_NAME, "android.widget.EditText")           # 搜索输入框
     # SEARCH_INPUT = (AppiumBy.XPATH, "//android.widget.EditText[.//android.widget.TextView[@text='搜索']]")
-    SEARCH_CLEAR = (AppiumBy.CLASS_NAME, 'android.widget.Button')             # 搜索清除按钮
-    SEARCH_CANCEL = (AppiumBy.XPATH, "//android.widget.EditText/parent::android.view.View/following-sibling::android.view.View/android.view.View")
+    SEARCH_CLEAR = (AppiumBy.ACCESSIBILITY_ID, "清除")                        # 搜索清除按钮（Compose 原生 content-desc）
+    SEARCH_CANCEL = (AppiumBy.ACCESSIBILITY_ID, "取消")                       # 搜索取消/关闭按钮（Compose 原生 content-desc）
+    SEARCH_CONTAINER_ID = f"{PACKAGE_ID}/search_container"                    # 搜索结果浮层容器 ID
+    SEARCH_CONTAINER = (                                                      # 搜索结果浮层内容（仅在 SearchFragment 挂载时命中）
+        AppiumBy.ANDROID_UIAUTOMATOR,
+        f'new UiSelector().resourceId("{SEARCH_CONTAINER_ID}").childSelector(new UiSelector())',
+    )
+    SEARCH_RESULT_LIST_ID = f"{PACKAGE_ID}/rv_search_results"                 # 搜索结果列表 ID
+    SEARCH_RESULT_LIST = (AppiumBy.ID, SEARCH_RESULT_LIST_ID)                 # 搜索结果列表容器
 
 
     # 底部展开聊天类型菜单
@@ -77,10 +84,22 @@ class _HomeLocatorAndroid:
     CONVERSATION_NAME_ID = f"{PACKAGE_ID}/tv_name"
     CONVERSATION_NAME = (AppiumBy.ID, CONVERSATION_NAME_ID)
 
-    # 返回不同会话定位
+    # 返回不同会话定位（限定 TextView，避免误匹配底部搜索 EditText）
     @classmethod
-    def get_conver_by_name(cls, name: str):
-        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{name}")')
+    def get_conver_by_name(cls, name: str) -> tuple[str, str]:
+        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().className("android.widget.TextView").text("{name}")')
+
+    # 搜索结果列表中按名称定位候选标题节点（限定在 rv_search_results 内，兼容群聊 TextView 与 VIP 联系人 LinearLayout/TextView）
+    @classmethod
+    def get_search_result_by_name(cls, name: str) -> tuple[str, str]:
+        """在搜索结果列表作用域内按包含关系定位候选标题节点（规避 VIP 联系人末尾 \\ufffc 占位符），由上层 clean_ui_text 精确比对。"""
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.SEARCH_RESULT_LIST_ID}"]'
+            f'//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and contains(@text, "{name}")]'
+            f' | //*[@resource-id="{cls.SEARCH_RESULT_LIST_ID}"]'
+            f'//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[contains(@text, "{name}")]',
+        )
 
     # 会话时间
     CONVERSATION_TIME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_time")
@@ -231,7 +250,7 @@ from locators.home.home_locator_hos import _HomeLocatorHos
 from locators.home.home_locator_ios import _HomeLocatorIos
 
 
-class HomeLocator(_HomeLocatorHos, _HomeLocatorAndroid, _HomeLocatorIos, metaclass=DynamicLocatorMeta):
+class HomeLocator(_HomeLocatorAndroid, _HomeLocatorIos, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端主页与会话列表定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _HomeLocatorAndroid

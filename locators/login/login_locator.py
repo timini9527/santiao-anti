@@ -159,7 +159,7 @@ class _LoginLocatorAndroid(_CommonLoactroAndroid):
 # ==============================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # ==============================================================================
-class LoginLocator(_LoginLocatorHos, _LoginLocatorAndroid, _LoginLocatorIos, metaclass=DynamicLocatorMeta):
+class LoginLocator(_LoginLocatorAndroid, _LoginLocatorIos, _LoginLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端登录页面定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _LoginLocatorAndroid
