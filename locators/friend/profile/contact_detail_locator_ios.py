@@ -26,22 +26,22 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     )
     ST_ID = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (label CONTAINS '三条' OR name CONTAINS 'santiao_id')",
+        "type == 'XCUIElementTypeStaticText' AND (label BEGINSWITH 'ID:' OR label CONTAINS '三条' OR name CONTAINS 'santiao_id')",
     )
     LOCATION = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND label BEGINSWITH '地区'",
+        "type == 'XCUIElementTypeStaticText' AND (label BEGINSWITH '所在地' OR label BEGINSWITH '地区')",
     )
 
     # 业务功能列表项
     SET_REMARK_ITEM = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'设置备注', '备注和标签', '设置备注和标签'}",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'好友资料', '设置备注', '备注和标签', '设置备注和标签'}",
     )
     RECOMMEND_ITEM = (AppiumBy.ACCESSIBILITY_ID, "推荐给朋友")
     MOMENTS_ITEM = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'动态', '朋友圈'}",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'好友动态', '动态', '朋友圈'}",
     )
     MORE_ITEM = (
         AppiumBy.IOS_PREDICATE,
@@ -52,15 +52,15 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     # 底部操作按钮区域
     BOTTOM_BAR = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther[.//XCUIElementTypeButton[@label='发消息' or @label='发送消息']]",
+        "//XCUIElementTypeOther[.//XCUIElementTypeButton[@label='发消息' or @label='发送消息'] or .//XCUIElementTypeStaticText[@label='发送消息' or @label='发消息']]",
     )
     SEND_MSG_BTN = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'发消息', '发送消息'}",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'发送消息', '发消息'}",
     )
     CALL_BTN = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'音视频通话', '视频通话', '语音通话'}",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'拨打视频', '音视频通话', '视频通话', '拨打语音', '语音通话'}",
     )
 
     # === 非好友详情页面 ===

@@ -24,9 +24,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from ..core.report_scanner import get_reports_count
+    from .widgets import create_console_header
 except (ImportError, ValueError):
-    from desktop_app.core.report_scanner import get_reports_count
+    from desktop_app.ui.widgets import create_console_header
 
 class MetricCard(QFrame):
     """指标展示卡片"""
@@ -80,7 +80,7 @@ class ApiPage(QWidget):
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(10, 8, 10, 10)
+        root_layout.setContentsMargins(14, 12, 14, 12)
         root_layout.setSpacing(12)
 
         # 1. 顶部 Header
@@ -142,73 +142,13 @@ class ApiPage(QWidget):
 
     # ================= 1. 顶部 Header =================
     def _create_top_header(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("apiTopHeader")
-        card.setStyleSheet("QFrame#apiTopHeader { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }")
-        h_layout = QHBoxLayout(card)
-        h_layout.setContentsMargins(14, 8, 14, 8)
-        h_layout.setSpacing(12)
-
-        icon_box = QFrame()
-        icon_box.setFixedSize(36, 36)
-        icon_box.setObjectName("apiIconBox")
-        icon_box.setStyleSheet("QFrame#apiIconBox { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; }")
-        ib_layout = QVBoxLayout(icon_box)
-        ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("🔗")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 18px;")
-        ib_layout.addWidget(lbl_icon)
-        h_layout.addWidget(icon_box)
-
-        title_box = QVBoxLayout()
-        title_box.setSpacing(1)
-        lbl_main = QLabel("接口压测 控制台")
-        lbl_main.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_sub = QLabel("WebSocket 协议通信与 Locust 并发压力测试")
-        lbl_sub.setStyleSheet("font-size: 11px; color: #64748b;")
-        title_box.addWidget(lbl_main)
-        title_box.addWidget(lbl_sub)
-        h_layout.addLayout(title_box)
-
-        h_layout.addStretch()
-
-        pill_group = QFrame()
-        pill_group.setObjectName("apiPillGroup")
-        pill_group.setStyleSheet("QFrame#apiPillGroup { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 20px; }")
-        pg_layout = QHBoxLayout(pill_group)
-        pg_layout.setContentsMargins(6, 2, 6, 2)
-        pg_layout.setSpacing(10)
-
-        lbl_dev = QLabel("🟢 设备: 1 台在线")
-        lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(lbl_dev)
-
-        sep1 = QLabel("|")
-        sep1.setStyleSheet("color: #cbd5e1;")
-        pg_layout.addWidget(sep1)
-
-        lbl_case = QLabel("✏️ 用例: 1383 条")
-        lbl_case.setStyleSheet("color: #0284c7; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(lbl_case)
-
-        sep2 = QLabel("|")
-        sep2.setStyleSheet("color: #cbd5e1;")
-        pg_layout.addWidget(sep2)
-
-        lbl_rep = QLabel(f"📑 报告: {get_reports_count()} 份")
-        lbl_rep.setStyleSheet("color: #7c3aed; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(lbl_rep)
-
-        btn_refresh = QPushButton("🔄")
-        btn_refresh.setFixedSize(24, 24)
-        btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh.setStyleSheet("QPushButton { background: transparent; border: none; font-size: 13px; } QPushButton:hover { background: #e2e8f0; border-radius: 12px; }")
-        btn_refresh.clicked.connect(self._reset_metrics)
-        pg_layout.addWidget(btn_refresh)
-
-        h_layout.addWidget(pill_group)
-        return card
+        header_card, self.top_status_pill = create_console_header(
+            icon_emoji="🔗",
+            main_title="接口压测 控制台",
+            sub_title="WebSocket 协议通信与 Locust 并发压力测试",
+            on_refresh=self._reset_metrics,
+        )
+        return header_card
 
     # ================= 2. 顶部说明横幅 =================
     def _create_banner_card(self) -> QWidget:

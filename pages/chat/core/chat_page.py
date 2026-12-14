@@ -339,13 +339,53 @@ class ChatPage(BasePage):
         self.click_emoji_button(is_open=is_open)
         time.sleep(0.5)
 
+    def _is_harmony_add_panel_open(self) -> bool:
+        """
+        判断鸿蒙聊天“+”号扩展面板是否处于展开状态（纯结构判定，不依赖具体菜单文案，兼容单聊/群聊/多分页）：
+        1. 原生 type="Swiper" 快查预检，未打开任何底部面板时毫秒级返回 False；
+        2. 存在 Swiper 时再校验其下是否直接挂载图文 Grid，避免误把表情面板(Swiper/Scroll)当成加号面板。
+        """
+        if not self.find_elements(
+            ChatLocator.INPUT_MORE_SCROLLABLE_INDICATOR,
+            condition="presence",
+            timeout=0.1,
+            raise_exception=False,
+            expect_missing=True,
+        ):
+            return False
+        return bool(
+            self.find_elements(
+                ChatLocator.INPUT_MORE_PAGER,
+                condition="presence",
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+        )
+
     # 聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮
     def click_add_button(self, is_open: bool = True) -> None:
         """
-        聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮（单次定位读取 checked 状态并复用句柄点击，避免重复查询）
+        聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮。
+        Android / iOS 单次定位读取 checked 状态并复用句柄点击；
+        鸿蒙端因展开按钮为 Image（checked 恒为 false），改用底部面板结构特征判定真实开/关态。
         :param is_open: True 为展开面板，False 为收起/关闭面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作加号扩展按钮 (is_open={is_open})...")
+        if self._platform_name == "harmonyos":
+            is_checked = self._is_harmony_add_panel_open()
+            if is_open == is_checked:
+                state_desc = "展开" if is_open else "关闭"
+                logger.info(f"{LogIcon.ACTION} + 号按钮已处于{state_desc}状态，无需重复点击")
+                return
+            add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
+            if add_btn is None:
+                raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
+            action_desc = "展开其它功能元素" if is_open else "收起/关闭其它功能元素"
+            logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，{action_desc}")
+            self.click_element(add_btn, desc="+ 号扩展按钮")
+            return
+
         add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
         if add_btn is None:
             raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
@@ -1852,7 +1892,6 @@ class ChatPage(BasePage):
                 if (
                     last_item is not None
                     and self.find_child_elements(last_item, ChatLocator.CARD_NICKNAME_ITEM)
-                    and self.find_child_elements(last_item, ChatLocator.CARD_ST_ITEM)
                 ):
                     logger.info(f"{LogIcon.SUCCESS} 最新消息已挂载为名片气泡 (耗时: {round(time.time() - start_time, 2)}s)")
                     return True

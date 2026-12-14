@@ -7,10 +7,10 @@
 1. RedTrashButton: 高定纯原生矢量红色垃圾桶删除按键 (彻底杜绝系统 Emoji 灰色铁丝网问题)
 2. create_red_trash_icon: 矢量红色垃圾桶 QIcon 生成器
 """
-from typing import Optional, Set
+from typing import Any, Callable, Optional, Set, Tuple
 import weakref
 
-from PyQt6.QtWidgets import QPushButton, QWidget, QFrame, QHBoxLayout, QLabel
+from PyQt6.QtWidgets import QPushButton, QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel
 from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush,
@@ -207,6 +207,7 @@ class TopStatusPillWidget(QFrame):
     """
     refresh_clicked = pyqtSignal()
     _instances: Set["TopStatusPillWidget"] = weakref.WeakSet()
+    _cached_counts: Optional[Tuple[int, int, int]] = None
 
     def __init__(self, parent: Optional[QWidget] = None, auto_refresh: bool = True):
         super().__init__(parent)
@@ -272,7 +273,12 @@ class TopStatusPillWidget(QFrame):
         # 注册当前实例至弱引用集合，用于跨页面全局广播同步
         TopStatusPillWidget._instances.add(self)
 
-        if auto_refresh:
+        if TopStatusPillWidget._cached_counts is not None:
+            dev_c, case_c, rep_c = TopStatusPillWidget._cached_counts
+            self.update_device_count(dev_c, broadcast=False)
+            self.update_case_count(case_c, broadcast=False)
+            self.update_report_count(rep_c, broadcast=False)
+        elif auto_refresh:
             self.refresh_all(broadcast=False)
 
     def _on_btn_refresh_clicked(self):
@@ -350,6 +356,7 @@ class TopStatusPillWidget(QFrame):
         self.update_device_count(dev_count, broadcast=False)
         self.update_case_count(case_count, broadcast=False)
         self.update_report_count(rep_count, broadcast=False)
+        TopStatusPillWidget._cached_counts = (dev_count, case_count, rep_count)
 
         if broadcast:
             for inst in list(TopStatusPillWidget._instances):
@@ -360,3 +367,71 @@ class TopStatusPillWidget(QFrame):
                         inst.update_report_count(rep_count, broadcast=False)
                     except Exception:
                         pass
+
+
+def create_console_header(
+    icon_emoji: str,
+    main_title: str,
+    sub_title: str,
+    extra_widget: Optional[QWidget] = None,
+    on_refresh: Optional[Callable[[], Any]] = None,
+    parent: Optional[QWidget] = None,
+) -> Tuple[QFrame, TopStatusPillWidget]:
+    """
+    统一控制台顶部 Header 卡片构造器（供 移动IM / Web测试 / 接口压测 / 设备矩阵 / 报告中心 五页共用）：
+    - 统一纯白圆角卡片 (#ffffff + 1px #e2e8f0 + 8px 圆角 + margins(14,8,14,8))，严格用 #id 杜绝 QFrame 污染内部 QLabel；
+    - 统一 36×36 浅蓝圆角图标框与透明无边框主/副标题；
+    - 右侧统一挂载 TopStatusPillWidget 药丸状态组。
+    """
+    header_card = QFrame(parent)
+    header_card.setObjectName("consolePageHeader")
+    header_card.setStyleSheet("""
+        QFrame#consolePageHeader {
+            background-color: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+        }
+    """)
+    h_layout = QHBoxLayout(header_card)
+    h_layout.setContentsMargins(14, 8, 14, 8)
+    h_layout.setSpacing(12)
+
+    icon_box = QFrame(header_card)
+    icon_box.setObjectName("consoleHeaderIconBox")
+    icon_box.setFixedSize(36, 36)
+    icon_box.setStyleSheet("""
+        QFrame#consoleHeaderIconBox {
+            background-color: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 8px;
+        }
+    """)
+    ib_layout = QVBoxLayout(icon_box)
+    ib_layout.setContentsMargins(0, 0, 0, 0)
+    lbl_icon = QLabel(icon_emoji, icon_box)
+    lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lbl_icon.setStyleSheet("font-size: 18px; background: transparent; border: none;")
+    ib_layout.addWidget(lbl_icon)
+    h_layout.addWidget(icon_box)
+
+    title_box = QVBoxLayout()
+    title_box.setContentsMargins(0, 0, 0, 0)
+    title_box.setSpacing(2)
+    lbl_main = QLabel(main_title, header_card)
+    lbl_main.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a; background: transparent; border: none;")
+    lbl_sub = QLabel(sub_title, header_card)
+    lbl_sub.setStyleSheet("font-size: 11px; color: #64748b; background: transparent; border: none;")
+    title_box.addWidget(lbl_main)
+    title_box.addWidget(lbl_sub)
+    h_layout.addLayout(title_box)
+
+    if extra_widget is not None:
+        h_layout.addWidget(extra_widget)
+
+    h_layout.addStretch()
+
+    status_pill = TopStatusPillWidget(parent=header_card)
+    if on_refresh is not None:
+        status_pill.refresh_clicked.connect(on_refresh)
+    h_layout.addWidget(status_pill)
+    return header_card, status_pill

@@ -1,4 +1,3 @@
-import time
 from selenium.webdriver.remote.webelement import WebElement
 from pages.chat.core.chat_page import ChatPage
 from core.logger_utils import logger, LogIcon
@@ -13,7 +12,6 @@ class ChatContactCardPage(ChatPage):
         logger.info(f"{LogIcon.ACTION} 准备进入联系人选择页面")
         self.click_add_button()
         self.click(ChatContactCardLocator.CONTACT_CARD_ROOT)
-        time.sleep(2)
 
 
     # 等待群聊名片页面加载

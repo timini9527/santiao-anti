@@ -129,8 +129,8 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CommonAlbumLocator(
-    _CommonAlbumLocatorAndroid,
     _CommonAlbumLocatorIos,
+    _CommonAlbumLocatorAndroid,
     _CommonAlbumLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

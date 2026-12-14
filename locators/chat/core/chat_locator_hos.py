@@ -236,7 +236,8 @@ class _ChatLocatorHos:
         AppiumBy.XPATH,
         "//NavDestination//Stack/__Common__//Column/Stack/Column/Row/Stack/Image"
     )
-    INPUT_MORE_PAGER = (AppiumBy.XPATH, "//Grid | //Scroll[.//Text[@text='图片' or @text='拍摄']]")
+    # “+”号扩展面板图文网格容器（纯结构定位，兼容单聊/群聊/多分页，不依赖具体菜单文案，并隔离表情面板 Swiper/Scroll）
+    INPUT_MORE_PAGER = (AppiumBy.XPATH, "//NavDestination//Swiper/Grid[GridItem/Column[Image and Text]]")
     INPUT_MORE_SCROLLABLE_INDICATOR = HosBy.type_only("Swiper")
 
     # 发送按钮 (文本变动后显示为 "发送")

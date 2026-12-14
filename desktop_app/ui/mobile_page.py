@@ -49,7 +49,7 @@ try:
     from ..core.report_scanner import get_reports_count
     from .allure_dashboard import AllureDashboardWidget
     from .receipt_dialog import WebReceiptDialog
-    from .widgets import TopStatusPillWidget
+    from .widgets import create_console_header
 except (ImportError, ValueError):
     from desktop_app.config import desktop_config
     from desktop_app.core.device_manager import DeviceManager
@@ -60,7 +60,7 @@ except (ImportError, ValueError):
     from desktop_app.core.report_scanner import get_reports_count
     from desktop_app.ui.allure_dashboard import AllureDashboardWidget
     from desktop_app.ui.receipt_dialog import WebReceiptDialog
-    from desktop_app.ui.widgets import TopStatusPillWidget
+    from desktop_app.ui.widgets import create_console_header
 
 def _detect_local_lan_ip() -> str:
     """获取本机真实有效局域网 IP"""
@@ -397,6 +397,10 @@ class MobilePage(QWidget):
         self._log_search_matches: List[QTextCursor] = []
         self._log_search_index: int = -1
         self._search_timer_pending: bool = False
+        self._appium_running: bool = False
+        self._svc_action_busy: bool = False
+        self._svc_action_thread: Optional[QThread] = None
+        self._svc_probe_thread: Optional[QThread] = None
 
         self._is_loading_config = True
         self.init_ui()
@@ -409,6 +413,7 @@ class MobilePage(QWidget):
         QTimer.singleShot(260, self._restore_last_run_state)
         QTimer.singleShot(380, self.auto_detect_devices)
         QTimer.singleShot(520, self._refresh_report_pill_count)
+        QTimer.singleShot(650, self._refresh_appium_svc_state_async)
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -458,45 +463,7 @@ class MobilePage(QWidget):
 
     # ==================== 1. 顶部主 Header 构建 ====================
     def _create_top_header(self) -> QWidget:
-        header_card = QFrame()
-        header_card.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-            }
-        """)
-        h_layout = QHBoxLayout(header_card)
-        h_layout.setContentsMargins(14, 8, 14, 8)
-        h_layout.setSpacing(12)
-
-        # 1.1 左侧品牌与模块标题 (同图中 1:1)
-        icon_box = QFrame()
-        icon_box.setFixedSize(36, 36)
-        icon_box.setStyleSheet("""
-            background-color: #eff6ff;
-            border: 1px solid #bfdbfe;
-            border-radius: 8px;
-        """)
-        ib_layout = QVBoxLayout(icon_box)
-        ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("📱")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 18px;")
-        ib_layout.addWidget(lbl_icon)
-        h_layout.addWidget(icon_box)
-
-        title_box = QVBoxLayout()
-        title_box.setSpacing(1)
-        lbl_main_title = QLabel("移动 IM 控制台")
-        lbl_main_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_sub_title = QLabel("Appium 移动端自动化测试")
-        lbl_sub_title.setStyleSheet("font-size: 11px; color: #64748b;")
-        title_box.addWidget(lbl_main_title)
-        title_box.addWidget(lbl_sub_title)
-        h_layout.addLayout(title_box)
-
-        # 1.2 标题右侧紧邻：Appium 服务集群与设备检测控制区
+        # 标题右侧紧邻：Appium 服务集群与设备检测控制区
         svc_btn_group = QFrame()
         svc_btn_group.setObjectName("svcBtnGroup")
         svc_btn_group.setStyleSheet("""
@@ -510,38 +477,19 @@ class MobilePage(QWidget):
         svc_layout.setContentsMargins(4, 3, 4, 3)
         svc_layout.setSpacing(6)
 
-        # 按钮 1: 启动服务 (打开 start_appium_batch.bat)
-        btn_start_svc = QPushButton("▶ 启动服务")
-        btn_start_svc.setToolTip("在独立终端窗口执行 start_appium_batch.bat 批处理文件，启动 Appium 服务集群")
-        btn_start_svc.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_start_svc.setStyleSheet("""
-            QPushButton {
-                background-color: #f0fdf4;
-                color: #15803d;
-                border: 1px solid #bbf7d0;
-                border-radius: 6px;
-                padding: 5px 12px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #dcfce7;
-                border-color: #86efac;
-                color: #166534;
-            }
-            QPushButton:pressed {
-                background-color: #bbf7d0;
-                border-color: #4ade80;
-            }
-        """)
-        btn_start_svc.clicked.connect(self._start_appium_service)
-        svc_layout.addWidget(btn_start_svc)
+        # 按钮 1: 启动服务 (支持待机/启动中/运行中三态可视化)
+        self.btn_start_svc = QPushButton("▶ 启动服务")
+        self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 端口)")
+        self.btn_start_svc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
+        self.btn_start_svc.clicked.connect(self._start_appium_service)
+        svc_layout.addWidget(self.btn_start_svc)
 
         # 按钮 2: 关闭服务 (关闭 Appium 服务与对应端口)
-        btn_stop_svc = QPushButton("⏹ 关闭服务")
-        btn_stop_svc.setToolTip("终止后台所有 Appium 服务进程并释放 4723-4731 端口")
-        btn_stop_svc.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_stop_svc.setStyleSheet("""
+        self.btn_stop_svc = QPushButton("⏹ 关闭服务")
+        self.btn_stop_svc.setToolTip("终止后台所有 Appium 服务进程并释放 4723-4731 端口")
+        self.btn_stop_svc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_stop_svc.setStyleSheet("""
             QPushButton {
                 background-color: #fef2f2;
                 color: #b91c1c;
@@ -560,15 +508,20 @@ class MobilePage(QWidget):
                 background-color: #fecdd3;
                 border-color: #f43f5e;
             }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                color: #94a3b8;
+                border-color: #e2e8f0;
+            }
         """)
-        btn_stop_svc.clicked.connect(self._stop_appium_service)
-        svc_layout.addWidget(btn_stop_svc)
+        self.btn_stop_svc.clicked.connect(self._stop_appium_service)
+        svc_layout.addWidget(self.btn_stop_svc)
 
-        # 按钮 3: 检测服务 (通过 adb kill-server 和 adb devices -l 深度检查是否有设备连接)
-        btn_check_svc = QPushButton("🔍 检测服务")
-        btn_check_svc.setToolTip("执行 adb kill-server、adb start-server 和 adb devices -l 检查是否有设备连接成功")
-        btn_check_svc.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_check_svc.setStyleSheet("""
+        # 按钮 3: 检测服务 (综合体检 Appium 端口与三端在线设备)
+        self.btn_check_svc = QPushButton("🔍 检测服务")
+        self.btn_check_svc.setToolTip("检测 Appium 4723/4724 服务端口及 Android / 鸿蒙 / iOS 在线设备")
+        self.btn_check_svc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_check_svc.setStyleSheet("""
             QPushButton {
                 background-color: #eff6ff;
                 color: #1d4ed8;
@@ -587,9 +540,14 @@ class MobilePage(QWidget):
                 background-color: #bfdbfe;
                 border-color: #3b82f6;
             }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                color: #94a3b8;
+                border-color: #e2e8f0;
+            }
         """)
-        btn_check_svc.clicked.connect(self._check_appium_and_devices)
-        svc_layout.addWidget(btn_check_svc)
+        self.btn_check_svc.clicked.connect(self._check_appium_and_devices)
+        svc_layout.addWidget(self.btn_check_svc)
 
         # 按钮 4: 一键装环境 (自动安装 Node.js / Appium / 三端驱动 / ADB / libimobiledevice)
         self.btn_install_env = QPushButton("⚙️ 一键装环境")
@@ -650,16 +608,16 @@ class MobilePage(QWidget):
         self.btn_start_wda.clicked.connect(self._start_ios_wda_service)
         svc_layout.addWidget(self.btn_start_wda)
 
-        h_layout.addWidget(svc_btn_group)
-        h_layout.addStretch()
-
-        # 1.3 右侧药丸状态 Badge 组 (与报告中心完全公用统一通用控件)
-        self.top_status_pill = TopStatusPillWidget(parent=header_card)
+        header_card, self.top_status_pill = create_console_header(
+            icon_emoji="📱",
+            main_title="移动 IM 控制台",
+            sub_title="Appium 移动端自动化测试",
+            extra_widget=svc_btn_group,
+            on_refresh=self._on_top_refresh_clicked,
+        )
         self.lbl_device_pill = self.top_status_pill.lbl_device
         self.lbl_case_pill = self.top_status_pill.lbl_case
         self.lbl_report_pill = self.top_status_pill.lbl_report
-        self.top_status_pill.refresh_clicked.connect(self._on_top_refresh_clicked)
-        h_layout.addWidget(self.top_status_pill)
         return header_card
 
     # ==================== 2. 左边栏构建 (上部用例树 + 下部参数配置) ====================
@@ -1186,8 +1144,10 @@ class MobilePage(QWidget):
 
         header_row.addStretch()
 
-        # 日志检索胶囊工具框 (搜索输入、匹配统计、上/下导航键)
+        # 日志检索胶囊工具框 (搜索输入、匹配统计、上/下导航键，锁定紧凑宽度避免多余留白)
         search_box = QFrame()
+        search_box.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        search_box.setMaximumWidth(210)
         search_box.setStyleSheet("""
             QFrame {
                 background: #ffffff;
@@ -1199,12 +1159,12 @@ class MobilePage(QWidget):
             }
         """)
         s_layout = QHBoxLayout(search_box)
-        s_layout.setContentsMargins(4, 1, 4, 1)
-        s_layout.setSpacing(3)
+        s_layout.setContentsMargins(6, 1, 4, 1)
+        s_layout.setSpacing(2)
 
         self.edit_log_search = QLineEdit()
         self.edit_log_search.setPlaceholderText("🔍 搜索日志...")
-        self.edit_log_search.setFixedWidth(120)
+        self.edit_log_search.setFixedWidth(115)
         self.edit_log_search.setStyleSheet("""
             QLineEdit {
                 border: none;
@@ -1219,7 +1179,8 @@ class MobilePage(QWidget):
         s_layout.addWidget(self.edit_log_search)
 
         self.lbl_log_search_count = QLabel("0/0")
-        self.lbl_log_search_count.setStyleSheet("color: #64748b; font-size: 10px; font-weight: 600; min-width: 28px; border: none; background: transparent;")
+        self.lbl_log_search_count.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.lbl_log_search_count.setStyleSheet("color: #64748b; font-size: 10px; font-weight: 600; min-width: 24px; border: none; background: transparent;")
         self.lbl_log_search_count.setAlignment(Qt.AlignmentFlag.AlignCenter)
         s_layout.addWidget(self.lbl_log_search_count)
 
@@ -3007,6 +2968,179 @@ class MobilePage(QWidget):
             self.append_log("📋 已复制终端日志到剪贴板")
 
     # ==================== 7. Appium 服务集群控制与设备状态深度检测 ====================
+    @staticmethod
+    def _get_start_svc_stylesheet(running: bool) -> str:
+        """返回【启动服务】按钮在不同运行态下的统一样式"""
+        if running:
+            return """
+                QPushButton {
+                    background-color: #10b981;
+                    color: #ffffff;
+                    border: 1px solid #059669;
+                    border-radius: 6px;
+                    padding: 5px 12px;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+                QPushButton:hover {
+                    background-color: #059669;
+                    border-color: #047857;
+                }
+                QPushButton:pressed {
+                    background-color: #047857;
+                }
+                QPushButton:disabled {
+                    background-color: #6ee7b7;
+                    color: #f0fdf4;
+                    border-color: #34d399;
+                }
+            """
+        return """
+            QPushButton {
+                background-color: #f0fdf4;
+                color: #15803d;
+                border: 1px solid #bbf7d0;
+                border-radius: 6px;
+                padding: 5px 12px;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background-color: #dcfce7;
+                border-color: #86efac;
+                color: #166534;
+            }
+            QPushButton:pressed {
+                background-color: #bbf7d0;
+                border-color: #4ade80;
+            }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                color: #94a3b8;
+                border-color: #e2e8f0;
+            }
+        """
+
+    def _update_appium_svc_buttons(self, busy_action: str = "") -> None:
+        """统一同步顶部【启动服务 / 关闭服务 / 检测服务】三按钮的执行中与运行中视觉状态"""
+        if not hasattr(self, "btn_start_svc"):
+            return
+        self._svc_action_busy = bool(busy_action)
+        is_idle = not busy_action
+
+        self.btn_start_svc.setEnabled(is_idle)
+        self.btn_stop_svc.setEnabled(is_idle)
+        self.btn_check_svc.setEnabled(is_idle)
+
+        if busy_action == "start":
+            self.btn_start_svc.setText("⏳ 启动中...")
+            self.btn_stop_svc.setText("⏹ 关闭服务")
+            self.btn_check_svc.setText("🔍 检测服务")
+        elif busy_action == "stop":
+            self.btn_stop_svc.setText("⏳ 关闭中...")
+            self.btn_start_svc.setText("🟢 运行中" if self._appium_running else "▶ 启动服务")
+            self.btn_check_svc.setText("🔍 检测服务")
+        elif busy_action == "check":
+            self.btn_check_svc.setText("⏳ 检测中...")
+            self.btn_start_svc.setText("🟢 运行中" if self._appium_running else "▶ 启动服务")
+            self.btn_stop_svc.setText("⏹ 关闭服务")
+        else:
+            self.btn_stop_svc.setText("⏹ 关闭服务")
+            self.btn_check_svc.setText("🔍 检测服务")
+            if self._appium_running:
+                self.btn_start_svc.setText("🟢 运行中")
+                self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=True))
+                self.btn_start_svc.setToolTip("Appium 服务正在运行 (4723/4724)，点击可补齐未启动端口")
+            else:
+                self.btn_start_svc.setText("▶ 启动服务")
+                self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
+                self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 端口)")
+
+    def _run_svc_background_task(
+        self,
+        busy_action: str,
+        worker_fn: Any,
+        on_done: Any,
+    ) -> None:
+        """在后台 QThread 执行服务启停/体检动作，保持 UI 丝滑且按钮状态严格受控"""
+        if self._svc_action_busy:
+            return
+        if self._svc_action_thread is not None and self._svc_action_thread.isRunning():
+            return
+
+        self._update_appium_svc_buttons(busy_action=busy_action)
+
+        class _AppiumSvcTaskThread(QThread):
+            log_sig = pyqtSignal(str)
+            done_sig = pyqtSignal(object)
+
+            def __init__(self, fn: Any, parent: Optional[QWidget] = None) -> None:
+                super().__init__(parent)
+                self._fn = fn
+                self._stop_flag = False
+
+            def stop(self) -> None:
+                self._stop_flag = True
+
+            def run(self) -> None:
+                try:
+                    res = self._fn(self.log_sig.emit, lambda: self._stop_flag)
+                except Exception as exc:
+                    res = {"error": str(exc)}
+                self.done_sig.emit(res)
+
+        th = _AppiumSvcTaskThread(worker_fn, parent=self)
+        self._svc_action_thread = th
+        th.log_sig.connect(self.append_log)
+
+        def _handle_done(payload: Any) -> None:
+            if self._svc_action_thread is th:
+                self._svc_action_thread = None
+            try:
+                on_done(payload)
+            finally:
+                if self._svc_action_busy:
+                    self._update_appium_svc_buttons(busy_action="")
+
+        th.done_sig.connect(_handle_done)
+        th.start()
+
+    def _refresh_appium_svc_state_async(self) -> None:
+        """启动界面后静默探测一次 Appium 4723/4724 端口状态，同步【启动服务】按钮初始状态"""
+        if self._svc_action_busy:
+            return
+        if self._svc_probe_thread is not None and self._svc_probe_thread.isRunning():
+            return
+
+        class _ProbeAppiumThread(QThread):
+            state_sig = pyqtSignal(bool)
+
+            def run(self) -> None:
+                alive = False
+                for port in (4723, 4724):
+                    try:
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                            s.settimeout(0.15)
+                            if s.connect_ex(("127.0.0.1", port)) == 0:
+                                alive = True
+                                break
+                    except Exception:
+                        pass
+                self.state_sig.emit(alive)
+
+        th = _ProbeAppiumThread(parent=self)
+        self._svc_probe_thread = th
+
+        def _on_probed(is_alive: bool) -> None:
+            if self._svc_probe_thread is th:
+                self._svc_probe_thread = None
+            self._appium_running = bool(is_alive)
+            if not self._svc_action_busy:
+                self._update_appium_svc_buttons(busy_action="")
+
+        th.state_sig.connect(_on_probed)
+        th.start()
+
     def _probe_appium_port(self, port: int) -> Tuple[bool, str]:
         """快速探测指定端口的 Appium 服务是否在监听并存活"""
         # 1. 尝试通过 Socket 快速探测端口是否处于监听状态 (毫秒级即时探测)
@@ -3033,351 +3167,445 @@ class MobilePage(QWidget):
         return True, "🟢 端口已监听 (服务就绪)"
 
     def _start_appium_service(self):
-        """启动 Appium 服务集群 (支持 Windows / macOS 跨平台原生后台纯静默拉起，确保日志 100% 写入 logs/appium_*.log)"""
+        """启动 Appium 服务集群 (支持 Windows / macOS 跨平台原生后台纯静默拉起，带启动中/运行中状态反馈)"""
+        if self._svc_action_busy:
+            return
+
         self.append_log("==================================================")
         self.append_log("▶ [启动服务] 正在准备拉起 Appium 集群服务 (跨平台原生模式)...")
 
-        # 严格优先从安装包文件夹目录 (应用主程序目录) 与工程根目录获取；日志统一写入可写目录 LOGS_DIR
-        app_dir = Path(sys.executable).parent
-        project_root = Path(SmartPathResolver.get_project_root())
-        logs_dir = Path(LOGS_DIR)
-        try:
-            logs_dir.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
-
-        create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-
-        # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
-        appium_bin = shutil.which("appium.cmd") or shutil.which("appium")
-        if not appium_bin and sys.platform == "darwin":
-            mac_candidates = [
-                "/opt/homebrew/bin/appium",
-                "/usr/local/bin/appium",
-                os.path.expanduser("~/.local/node/bin/appium"),
-                "/usr/local/node/bin/appium",
-                os.path.expanduser("~/.nvm/versions/node/current/bin/appium"),
-            ]
-            for c in mac_candidates:
-                if os.path.isfile(c) and os.access(c, os.X_OK):
-                    appium_bin = c
-                    break
-
-        if appium_bin:
-            mode_str = f"原生直启模式 ({'Windows 静默' if sys.platform == 'win32' else 'macOS 后台守护'})"
-            self.append_log(f"  • 执行命令: {appium_bin}")
-            self.append_log(f"  • 运行模式: {mode_str}")
-            self.append_log("  • 目标端口: 4723 (主设备), 4724 (从设备)")
-            self.append_log(f"  • 日志目录: {logs_dir.resolve()}")
-
+        def _worker(emit_log: Any, is_stopped: Any) -> Dict[str, Any]:
+            app_dir = Path(sys.executable).parent
+            project_root = Path(SmartPathResolver.get_project_root())
+            logs_dir = Path(LOGS_DIR)
             try:
-                for port in [4723, 4724]:
-                    log_file = logs_dir / f"appium_{port}.log"
-                    if sys.platform == "win32":
-                        cmd = f'"{appium_bin}" -p {port} -a 0.0.0.0 --log "{log_file}"'
-                        subprocess.Popen(
-                            cmd,
-                            cwd=str(project_root),
-                            shell=True,
-                            creationflags=create_no_window
-                        )
-                    else:
-                        # macOS / Linux 下采用独立会话守护进程启动，输出重定向至日志文件
-                        cmd_args = [appium_bin, "-p", str(port), "-a", "0.0.0.0", "--log", str(log_file)]
-                        subprocess.Popen(
-                            cmd_args,
-                            cwd=str(project_root),
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            start_new_session=True
-                        )
-                    self.append_log(f"  • 端口 {port}: 已启动后台服务 -> {log_file.name}")
+                logs_dir.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
 
-                self.append_log("✅ [启动成功] Appium 服务集群已成功拉起，运行日志已生成！")
-                self.append_log("==================================================")
+            # 若 4723 与 4724 均已在监听，则直接反馈运行中，避免重复叠起端口冲突进程
+            already_alive = [p for p in (4723, 4724) if self._probe_appium_port(p)[0]]
+            if len(already_alive) == 2:
+                emit_log("✅ [服务已运行] 端口 4723、4724 均已在线，无需重复启动。")
+                emit_log("==================================================")
+                return {"status": "already_running", "ports": already_alive}
+
+            ports_to_start = [p for p in (4723, 4724) if p not in already_alive]
+            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+            # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
+            appium_bin = shutil.which("appium.cmd") or shutil.which("appium")
+            if not appium_bin and sys.platform == "darwin":
+                mac_candidates = [
+                    "/opt/homebrew/bin/appium",
+                    "/usr/local/bin/appium",
+                    os.path.expanduser("~/.local/node/bin/appium"),
+                    "/usr/local/node/bin/appium",
+                    os.path.expanduser("~/.nvm/versions/node/current/bin/appium"),
+                ]
+                for c in mac_candidates:
+                    if os.path.isfile(c) and os.access(c, os.X_OK):
+                        appium_bin = c
+                        break
+
+            dispatched = False
+            mode_str = ""
+            script_name = ""
+
+            if appium_bin:
+                mode_str = f"原生直启模式 ({'Windows 静默' if sys.platform == 'win32' else 'macOS 后台守护'})"
+                emit_log(f"  • 执行命令: {appium_bin}")
+                emit_log(f"  • 运行模式: {mode_str}")
+                emit_log(f"  • 目标端口: {', '.join(map(str, ports_to_start))}")
+                emit_log(f"  • 日志目录: {logs_dir.resolve()}")
+
+                try:
+                    for port in ports_to_start:
+                        log_file = logs_dir / f"appium_{port}.log"
+                        if sys.platform == "win32":
+                            cmd = f'"{appium_bin}" -p {port} -a 0.0.0.0 --log "{log_file}"'
+                            subprocess.Popen(
+                                cmd,
+                                cwd=str(project_root),
+                                shell=True,
+                                creationflags=create_no_window,
+                            )
+                        else:
+                            cmd_args = [appium_bin, "-p", str(port), "-a", "0.0.0.0", "--log", str(log_file)]
+                            subprocess.Popen(
+                                cmd_args,
+                                cwd=str(project_root),
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                start_new_session=True,
+                            )
+                        emit_log(f"  • 端口 {port}: 已拉起后台服务 -> {log_file.name}")
+                    dispatched = True
+                except Exception as e:
+                    emit_log(f"⚠️ 原生启动出现异常 ({e})，正在回退尝试外部脚本启动...")
+
+            # 方案 2: 回退模式，通过外部脚本拉起 (兼容 Windows 批处理与 macOS shell)
+            if not dispatched:
+                candidates = [
+                    app_dir / "start_appium_batch.bat",
+                    project_root / "start_appium_batch.bat",
+                    Path.cwd() / "start_appium_batch.bat",
+                    app_dir / "start_appium_batch.sh",
+                    project_root / "start_appium_batch.sh",
+                    Path.cwd() / "start_appium_batch.sh",
+                    app_dir / "start_appium_silent.vbs",
+                    project_root / "start_appium_silent.vbs",
+                    Path.cwd() / "start_appium_silent.vbs",
+                ]
+                launch_file: Optional[Path] = None
+                for p in candidates:
+                    if p.is_file():
+                        launch_file = p
+                        break
+
+                if not launch_file:
+                    emit_log("❌ [启动失败] 未找到 Appium 运行环境及启动脚本！")
+                    emit_log("==================================================")
+                    return {"status": "missing_env"}
+
+                mode_str = "脚本托管模式"
+                script_name = launch_file.name
+                emit_log(f"  • 启动脚本: {launch_file.name} ({launch_file.resolve()})")
+                emit_log(f"  • 运行模式: {mode_str}")
+                emit_log("  • 目标端口: 4723 (主设备), 4724 (从设备)")
+
+                try:
+                    work_dir = str(launch_file.parent)
+                    if sys.platform == "win32":
+                        if launch_file.suffix.lower() == ".vbs":
+                            sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+                            wscript_bin = shutil.which("wscript") or os.path.join(sys_root, "System32", "wscript.exe")
+                            subprocess.Popen([wscript_bin, str(launch_file)], cwd=work_dir)
+                        else:
+                            sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+                            cmd_bin = shutil.which("cmd") or os.path.join(sys_root, "System32", "cmd.exe")
+                            subprocess.Popen([cmd_bin, "/c", str(launch_file)], cwd=work_dir, creationflags=create_no_window)
+                    else:
+                        subprocess.Popen(["bash", str(launch_file)], cwd=work_dir, start_new_session=True)
+                    dispatched = True
+                except Exception as e:
+                    emit_log(f"❌ [启动失败] 启动 Appium 服务脚本异常: {e}")
+                    emit_log("==================================================")
+                    return {"status": "failed", "error": str(e)}
+
+            # 等待端口真正进入监听状态（最多 12 秒，双端口全部就绪立即提前返回）
+            emit_log("  ⏳ 正在等待 Appium 端口 (4723 / 4724) 初始化就绪...")
+            deadline = time.monotonic() + 12.0
+            first_ready_at: Optional[float] = None
+            ready_ports: List[int] = []
+            while time.monotonic() < deadline and not is_stopped():
+                ready_ports = [p for p in (4723, 4724) if self._probe_appium_port(p)[0]]
+                if len(ready_ports) == 2:
+                    break
+                if ready_ports and first_ready_at is None:
+                    first_ready_at = time.monotonic()
+                if first_ready_at is not None and (time.monotonic() - first_ready_at >= 2.0):
+                    break
+                time.sleep(0.5)
+
+            if ready_ports:
+                emit_log(f"✅ [启动成功] Appium 服务已就绪，在线端口: {', '.join(map(str, ready_ports))}！")
+                emit_log("==================================================")
+                return {
+                    "status": "started",
+                    "ports": ready_ports,
+                    "mode_str": mode_str,
+                    "script_name": script_name,
+                    "logs_dir_name": logs_dir.name,
+                }
+
+            emit_log("⚠️ [启动超时] 12 秒内未检测到 4723/4724 端口监听，请查看 logs/appium_*.log 排查。")
+            emit_log("==================================================")
+            return {"status": "timeout", "logs_dir_name": logs_dir.name}
+
+        def _on_done(res: Dict[str, Any]) -> None:
+            status = res.get("status", "")
+            self._appium_running = status in ("already_running", "started")
+            self._update_appium_svc_buttons(busy_action="")
+
+            if status == "already_running":
+                self._show_styled_msg(
+                    "info",
+                    "服务正在运行",
+                    "Appium 服务集群已在运行中！\n"
+                    "• 在线端口: 4723 (主设备), 4724 (从设备)\n"
+                    "• 无需重复启动，可直接执行自动化测试。",
+                )
+            elif status == "started":
+                ports_str = ", ".join(map(str, res.get("ports", [])))
+                extra = f"• 脚本文件: {res['script_name']}\n" if res.get("script_name") else ""
                 self._show_styled_msg(
                     "info",
                     "启动成功",
-                    f"Appium 服务集群已成功启动！\n"
-                    f"• 运行模式: {mode_str}\n"
-                    f"• 监听端口: 4723 (主设备), 4724 (从设备)\n"
-                    f"• 日志目录: {logs_dir.name}/appium_4723.log, appium_4724.log\n"
-                    f"• 提示: 初始化约需 2~3 秒，随后可点击【检测服务】验证端口。",
+                    f"Appium 服务集群已成功启动并就绪！\n"
+                    f"{extra}"
+                    f"• 运行模式: {res.get('mode_str', '')}\n"
+                    f"• 在线端口: {ports_str}\n"
+                    f"• 日志目录: {res.get('logs_dir_name', 'logs')}/appium_4723.log, appium_4724.log",
                 )
-                return
-            except Exception as e:
-                self.append_log(f"⚠️ 原生启动出现异常 ({e})，正在回退尝试外部脚本启动...")
-
-        # 方案 2: 回退模式，通过外部脚本拉起 (兼容 Windows批处理 与 macOS shell)
-        candidates = [
-            app_dir / "start_appium_batch.bat",
-            project_root / "start_appium_batch.bat",
-            Path.cwd() / "start_appium_batch.bat",
-            app_dir / "start_appium_batch.sh",
-            project_root / "start_appium_batch.sh",
-            Path.cwd() / "start_appium_batch.sh",
-            app_dir / "start_appium_silent.vbs",
-            project_root / "start_appium_silent.vbs",
-            Path.cwd() / "start_appium_silent.vbs"
-        ]
-        launch_file: Optional[Path] = None
-        for p in candidates:
-            if p.is_file():
-                launch_file = p
-                break
-
-        if not launch_file:
-            err_msg = "未找到 Appium 运行环境及启动脚本！"
-            self.append_log(f"❌ [启动失败] {err_msg}")
-            self.append_log("==================================================")
-            if self._show_styled_msg(
-                "question",
-                "未找到 Appium 运行环境",
-                "当前系统未检测到 Appium 服务运行环境，是否立即安装？\n"
-                "将自动检测并安装 Node.js、Appium 及三端驱动 (XCUITest / UIAutomator2 / HarmonyOS)。",
-                buttons=["立即安装", "取消"],
-            ):
-                self._install_mobile_environment()
-            return
-
-        mode_str = "脚本托管模式"
-        self.append_log(f"  • 启动脚本: {launch_file.name} ({launch_file.resolve()})")
-        self.append_log(f"  • 运行模式: {mode_str}")
-        self.append_log("  • 目标端口: 4723 (主设备), 4724 (从设备)")
-        self.append_log(f"  • 运行日志: {logs_dir / 'appium_4723.log'}, {logs_dir / 'appium_4724.log'}")
-
-        try:
-            work_dir = str(launch_file.parent)
-            if sys.platform == "win32":
-                if launch_file.suffix.lower() == ".vbs":
-                    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-                    wscript_bin = shutil.which("wscript") or os.path.join(sys_root, "System32", "wscript.exe")
-                    subprocess.Popen([wscript_bin, str(launch_file)], cwd=work_dir)
-                else:
-                    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-                    cmd_bin = shutil.which("cmd") or os.path.join(sys_root, "System32", "cmd.exe")
-                    subprocess.Popen([cmd_bin, "/c", str(launch_file)], cwd=work_dir, creationflags=create_no_window)
+            elif status == "missing_env":
+                if self._show_styled_msg(
+                    "question",
+                    "未找到 Appium 运行环境",
+                    "当前系统未检测到 Appium 服务运行环境，是否立即安装？\n"
+                    "将自动检测并安装 Node.js、Appium 及三端驱动 (XCUITest / UIAutomator2 / HarmonyOS)。",
+                    buttons=["立即安装", "取消"],
+                ):
+                    self._install_mobile_environment()
+            elif status == "timeout":
+                self._show_styled_msg(
+                    "warning",
+                    "启动超时",
+                    f"已派发 Appium 启动命令，但 12 秒内未检测到 4723/4724 端口监听。\n"
+                    f"• 请检查 {res.get('logs_dir_name', 'logs')}/appium_4723.log 排查原因，或稍后点击【🔍 检测服务】确认。",
+                )
             else:
-                subprocess.Popen(["bash", str(launch_file)], cwd=work_dir, start_new_session=True)
+                self._show_styled_msg("critical", "启动失败", f"启动 Appium 服务时出现异常：\n{res.get('error', '未知错误')}")
 
-            self.append_log(f"✅ [启动成功] Appium 服务集群已成功派发至系统后台启动！")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "info",
-                "启动成功",
-                f"Appium 服务集群已成功启动！\n"
-                f"• 脚本文件: {launch_file.name}\n"
-                f"• 运行模式: {mode_str}\n"
-                f"• 目标端口: 4723 (主设备), 4724 (从设备)\n"
-                f"• 提示: 初始化约需 2~3 秒，随后可点击【检测服务】验证端口。",
-            )
-        except Exception as e:
-            self.append_log(f"❌ [启动失败] 启动 Appium 服务脚本异常: {e}")
-            self.append_log("==================================================")
-            self._show_styled_msg("critical", "启动失败", f"启动 Appium 服务脚本时出现异常：\n{e}")
+        self._run_svc_background_task("start", _worker, _on_done)
 
     def _stop_appium_service(self):
-        """关闭 Appium 批量服务 (跨 Windows / macOS 双端支持，精准释放 4723~4731 端口并清理后台服务)"""
+        """关闭 Appium 批量服务 (后台异步执行，跨 Windows / macOS 精准释放 4723~4731 端口)"""
+        if self._svc_action_busy:
+            return
+
         self.append_log("==================================================")
         self.append_log("⏹ [关闭服务] 正在扫描并终止 Appium 服务进程 (端口 4723~4731)...")
-        killed_pids: Set[str] = set()
-        ports_closed: List[int] = []
 
-        if sys.platform == "win32":
-            try:
-                # Windows 平台：通过 netstat 精确定位监听状态的 PID 并强制终止
-                for port in range(4723, 4732):
-                    cmd = f"netstat -ano | findstr :{port}"
-                    proc = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-                    if proc.stdout:
-                        for line in proc.stdout.strip().splitlines():
-                            parts = line.split()
-                            if len(parts) >= 5 and "LISTENING" in parts:
-                                pid = parts[-1]
+        def _worker(emit_log: Any, _is_stopped: Any) -> Dict[str, Any]:
+            killed_pids: Set[str] = set()
+            ports_closed: List[int] = []
+            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+            if sys.platform == "win32":
+                try:
+                    for port in range(4723, 4732):
+                        cmd = f"netstat -ano | findstr :{port}"
+                        proc = subprocess.run(
+                            cmd,
+                            shell=True,
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                            creationflags=create_no_window,
+                        )
+                        if proc.stdout:
+                            for line in proc.stdout.strip().splitlines():
+                                parts = line.split()
+                                if len(parts) >= 5 and "LISTENING" in parts:
+                                    pid = parts[-1]
+                                    if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
+                                        killed_pids.add(pid)
+                                        ports_closed.append(port)
+                                        subprocess.run(
+                                            f"taskkill /F /T /PID {pid}",
+                                            shell=True,
+                                            capture_output=True,
+                                            timeout=5,
+                                            creationflags=create_no_window,
+                                        )
+                                        emit_log(f"  - 已终止 Windows 进程 PID: {pid} (占用端口: {port})")
+                except Exception as e:
+                    emit_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
+                    emit_log("==================================================")
+                    return {"error": str(e)}
+            else:
+                try:
+                    for port in range(4723, 4732):
+                        proc = subprocess.run(["lsof", "-ti", f":{port}"], capture_output=True, text=True, timeout=5)
+                        if proc.stdout:
+                            for pid_str in proc.stdout.strip().splitlines():
+                                pid = pid_str.strip()
                                 if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
                                     killed_pids.add(pid)
                                     ports_closed.append(port)
-                                    subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True)
-                                    self.append_log(f"  - 已终止 Windows 进程 PID: {pid} (占用端口: {port})")
-            except Exception as e:
-                self.append_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
-                self.append_log("==================================================")
-                self._show_styled_msg("critical", "关闭失败", f"关闭 Appium 服务进程时发生异常：\n{e}")
-                return
-        else:
-            # macOS / Linux 平台：通过 lsof -ti :<port> 扫描并杀掉占用端口的进程
-            try:
-                for port in range(4723, 4732):
-                    cmd = ["lsof", "-ti", f":{port}"]
-                    proc = subprocess.run(cmd, capture_output=True, text=True)
-                    if proc.stdout:
-                        for pid_str in proc.stdout.strip().splitlines():
-                            pid = pid_str.strip()
-                            if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
-                                killed_pids.add(pid)
-                                ports_closed.append(port)
-                                subprocess.run(["kill", "-9", pid], capture_output=True)
-                                self.append_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
-                # 兜底清理残留的 appium node 孤儿进程
-                subprocess.run(["pkill", "-f", "appium"], capture_output=True)
-            except Exception as e:
-                self.append_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
-                self.append_log("==================================================")
-                self._show_styled_msg("critical", "关闭失败", f"关闭 Appium 服务进程时发生异常：\n{e}")
-                return
+                                    subprocess.run(["kill", "-9", pid], capture_output=True, timeout=5)
+                                    emit_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
+                    subprocess.run(["pkill", "-f", "appium"], capture_output=True, timeout=5)
+                except Exception as e:
+                    emit_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
+                    emit_log("==================================================")
+                    return {"error": str(e)}
 
-        if killed_pids:
-            ports_str = ", ".join(map(str, sorted(set(ports_closed))))
-            pids_str = ", ".join(sorted(killed_pids))
-            self.append_log(f"✅ [关闭成功] 已成功终止 {len(killed_pids)} 个后台服务进程 (PID: {pids_str})，释放端口: {ports_str}")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "info",
-                "关闭成功",
-                f"Appium 服务已成功关闭并释放资源！\n"
-                f"• 终止服务进程: {len(killed_pids)} 个 (PID: {pids_str})\n"
-                f"• 释放监听端口: {ports_str}",
-            )
-        else:
-            self.append_log("ℹ [关闭完成] 4723~4731 端口均处于空闲状态，未检测到活跃的 Appium 服务进程。")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "info",
-                "服务已是关闭状态",
-                "4723~4731 端口当前均处于空闲状态，无需重复关闭。\n未检测到正在运行的 Appium 服务进程。",
-            )
+            still_alive = any(self._probe_appium_port(p)[0] for p in (4723, 4724))
+            if killed_pids:
+                ports_str = ", ".join(map(str, sorted(set(ports_closed))))
+                pids_str = ", ".join(sorted(killed_pids))
+                emit_log(f"✅ [关闭成功] 已成功终止 {len(killed_pids)} 个后台服务进程 (PID: {pids_str})，释放端口: {ports_str}")
+                emit_log("==================================================")
+                return {"killed_count": len(killed_pids), "pids_str": pids_str, "ports_str": ports_str, "still_alive": still_alive}
+
+            emit_log("ℹ [关闭完成] 4723~4731 端口均处于空闲状态，未检测到活跃的 Appium 服务进程。")
+            emit_log("==================================================")
+            return {"killed_count": 0, "still_alive": still_alive}
+
+        def _on_done(res: Dict[str, Any]) -> None:
+            if res.get("error"):
+                self._update_appium_svc_buttons(busy_action="")
+                self._show_styled_msg("critical", "关闭失败", f"关闭 Appium 服务进程时发生异常：\n{res['error']}")
+                return
+            self._appium_running = bool(res.get("still_alive", False))
+            self._update_appium_svc_buttons(busy_action="")
+            if res.get("killed_count", 0) > 0:
+                self._show_styled_msg(
+                    "info",
+                    "关闭成功",
+                    f"Appium 服务已成功关闭并释放资源！\n"
+                    f"• 终止服务进程: {res['killed_count']} 个 (PID: {res['pids_str']})\n"
+                    f"• 释放监听端口: {res['ports_str']}",
+                )
+            else:
+                self._show_styled_msg(
+                    "info",
+                    "服务已是关闭状态",
+                    "4723~4731 端口当前均处于空闲状态，无需重复关闭。\n未检测到正在运行的 Appium 服务进程。",
+                )
+
+        self._run_svc_background_task("stop", _worker, _on_done)
 
     def _check_appium_and_devices(self):
         """
-        检测服务与设备连接状态 (跨平台 + 多端 Android / HarmonyOS / iOS 统一体检)：
-        1. 探测 Appium 服务监听状态 (4723 与 4724 端口)
+        检测服务与设备连接状态 (后台异步执行，跨平台 + 多端 Android / HarmonyOS / iOS 统一体检)：
+        1. 探测 Appium 服务监听状态 (4723 与 4724 端口) 并同步顶部【启动服务】运行态
         2. 全面扫描移动设备连接 (Android ADB / 鸿蒙 HDC / iOS tidevice 与原生调试通道)
         3. 刷新顶部药丸计数并输出多端设备分布报告
         """
+        if self._svc_action_busy:
+            return
+
         self.append_log("==================================================")
         self.append_log("🔍 [检测服务] 开始进行 Appium 集群与多端设备综合体检 (iOS / 鸿蒙 / Android)...")
 
-        # ---------------- 步骤 1: 探测 Appium 端口状态 ----------------
-        self.append_log("  [1/2] 正在探测 Appium 核心服务端口...")
-        appium_status: Dict[int, Tuple[bool, str]] = {}
-        for port in [4723, 4724]:
-            ok, desc = self._probe_appium_port(port)
-            appium_status[port] = (ok, desc)
-            self.append_log(f"    • 端口 {port}: {desc}")
+        def _worker(emit_log: Any, _is_stopped: Any) -> Dict[str, Any]:
+            emit_log("  [1/2] 正在探测 Appium 核心服务端口...")
+            appium_status: Dict[int, Tuple[bool, str]] = {}
+            for port in (4723, 4724):
+                ok, desc = self._probe_appium_port(port)
+                appium_status[port] = (ok, desc)
+                emit_log(f"    • 端口 {port}: {desc}")
 
-        appium_all_alive = all(ok for ok, _ in appium_status.values())
-        appium_any_alive = any(ok for ok, _ in appium_status.values())
+            emit_log("  [2/2] 正在深度检测移动硬件设备 (Android + 鸿蒙 + iOS)...")
+            details = DeviceManager.scan_connected_devices()
+            return {"appium_status": appium_status, "details": details}
 
-        # ---------------- 步骤 2: 深度探测多端移动设备 ----------------
-        self.append_log("  [2/2] 正在深度检测移动硬件设备 (Android + 鸿蒙 + iOS)...")
-        QApplication.processEvents()
+        def _on_done(res: Dict[str, Any]) -> None:
+            if res.get("error"):
+                self._update_appium_svc_buttons(busy_action="")
+                self.append_log(f"❌ [检测异常] {res['error']}")
+                self.append_log("==================================================")
+                self._show_styled_msg("critical", "检测异常", f"检测服务与设备时出现异常：\n{res['error']}")
+                return
 
-        details = DeviceManager.scan_connected_devices()
-        device_items = details.get("device_items", [])
-        real_devices = details.get("real_devices", [])
-        all_devices = details.get("all_devices", [])
+            appium_status: Dict[int, Tuple[bool, str]] = res.get("appium_status", {})
+            details: Dict[str, Any] = res.get("details", {})
+            appium_any_alive = any(ok for ok, _ in appium_status.values())
+            self._appium_running = appium_any_alive
+            self._update_appium_svc_buttons(busy_action="")
 
-        # 分类汇总设备
-        ios_devs = [item for item in device_items if item.get("platform") == "iOS"]
-        harmony_devs = [item for item in device_items if item.get("platform") == "HarmonyOS"]
-        android_devs = [item for item in device_items if item.get("platform") == "Android"]
+            device_items = details.get("device_items", [])
+            real_devices = details.get("real_devices", [])
+            all_devices = details.get("all_devices", [])
 
-        # 同步更新下拉选项
-        for udid in all_devices:
-            if self.combo_udid1.findText(udid) == -1:
-                self.combo_udid1.addItem(udid)
-            if self.combo_udid2.findText(udid) == -1:
-                self.combo_udid2.addItem(udid)
+            ios_devs = [item for item in device_items if item.get("platform") == "iOS"]
+            harmony_devs = [item for item in device_items if item.get("platform") == "HarmonyOS"]
+            android_devs = [item for item in device_items if item.get("platform") == "Android"]
 
-        # 自动同步发送端和接收端
-        if real_devices:
-            self.combo_udid1.setEditText(real_devices[0])
-            if len(real_devices) > 1:
-                self.combo_udid2.setEditText(real_devices[1])
-        elif all_devices:
-            self.combo_udid1.setEditText(all_devices[0])
-            if len(all_devices) > 1:
-                self.combo_udid2.setEditText(all_devices[1])
+            for udid in all_devices:
+                if self.combo_udid1.findText(udid) == -1:
+                    self.combo_udid1.addItem(udid)
+                if self.combo_udid2.findText(udid) == -1:
+                    self.combo_udid2.addItem(udid)
 
-        # 更新顶部状态药丸
-        total_count = len(all_devices)
-        if hasattr(self, 'top_status_pill'):
-            self.top_status_pill.update_device_count(total_count)
-        elif hasattr(self, 'lbl_device_pill'):
-            self.lbl_device_pill.setText(f"🟢 设备: {total_count} 台在线" if total_count else "⚪ 设备: 0 台在线")
+            if real_devices:
+                self.combo_udid1.setEditText(real_devices[0])
+                if len(real_devices) > 1:
+                    self.combo_udid2.setEditText(real_devices[1])
+            elif all_devices:
+                self.combo_udid1.setEditText(all_devices[0])
+                if len(all_devices) > 1:
+                    self.combo_udid2.setEditText(all_devices[1])
 
-        # 格式化详细日志输出
-        self.append_log(f"    - 检测到移动设备总数: {total_count} 台 (真机: {len(real_devices)} 台)")
-        if ios_devs:
-            self.append_log(f"      🍎 iOS 设备 ({len(ios_devs)} 台):")
-            for dev in ios_devs:
-                self.append_log(f"        • {dev['udid']} ({dev['desc']})")
-        if harmony_devs:
-            self.append_log(f"      🔴 鸿蒙 HarmonyOS 设备 ({len(harmony_devs)} 台):")
-            for dev in harmony_devs:
-                self.append_log(f"        • {dev['udid']} ({dev['desc']})")
-        if android_devs:
-            self.append_log(f"      🤖 Android 设备 ({len(android_devs)} 台):")
-            for dev in android_devs:
-                self.append_log(f"        • {dev['udid']} ({dev['desc']})")
+            total_count = len(all_devices)
+            if hasattr(self, "top_status_pill"):
+                self.top_status_pill.update_device_count(total_count)
+            elif hasattr(self, "lbl_device_pill"):
+                self.lbl_device_pill.setText(f"🟢 设备: {total_count} 台在线" if total_count else "⚪ 设备: 0 台在线")
 
-        QApplication.processEvents()
+            self.append_log(f"    - 检测到移动设备总数: {total_count} 台 (真机: {len(real_devices)} 台)")
+            if ios_devs:
+                self.append_log(f"      🍎 iOS 设备 ({len(ios_devs)} 台):")
+                for dev in ios_devs:
+                    self.append_log(f"        • {dev['udid']} ({dev['desc']})")
+            if harmony_devs:
+                self.append_log(f"      🔴 鸿蒙 HarmonyOS 设备 ({len(harmony_devs)} 台):")
+                for dev in harmony_devs:
+                    self.append_log(f"        • {dev['udid']} ({dev['desc']})")
+            if android_devs:
+                self.append_log(f"      🤖 Android 设备 ({len(android_devs)} 台):")
+                for dev in android_devs:
+                    self.append_log(f"        • {dev['udid']} ({dev['desc']})")
 
-        # ---------------- 步骤 3: 综合评估与弹窗报告 ----------------
-        appium_report_lines = [f"• 端口 {p}: {desc}" for p, (_, desc) in appium_status.items()]
-        appium_report_str = "\n".join(appium_report_lines)
+            appium_report_lines = [f"• 端口 {p}: {desc}" for p, (_, desc) in appium_status.items()]
+            appium_report_str = "\n".join(appium_report_lines)
 
-        dev_report_lines = []
-        if ios_devs:
-            dev_report_lines.append(f"【🍎 iOS 设备 ({len(ios_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in ios_devs))
-        if harmony_devs:
-            dev_report_lines.append(f"【🔴 鸿蒙设备 ({len(harmony_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in harmony_devs))
-        if android_devs:
-            dev_report_lines.append(f"【🤖 Android 设备 ({len(android_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in android_devs))
+            dev_report_lines = []
+            if ios_devs:
+                dev_report_lines.append(f"【🍎 iOS 设备 ({len(ios_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in ios_devs))
+            if harmony_devs:
+                dev_report_lines.append(f"【🔴 鸿蒙设备 ({len(harmony_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in harmony_devs))
+            if android_devs:
+                dev_report_lines.append(f"【🤖 Android 设备 ({len(android_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in android_devs))
 
-        dev_report_str = "\n\n".join(dev_report_lines) if dev_report_lines else "• 暂无任何设备连接"
+            dev_report_str = "\n\n".join(dev_report_lines) if dev_report_lines else "• 暂无任何设备连接"
 
-        if appium_any_alive and all_devices:
-            self.append_log("✅ [检测成功] Appium 服务与移动设备全部就绪，随时可启动自动化测试！")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "info",
-                "检测成功",
-                f"服务与多端设备检测全部正常！\n"
-                f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                f"{dev_report_str}",
-            )
-        elif not appium_any_alive and all_devices:
-            self.append_log("⚠️ [检测提示] 移动设备已就绪，但 Appium 服务未启动。")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "warning",
-                "服务未启动",
-                f"移动设备已就绪，但 Appium 服务未启动 (4723/4724 离线)！\n"
-                f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                f"{dev_report_str}\n\n"
-                f"💡 建议: 请点击【▶ 启动服务】按钮启动 Appium 集群。",
-            )
-        elif appium_any_alive and not all_devices:
-            self.append_log("⚠️ [检测提示] Appium 服务已就绪，但未检测到连接的移动设备。")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "warning",
-                "未检测到移动设备",
-                f"Appium 服务正常，但当前没有检测到已连接的移动设备！\n"
-                f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                f"💡 建议: 请确认设备数据线已连接，并开启对应调试权限。",
-            )
-        else:
-            self.append_log("❌ [检测失败] Appium 服务与移动设备均未就绪。")
-            self.append_log("==================================================")
-            self._show_styled_msg(
-                "critical",
-                "服务与设备均未就绪",
-                f"Appium 服务离线，且未检测到移动设备！\n"
-                f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                f"💡 建议: 请先连接真机并点击【▶ 启动服务】启动 Appium 集群。",
-            )
+            if appium_any_alive and all_devices:
+                self.append_log("✅ [检测成功] Appium 服务与移动设备全部就绪，随时可启动自动化测试！")
+                self.append_log("==================================================")
+                self._show_styled_msg(
+                    "info",
+                    "检测成功",
+                    f"服务与多端设备检测全部正常！\n"
+                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
+                    f"{dev_report_str}",
+                )
+            elif not appium_any_alive and all_devices:
+                self.append_log("⚠️ [检测提示] 移动设备已就绪，但 Appium 服务未启动。")
+                self.append_log("==================================================")
+                self._show_styled_msg(
+                    "warning",
+                    "服务未启动",
+                    f"移动设备已就绪，但 Appium 服务未启动 (4723/4724 离线)！\n"
+                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
+                    f"{dev_report_str}\n\n"
+                    f"💡 建议: 请点击【▶ 启动服务】按钮启动 Appium 集群。",
+                )
+            elif appium_any_alive and not all_devices:
+                self.append_log("⚠️ [检测提示] Appium 服务已就绪，但未检测到连接的移动设备。")
+                self.append_log("==================================================")
+                self._show_styled_msg(
+                    "warning",
+                    "未检测到移动设备",
+                    f"Appium 服务正常，但当前没有检测到已连接的移动设备！\n"
+                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
+                    f"💡 建议: 请确认设备数据线已连接，并开启对应调试权限。",
+                )
+            else:
+                self.append_log("❌ [检测失败] Appium 服务与移动设备均未就绪。")
+                self.append_log("==================================================")
+                self._show_styled_msg(
+                    "critical",
+                    "服务与设备均未就绪",
+                    f"Appium 服务离线，且未检测到移动设备！\n"
+                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
+                    f"💡 建议: 请先连接真机并点击【▶ 启动服务】启动 Appium 集群。",
+                )
+
+        self._run_svc_background_task("check", _worker, _on_done)
 
     def _show_styled_msg(
         self,

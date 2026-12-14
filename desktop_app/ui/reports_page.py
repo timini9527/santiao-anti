@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
     QComboBox, QMessageBox, QMenu
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-from .widgets import RedTrashButton, create_red_trash_icon, TopStatusPillWidget
+from .widgets import RedTrashButton, create_red_trash_icon, create_console_header
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_CURRENT_DIR))
 if _PROJECT_ROOT not in sys.path:
@@ -154,7 +154,7 @@ class ReportsPage(QWidget):
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(10, 8, 10, 10)
+        root_layout.setContentsMargins(14, 12, 14, 12)
         root_layout.setSpacing(12)
 
         # 1. 顶部 Header
@@ -200,43 +200,14 @@ class ReportsPage(QWidget):
 
     # ================= 1. 顶部 Header =================
     def _create_top_header(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("reportsTopHeader")
-        card.setStyleSheet("QFrame#reportsTopHeader { background: #ffffff; border-bottom: 1px solid #e2e8f0; }")
-        h_layout = QHBoxLayout(card)
-        h_layout.setContentsMargins(14, 8, 14, 8)
-        h_layout.setSpacing(12)
-
-        icon_box = QFrame()
-        icon_box.setFixedSize(36, 36)
-        icon_box.setObjectName("reportsIconBox")
-        icon_box.setStyleSheet("QFrame#reportsIconBox { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; }")
-        ib_layout = QVBoxLayout(icon_box)
-        ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("📊")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 18px;")
-        ib_layout.addWidget(lbl_icon)
-        h_layout.addWidget(icon_box)
-
-        title_box = QVBoxLayout()
-        title_box.setSpacing(1)
-        lbl_main = QLabel("报告中心 控制台")
-        lbl_main.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_sub = QLabel("全量历史测试报告与质量门禁看板")
-        lbl_sub.setStyleSheet("font-size: 11px; color: #64748b;")
-        title_box.addWidget(lbl_main)
-        title_box.addWidget(lbl_sub)
-        h_layout.addLayout(title_box)
-
-        h_layout.addStretch()
-
-        # 右侧药丸状态 Badge 组 (与移动IM控制中心完全公用统一通用控件)
-        self.top_status_pill = TopStatusPillWidget(parent=card)
+        header_card, self.top_status_pill = create_console_header(
+            icon_emoji="📊",
+            main_title="报告中心 控制台",
+            sub_title="全量历史测试报告与质量门禁看板",
+            on_refresh=self.refresh_reports,
+        )
         self.lbl_rep = self.top_status_pill.lbl_report
-        self.top_status_pill.refresh_clicked.connect(self.refresh_reports)
-        h_layout.addWidget(self.top_status_pill)
-        return card
+        return header_card
 
     # ================= 2. 门禁指标 KPI 卡片 =================
     def _create_kpi_card(self, label: str, val: str, sub: str, color: str) -> tuple[QWidget, QLabel]:

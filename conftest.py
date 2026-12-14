@@ -408,7 +408,10 @@ def _managed_driver_lifecycle(
         if os.environ.get("DEBUG_MODE") == "1":
             logger.info(f"{LogIcon.FIND} [DEBUG 模式] 已保留 {display_label} 会话存活，未主动退出。")
         else:
-            driver.quit()
+            try:
+                driver.quit()
+            except Exception as err:
+                logger.warning(f"{LogIcon.WARN} 关闭设备驱动 ({display_label}) 时会话已失效或断连，已安全跳过: {err}")
 
 
 # --- Driver Fixtures (支持 Android / HarmonyOS / iOS 三端独立或协同交互) ---

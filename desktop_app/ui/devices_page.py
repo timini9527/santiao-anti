@@ -32,10 +32,12 @@ try:
     from ..core.device_manager import DeviceManager
     from ..core.path_resolver import SmartPathResolver
     from ..core.report_scanner import get_reports_count
+    from .widgets import create_console_header
 except (ImportError, ValueError):
     from desktop_app.core.device_manager import DeviceManager
     from desktop_app.core.path_resolver import SmartPathResolver
     from desktop_app.core.report_scanner import get_reports_count
+    from desktop_app.ui.widgets import create_console_header
 
 
 def _get_lan_ip() -> str:
@@ -180,7 +182,7 @@ class DevicesPage(QWidget):
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(10, 8, 10, 10)
+        root_layout.setContentsMargins(14, 12, 14, 12)
         root_layout.setSpacing(10)
 
         # 1. 顶部 Header
@@ -225,72 +227,15 @@ class DevicesPage(QWidget):
 
     # ================= 1. 顶部 Header =================
     def _create_top_header(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("devicesTopHeader")
-        card.setStyleSheet("QFrame#devicesTopHeader { background-color: #ffffff; border-bottom: 1px solid #e2e8f0; }")
-        h_layout = QHBoxLayout(card)
-        h_layout.setContentsMargins(2, 2, 2, 6)
-        h_layout.setSpacing(12)
-
-        icon_box = QFrame()
-        icon_box.setFixedSize(36, 36)
-        icon_box.setStyleSheet("background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px;")
-        ib_layout = QVBoxLayout(icon_box)
-        ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("⚙️")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 18px;")
-        ib_layout.addWidget(lbl_icon)
-        h_layout.addWidget(icon_box)
-
-        title_box = QVBoxLayout()
-        title_box.setSpacing(1)
-        lbl_main = QLabel("设备矩阵 控制台")
-        lbl_main.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_sub = QLabel("多设备拓扑与 Appium 服务实时监控")
-        lbl_sub.setStyleSheet("font-size: 11px; color: #64748b;")
-        title_box.addWidget(lbl_main)
-        title_box.addWidget(lbl_sub)
-        h_layout.addLayout(title_box)
-
-        h_layout.addStretch()
-
-        pill_group = QFrame()
-        pill_group.setStyleSheet("background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 20px; padding: 2px 6px;")
-        pg_layout = QHBoxLayout(pill_group)
-        pg_layout.setContentsMargins(6, 2, 6, 2)
-        pg_layout.setSpacing(10)
-
-        self.lbl_dev = QLabel("🟢 设备: 1 台在线")
-        self.lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(self.lbl_dev)
-
-        sep1 = QLabel("|")
-        sep1.setStyleSheet("color: #cbd5e1;")
-        pg_layout.addWidget(sep1)
-
-        lbl_case = QLabel("✏️ 用例: 1383 条")
-        lbl_case.setStyleSheet("color: #0284c7; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(lbl_case)
-
-        sep2 = QLabel("|")
-        sep2.setStyleSheet("color: #cbd5e1;")
-        pg_layout.addWidget(sep2)
-
-        self.lbl_report_pill = QLabel(f"📑 报告: {get_reports_count()} 份")
-        self.lbl_report_pill.setStyleSheet("color: #7c3aed; font-weight: 700; font-size: 12px;")
-        pg_layout.addWidget(self.lbl_report_pill)
-
-        btn_refresh = QPushButton("🔄")
-        btn_refresh.setToolTip("重新检测设备与服务连通性")
-        btn_refresh.setFixedSize(24, 24)
-        btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh.setStyleSheet("QPushButton { background: transparent; border: none; font-size: 13px; } QPushButton:hover { background: #e2e8f0; border-radius: 12px; }")
-        btn_refresh.clicked.connect(lambda checked=False: self.refresh_devices(show_toast=True))
-        pg_layout.addWidget(btn_refresh)
-
-        h_layout.addWidget(pill_group)
-        return card
+        header_card, self.top_status_pill = create_console_header(
+            icon_emoji="⚙️",
+            main_title="设备矩阵 控制台",
+            sub_title="多设备拓扑与 Appium 服务实时监控",
+            on_refresh=lambda: self.refresh_devices(show_toast=True),
+        )
+        self.lbl_dev = self.top_status_pill.lbl_device
+        self.lbl_report_pill = self.top_status_pill.lbl_report
+        return header_card
 
     # ================= 2. 顶部说明横幅 =================
     def _create_banner_card(self) -> QWidget:
@@ -671,10 +616,10 @@ class DevicesPage(QWidget):
         if total_online > 0:
             real_count = sum(1 for d in online_devices if d["type"] == "USB真机")
             self.lbl_dev.setText(f"🟢 设备: {total_online} 台在线 ({real_count} 真机)")
-            self.lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px;")
+            self.lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px; background: transparent; border: none;")
         else:
             self.lbl_dev.setText("⚪ 设备: 0 台在线")
-            self.lbl_dev.setStyleSheet("color: #64748b; font-weight: 700; font-size: 12px;")
+            self.lbl_dev.setStyleSheet("color: #64748b; font-weight: 700; font-size: 12px; background: transparent; border: none;")
 
         if hasattr(self, "lbl_report_pill"):
             self.lbl_report_pill.setText(f"📑 报告: {get_reports_count()} 份")

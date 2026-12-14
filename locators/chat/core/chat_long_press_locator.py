@@ -59,8 +59,8 @@ class _ChatLongPressLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatLongPressLocator(
-    _ChatLongPressLocatorAndroid,
     _ChatLongPressLocatorIos,
+    _ChatLongPressLocatorAndroid,
     _ChatLongPressLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

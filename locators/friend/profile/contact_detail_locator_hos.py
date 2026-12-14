@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 鸿蒙 NEXT 平台好友资料详情页与备注标签页元素定位器 (HarmonyOS ArkUI 专享架构)
-优先使用 HosBy 原生文本/正则/类型直查（TODO: 子页结构化字段需对照真机 DOM 复核）。
+好友资料详情主页已对照鸿蒙真机 DOM 完成校准（更多/设置备注等二级子页待真机 DOM 复核）。
 """
 from typing import Tuple
 
@@ -15,27 +15,35 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
 
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
-    # 头部个人资料区域（TODO: 需对照真机 DOM 复核）
-    AVATAR = (AppiumBy.XPATH, "(//NavDestinationContent//Column//Row//Image)[1]")
-    TV_NAME = (AppiumBy.XPATH, "(//NavDestinationContent//Column//Row//Column//Text)[1]")
+    # 头部个人资料区域（已对照鸿蒙真机个人详情页 DOM 校准）
+    AVATAR = (AppiumBy.XPATH, "(//NavDestinationContent/Stack/Scroll/Column/__Common__//Image)[1]")   # 顶部居中头像
+    TV_NAME = (AppiumBy.XPATH, "(//NavDestinationContent/Stack/Scroll/Column/Row/Text)[1]")          # 主标题显示名称（昵称/备注名）
     TV_NAME_XPATH = TV_NAME
 
     # 详情信息行
-    INFO_NICKNAME = HosBy.text_contains("昵称", comp_type="Text")
-    ST_ID = HosBy.text_contains("三条", comp_type="Text")
-    LOCATION = HosBy.text_contains("地区", comp_type="Text")
+    INFO_NICKNAME = HosBy.text_contains("昵称", comp_type="Text")                                    # 备注态下显示的“昵称: xxx”
+    ST_ID = (                                                                                        # 账号 ID 值（真机拆分为 “ID: ” + 值两段 Text，兼顾合并文案）
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[Text[@text='ID: ' or starts-with(@text, 'ID:')]]/Text[2]"
+        " | //NavDestinationContent//Text[starts-with(@text, 'ID:') and string-length(@text) > 4]",
+    )
+    LOCATION = HosBy.text_regex(r"^(所在地|地区)", comp_type="Text")                                 # 所在地行（真机为 “所在地: 上海 长宁区”）
 
     # 业务功能列表项
-    SET_REMARK_ITEM = HosBy.text_regex(r"^(设置备注|备注和标签|设置备注和标签)$", comp_type="Text")
+    SET_REMARK_ITEM = HosBy.text_regex(r"^(好友资料|设置备注|备注和标签|设置备注和标签)$", comp_type="Text")  # 好友资料/设置备注入口
     RECOMMEND_ITEM = HosBy.type_text("Text", "推荐给朋友")
-    MOMENTS_ITEM = HosBy.text_regex(r"^(动态|朋友圈)$", comp_type="Text")
+    MOMENTS_ITEM = HosBy.text_regex(r"^(好友动态|动态|朋友圈)$", comp_type="Text")                   # 好友动态入口
     MORE_ITEM = HosBy.text_regex(r"^(更多|更多信息)$", comp_type="Text")
     MAIN = MORE_ITEM
 
-    # 底部操作按钮区域
-    BOTTOM_BAR = (AppiumBy.XPATH, "//NavDestinationContent//Column[.//Text[@text='发消息' or @text='发送消息']]")
-    SEND_MSG_BTN = HosBy.text_regex(r"^(发消息|发送消息)$", comp_type="Text")
-    CALL_BTN = HosBy.text_regex(r"^(音视频通话|视频通话|语音通话)$", comp_type="Text")
+    # 快捷操作按钮区域（真机为三列横向卡片：拨打语音 / 拨打视频 / 发送消息）
+    BOTTOM_BAR = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[.//Text[@text='发送消息' or @text='发消息']]"
+        " | //NavDestinationContent//Column[.//Text[@text='发送消息' or @text='发消息']]",
+    )
+    SEND_MSG_BTN = HosBy.text_regex(r"^(发送消息|发消息)$", comp_type="Text")
+    CALL_BTN = HosBy.text_regex(r"^(拨打视频|音视频通话|视频通话|拨打语音|语音通话)$", comp_type="Text")
 
     # === 非好友详情页面 ===
     WHITE_UNFRIEND = HosBy.text_regex(r"^(添加到通讯录|申请添加好友|添加好友)$", comp_type="Text")
@@ -45,10 +53,14 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     ADD_FRIEND_TV_NAME = TV_NAME
     ADD_FRIEND_TV_NAME_XPATH = TV_NAME_XPATH
     ADD_FRIEND_TV_LOCATION = LOCATION
-    ADD_FRIEND_LL = (AppiumBy.XPATH, "//NavDestinationContent//Column")
+    ADD_FRIEND_LL = (AppiumBy.XPATH, "//NavDestinationContent/Stack/Scroll/Column")
     ADD_FRIEND_TITLE_REMARK = SET_REMARK_ITEM
-    ADD_FRIEND_TV_PROFILE_CARD_TITLE = HosBy.text_regex(r"^(资料|好友资料|个性签名)$", comp_type="Text")
-    ADD_FRIEND_TV_PROFILE_CARD_DESC = (AppiumBy.XPATH, "//NavDestinationContent//Column//Text[contains(@text, '资料')]/following-sibling::Text")
+    ADD_FRIEND_TV_PROFILE_CARD_TITLE = HosBy.text_regex(r"^(好友资料|资料|个性签名)$", comp_type="Text")
+    ADD_FRIEND_TV_PROFILE_CARD_DESC = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Column[Row/Text[@text='好友资料']]/Text[1]"
+        " | //NavDestinationContent//Column//Text[contains(@text, '资料')]/following-sibling::Text",
+    )
     ADD_FRIEND_TITLE_MOMENTS = MOMENTS_ITEM
     ADD_FRIEND_TITLE_TV = MOMENTS_ITEM
 
@@ -56,8 +68,8 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     ADD_FRIEND_TV_ADD_FRIEND = WHITE_UNFRIEND
     ADD_FRIEND_TV_ADD_FRIEND_XPATH = WHITE_UNFRIEND
 
-    # 好友详情页顶部
-    IV_RIGHT = _CommonLocatorHos.RIGHT_TOP_BUTTON_ID
+    # 好友详情页顶部（真机顶部导航 Row 直接位于 NavDestinationContent/Stack 下）
+    IV_RIGHT = (AppiumBy.XPATH, "(//NavDestinationContent/Stack/Row/Image)[last()]")                 # 右上角更多 “...” 图标
     TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN
     CONFIRM_TWO_BTN = _CommonLocatorHos.DIALOG_CONFIRM_BTN
     CANCEL_TWO_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN

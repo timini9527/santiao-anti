@@ -672,7 +672,7 @@ class MainWindow(QMainWindow):
 
         pm = getattr(self, "page_mobile", None)
         if pm is not None:
-            for attr in ("worker", "_env_installer_thread", "_wda_thread"):
+            for attr in ("worker", "_env_installer_thread", "_wda_thread", "_svc_action_thread", "_svc_probe_thread"):
                 th = getattr(pm, attr, None)
                 if th is not None:
                     try:

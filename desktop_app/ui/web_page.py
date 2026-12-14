@@ -33,9 +33,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from ..core.report_scanner import get_reports_count
+    from .widgets import create_console_header
 except (ImportError, ValueError):
-    from desktop_app.core.report_scanner import get_reports_count
+    from desktop_app.ui.widgets import create_console_header
 
 
 class ModernSwitch(QWidget):
@@ -250,7 +250,7 @@ class WebPage(QWidget):
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(18, 14, 18, 16)
+        root_layout.setContentsMargins(14, 12, 14, 12)
         root_layout.setSpacing(12)
 
         # 1. 顶部独立通栏 Header 栏 (透明底，悬浮融入主窗口，严格对齐目标图)
@@ -296,109 +296,13 @@ class WebPage(QWidget):
 
     # ================= 1. 顶部 Header =================
     def _create_top_header(self) -> QWidget:
-        header_widget = QWidget()
-        h_layout = QHBoxLayout(header_widget)
-        h_layout.setContentsMargins(0, 2, 0, 4)
-        h_layout.setSpacing(12)
-
-        # 左侧：深蓝圆角显示器方块图标
-        icon_box = QFrame()
-        icon_box.setFixedSize(34, 34)
-        icon_box.setStyleSheet("""
-            QFrame {
-                background-color: #2563eb;
-                border-radius: 8px;
-            }
-        """)
-        ib_layout = QVBoxLayout(icon_box)
-        ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("💻")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 16px; background: transparent;")
-        ib_layout.addWidget(lbl_icon)
-        h_layout.addWidget(icon_box)
-
-        # 标题与副标题
-        title_box = QVBoxLayout()
-        title_box.setSpacing(2)
-        lbl_main = QLabel("Web 测试 控制台")
-        lbl_main.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_sub = QLabel("Playwright Web UI 自动化兼容性测试")
-        lbl_sub.setStyleSheet("font-size: 11px; color: #64748b;")
-        title_box.addWidget(lbl_main)
-        title_box.addWidget(lbl_sub)
-        h_layout.addLayout(title_box)
-
-        h_layout.addStretch()
-
-        # 右侧：4 个独立的轻奢白色药丸小卡片
-        pill_style = """
-            QFrame {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 14px;
-                padding: 3px 10px;
-            }
-        """
-
-        # 药丸 1: 设备
-        pill_dev = QFrame()
-        pill_dev.setStyleSheet(pill_style)
-        pd_layout = QHBoxLayout(pill_dev)
-        pd_layout.setContentsMargins(8, 2, 8, 2)
-        pd_layout.setSpacing(4)
-        dot_dev = QLabel("●")
-        dot_dev.setStyleSheet("color: #10b981; font-size: 10px; border: none; background: transparent;")
-        pd_layout.addWidget(dot_dev)
-        lbl_dev = QLabel("设备: <b>7</b> 台在线")
-        lbl_dev.setStyleSheet("color: #475569; font-size: 11.5px; border: none; background: transparent;")
-        pd_layout.addWidget(lbl_dev)
-        h_layout.addWidget(pill_dev)
-
-        # 药丸 2: 用例
-        pill_case = QFrame()
-        pill_case.setStyleSheet(pill_style)
-        pc_layout = QHBoxLayout(pill_case)
-        pc_layout.setContentsMargins(8, 2, 8, 2)
-        pc_layout.setSpacing(4)
-        lbl_case = QLabel("🧪 用例: <b>1383</b> 条")
-        lbl_case.setStyleSheet("color: #475569; font-size: 11.5px; border: none; background: transparent;")
-        pc_layout.addWidget(lbl_case)
-        h_layout.addWidget(pill_case)
-
-        # 药丸 3: 报告
-        pill_rep = QFrame()
-        pill_rep.setStyleSheet(pill_style)
-        pr_layout = QHBoxLayout(pill_rep)
-        pr_layout.setContentsMargins(8, 2, 8, 2)
-        pr_layout.setSpacing(4)
-        lbl_rep = QLabel(f"📑 报告: <b>{get_reports_count()}</b> 份")
-        lbl_rep.setStyleSheet("color: #475569; font-size: 11.5px; border: none; background: transparent;")
-        pr_layout.addWidget(lbl_rep)
-        h_layout.addWidget(pill_rep)
-
-        # 药丸 4: 刷新按钮
-        btn_refresh = QPushButton("🔄")
-        btn_refresh.setFixedSize(28, 28)
-        btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh.setStyleSheet("""
-            QPushButton {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 14px;
-                font-size: 12px;
-                color: #64748b;
-            }
-            QPushButton:hover {
-                background-color: #f1f5f9;
-                border-color: #cbd5e1;
-                color: #0f172a;
-            }
-        """)
-        btn_refresh.clicked.connect(self._reset_console)
-        h_layout.addWidget(btn_refresh)
-
-        return header_widget
+        header_card, self.top_status_pill = create_console_header(
+            icon_emoji="💻",
+            main_title="Web 测试 控制台",
+            sub_title="Playwright Web UI 自动化兼容性测试",
+            on_refresh=self._reset_console,
+        )
+        return header_card
 
     # ================= 2. 顶部说明横幅 =================
     def _create_banner_card(self) -> QWidget:

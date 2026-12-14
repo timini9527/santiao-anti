@@ -169,6 +169,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
                 timeout=SMOKE_VIDEO_SEND_TIMEOUT,
             )
             assert is_sent, f'❌ 视频消息未在 {SMOKE_VIDEO_SEND_TIMEOUT}s 内发送完成'
+            self.chatPage.click_add_button(is_open=False)
             video_count, text_matched, fail_count = self.chatPage.verify_batch_sent_messages(
                 1,
                 'video',
@@ -204,6 +205,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             assert poi_title and poi_detail, f'❌ 未获取到有效位置信息: title={poi_title}, detail={poi_detail}'
             self.positionPage.click_send_button()
             assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送位置后未成功返回聊天页面'
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('3. 校验最新位置气泡挂载、发送成功及地址一致'):
             is_mounted = self.chatPage.wait_for_last_location_message_mounted(timeout=SMOKE_LOCATION_SEND_TIMEOUT)
             assert is_mounted, f'❌ 新发送的位置气泡在 {SMOKE_LOCATION_SEND_TIMEOUT}s 内未挂载至列表底部'
@@ -347,6 +349,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             assert is_selected, f'❌ 未能成功选择好友名片 {PRIVATE_USER2.name}'
             self.contactSelectPage.click_confirm()
             assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 确认发送名片后未返回聊天主页面'
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('3. 校验末条名片气泡挂载、发送成功及内容匹配'):
             is_mounted = self.chatPage.wait_for_last_card_message_mounted(timeout=10)
             assert is_mounted, '❌ 新发送的名片气泡在 10s 内未挂载至列表底部'

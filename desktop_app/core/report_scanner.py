@@ -170,6 +170,63 @@ def scan_available_reports() -> List[Dict[str, Any]]:
             })
             found_ids.add(name)
 
+    # 4. 兼容直接平铺的命令行 pytest/Allure 目录 (reports/allure-report、reports/allure_report、reports/allure-results、reports/allure_results)
+    for flat_rep_name in ("allure-report", "allure_report"):
+        if flat_rep_name in found_ids:
+            continue
+        sp = os.path.join(REPORTS_DIR, flat_rep_name)
+        sum_sub = os.path.join(sp, "widgets", "summary.json")
+        if not (os.path.isdir(sp) and os.path.exists(sum_sub)):
+            continue
+        tot = 0
+        t_str = ""
+        try:
+            with open(sum_sub, "r", encoding="utf-8") as f:
+                s_data = json.load(f)
+            tot = s_data.get("statistic", {}).get("total", 0)
+            st = s_data.get("time", {}).get("start", 0)
+            if st:
+                t_str = datetime.fromtimestamp(st / 1000.0).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            pass
+        if tot == 0:
+            continue
+        mtime = os.path.getmtime(sum_sub)
+        if not t_str:
+            t_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+        new_list.append({
+            "task_id": flat_rep_name,
+            "time": t_str,
+            "cases": tot,
+            "path": sp,
+            "mtime": mtime,
+        })
+        found_ids.add(flat_rep_name)
+
+    for flat_res_name in ("allure-results", "allure_results"):
+        if flat_res_name in found_ids:
+            continue
+        sp = os.path.join(REPORTS_DIR, flat_res_name)
+        if not os.path.isdir(sp):
+            continue
+        json_paths = [
+            os.path.join(sp, f)
+            for f in os.listdir(sp)
+            if f.endswith("-result.json") and os.path.isfile(os.path.join(sp, f))
+        ]
+        if not json_paths:
+            continue
+        mtime = max(os.path.getmtime(p) for p in json_paths)
+        t_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
+        new_list.append({
+            "task_id": flat_res_name,
+            "time": t_str,
+            "cases": len(json_paths),
+            "path": sp,
+            "mtime": mtime,
+        })
+        found_ids.add(flat_res_name)
+
     new_list.sort(key=lambda x: x.get("mtime", 0), reverse=True)
     return new_list
 

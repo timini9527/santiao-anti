@@ -59,7 +59,7 @@ class AllureReportParser:
                     candidates.append((os.path.getmtime(p), p, total))
                 except Exception:
                     pass
-            elif name in ("allure_reports", "reports"):
+            elif name in ("allure_reports", "allure-reports", "reports"):
                 # 扫描子目录
                 try:
                     for sub in os.listdir(p):
@@ -98,15 +98,17 @@ class AllureReportParser:
             p = os.path.join(REPORTS_DIR, name)
             if not os.path.isdir(p):
                 continue
-            if name.startswith("tmp_task_") or name.startswith("allure_results"):
-                if glob.glob(os.path.join(p, "*-result.json")):
-                    candidates.append((os.path.getmtime(p), p))
-                elif name == "allure_results":
+            if name.startswith("tmp_task_") or name.startswith("allure_results") or name.startswith("allure-results"):
+                json_hits = glob.glob(os.path.join(p, "*-result.json"))
+                if json_hits:
+                    candidates.append((max(os.path.getmtime(jf) for jf in json_hits), p))
+                elif name in ("allure_results", "allure-results"):
                     try:
                         for sub in os.listdir(p):
                             sp = os.path.join(p, sub)
-                            if os.path.isdir(sp) and glob.glob(os.path.join(sp, "*-result.json")):
-                                candidates.append((os.path.getmtime(sp), sp))
+                            sub_hits = glob.glob(os.path.join(sp, "*-result.json")) if os.path.isdir(sp) else []
+                            if sub_hits:
+                                candidates.append((max(os.path.getmtime(jf) for jf in sub_hits), sp))
                     except Exception:
                         pass
 

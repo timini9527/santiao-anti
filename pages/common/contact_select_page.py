@@ -128,7 +128,7 @@ class ContactSelectPage(CommonPage):
         """ 点击确认 """
         logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 点击确认")
         self.click(ContactSelectLocator.SECOND_DIALOG_CONFIRM_BUTTON, force_wait=True)
-        time.sleep(1)
+        time.sleep(0.2)
 
     # 好友选择页 - 点击取消按钮
     def click_cancel(self) -> None:
