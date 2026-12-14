@@ -5,6 +5,7 @@
 2. 鸿蒙 ArkUI <Web> / <rootWebArea> / 大型 <genericContainer> 容器透传与小驼峰内部控件识别；
 3. 悬停虚线框 + 选中实线框 + 滑动手势轨迹绘制。
 """
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
@@ -57,10 +58,13 @@ class AppiumScreenView(QWidget):
         self.layout_w = 1084
         self.layout_h = 2412
 
-        # 拖拽滑动状态
+        # 拖拽滑动与滚轮滚动状态（仅在「坐标点击」+ 实时投屏模式下激活）
+        self.is_screencasting: bool = False
         self.is_dragging = False
         self.swipe_start_pos: Optional[QPoint] = None
         self.swipe_cur_pos: Optional[QPoint] = None
+        self._tap_press_pos: Optional[QPoint] = None
+        self._last_wheel_t: float = 0.0
 
         # 底图圆角预缩放缓存状态
         self._source_ver: int = 0
@@ -116,8 +120,22 @@ class AppiumScreenView(QWidget):
         self._cached_dpr = dpr
         return cached
 
+    def _reset_drag_state(self) -> None:
+        self.is_dragging = False
+        self.swipe_start_pos = None
+        self.swipe_cur_pos = None
+        self._tap_press_pos = None
+
+    def set_screencasting(self, active: bool) -> None:
+        """同步当前实时投屏状态（滚轮与拖拽滚动仅在「坐标点击 + 投屏态」下生效）"""
+        self.is_screencasting = bool(active)
+        if not self.is_screencasting:
+            self._reset_drag_state()
+            self.update()
+
     def set_mode(self, mode: str) -> None:
         self.mode = mode
+        self._reset_drag_state()
         if mode == InspectorMode.SELECT:
             self.setCursor(Qt.CursorShape.ArrowCursor)
         elif mode == InspectorMode.TAP:
@@ -396,13 +414,12 @@ class AppiumScreenView(QWidget):
         painter.setPen(QPen(QColor("#cbd5e1"), 2))
         painter.drawPath(shell_path)
 
-        # 2. 实时投屏帧直绘（跳过 Mac Retina DPR=2.0 每帧 6MB 离屏 QPixmap 分配与二次拷贝）；静态底图继续走圆角预缩放缓存
+        # 2. 实时投屏帧直绘（跳过 Mac Retina DPR=2.0 每帧 6MB 离屏 QPixmap 分配与二次拷贝，并保留平滑抗锯齿防小字断笔）
         if self.screen_image and not self.screen_image.isNull():
             screen_path = QPainterPath()
             screen_path.addRoundedRect(QRectF(draw_rect), 10, 10)
             painter.save()
             painter.setClipPath(screen_path)
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
             painter.drawImage(draw_rect, self.screen_image)
             painter.restore()
         else:
@@ -485,7 +502,12 @@ class AppiumScreenView(QWidget):
                 painter.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, summary)
 
         # 4. 滑动手势轨迹
-        if self.mode == InspectorMode.SWIPE and self.is_dragging and self.swipe_start_pos and self.swipe_cur_pos:
+        if (
+            (self.mode == InspectorMode.SWIPE or (self.mode == InspectorMode.TAP and self.is_screencasting))
+            and self.is_dragging
+            and self.swipe_start_pos
+            and self.swipe_cur_pos
+        ):
             pen_arrow = QPen(QColor("#0284c7"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             painter.setPen(pen_arrow)
             painter.drawLine(self.swipe_start_pos, self.swipe_cur_pos)
@@ -493,8 +515,60 @@ class AppiumScreenView(QWidget):
             painter.drawEllipse(self.swipe_start_pos, 5, 5)
             painter.drawEllipse(self.swipe_cur_pos, 7, 7)
 
+    def wheelEvent(self, event) -> None:
+        """仅在「坐标点击」模式且处于实时投屏状态时，将鼠标滚轮映射为真机页面上下滚动"""
+        if self.mode != InspectorMode.TAP or not self.is_screencasting:
+            super().wheelEvent(event)
+            return
+
+        draw_rect = self.get_draw_rect()
+        pos = event.position().toPoint()
+        if draw_rect.isEmpty() or not draw_rect.contains(pos):
+            super().wheelEvent(event)
+            return
+
+        delta_y = event.angleDelta().y() or event.pixelDelta().y()
+        if delta_y == 0:
+            event.accept()
+            return
+
+        now = time.monotonic()
+        if now - self._last_wheel_t < 0.28:
+            event.accept()
+            return
+        self._last_wheel_t = now
+
+        scale_x = draw_rect.width() / max(1, self.layout_w)
+        scale_y = draw_rect.height() / max(1, self.layout_h)
+        raw_x = int((pos.x() - draw_rect.x()) / scale_x)
+        raw_y = int((pos.y() - draw_rect.y()) / scale_y)
+
+        dev_x = max(int(self.layout_w * 0.12), min(int(self.layout_w * 0.88), raw_x))
+        mid_y = max(int(self.layout_h * 0.28), min(int(self.layout_h * 0.72), raw_y))
+        step = max(80, int(self.layout_h * 0.28))
+
+        if delta_y < 0:
+            # 向下滚动滚轮 -> 手指从下往上滑（浏览下方内容）
+            y1 = min(int(self.layout_h * 0.85), mid_y + step // 2)
+            y2 = max(int(self.layout_h * 0.15), mid_y - step // 2)
+        else:
+            # 向上滚动滚轮 -> 手指从上往下滑（浏览上方内容）
+            y1 = max(int(self.layout_h * 0.15), mid_y - step // 2)
+            y2 = min(int(self.layout_h * 0.85), mid_y + step // 2)
+
+        self.coordinate_swiped.emit(dev_x, y1, dev_x, y2)
+        event.accept()
+
     def mouseMoveEvent(self, event) -> None:
         draw_rect = self.get_draw_rect()
+        if self.mode == InspectorMode.TAP and self.is_screencasting and self._tap_press_pos is not None:
+            if (event.pos() - self._tap_press_pos).manhattanLength() >= 8:
+                self.is_dragging = True
+                self.swipe_start_pos = self._tap_press_pos
+                self.swipe_cur_pos = event.pos()
+                self.update()
+            return
+
         if draw_rect.isEmpty() or not draw_rect.contains(event.pos()):
             if self.hover_node_id:
                 self.hover_node_id = ""
@@ -537,7 +611,13 @@ class AppiumScreenView(QWidget):
                     self.element_selected.emit(self.selected_node_id)
         elif self.mode == InspectorMode.TAP:
             if event.button() == Qt.MouseButton.LeftButton:
-                self.coordinate_tapped.emit(dev_x, dev_y)
+                if self.is_screencasting:
+                    self._tap_press_pos = event.pos()
+                    self.is_dragging = False
+                    self.swipe_start_pos = None
+                    self.swipe_cur_pos = None
+                else:
+                    self.coordinate_tapped.emit(dev_x, dev_y)
         elif self.mode == InspectorMode.SWIPE:
             if event.button() == Qt.MouseButton.LeftButton:
                 self.is_dragging = True
@@ -546,6 +626,31 @@ class AppiumScreenView(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self, event) -> None:
+        if (
+            self.mode == InspectorMode.TAP
+            and self._tap_press_pos is not None
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            start_pos = self._tap_press_pos
+            end_pos = event.pos()
+            was_dragging = self.is_dragging
+            self._reset_drag_state()
+            self.update()
+
+            draw_rect = self.get_draw_rect()
+            if not draw_rect.isEmpty():
+                scale_x = draw_rect.width() / max(1, self.layout_w)
+                scale_y = draw_rect.height() / max(1, self.layout_h)
+                x1 = max(0, min(self.layout_w, int((start_pos.x() - draw_rect.x()) / scale_x)))
+                y1 = max(0, min(self.layout_h, int((start_pos.y() - draw_rect.y()) / scale_y)))
+                if was_dragging and self.is_screencasting:
+                    x2 = max(0, min(self.layout_w, int((end_pos.x() - draw_rect.x()) / scale_x)))
+                    y2 = max(0, min(self.layout_h, int((end_pos.y() - draw_rect.y()) / scale_y)))
+                    self.coordinate_swiped.emit(x1, y1, x2, y2)
+                else:
+                    self.coordinate_tapped.emit(x1, y1)
+            return
+
         if self.mode == InspectorMode.SWIPE and self.is_dragging:
             self.is_dragging = False
             draw_rect = self.get_draw_rect()

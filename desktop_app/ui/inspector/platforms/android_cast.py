@@ -107,7 +107,7 @@ def run_android_scrcpy_stream(worker: Any, cache_cls: Any) -> bool:
         "shell",
         f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 3.3.4 "
         f"scid={worker._android_scid} log_level=info video=true audio=false control=false cleanup=false "
-        f"tunnel_forward=false max_size=1080 video_bit_rate=4000000 max_fps=60",
+        f"tunnel_forward=false max_size=1600 video_bit_rate=8000000 max_fps=60",
     ])
     worker._android_proc = subprocess.Popen(
         cmd_start,
@@ -234,7 +234,7 @@ def run_android_stream(worker: Any, cache_cls: Any) -> None:
 
             if u2_device is not None:
                 try:
-                    b64 = u2_device.jsonrpc.takeScreenshot(1, 55)
+                    b64 = u2_device.jsonrpc.takeScreenshot(1, 80)
                     if b64:
                         raw_bytes = base64.b64decode(b64)
                         if raw_bytes:

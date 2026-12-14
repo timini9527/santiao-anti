@@ -137,6 +137,12 @@ class HarmonyAppiumInspector(QMainWindow):
         self._timer_ios_service_action.setSingleShot(True)
         self._timer_ios_service_action.timeout.connect(self._on_ios_service_action_timeout)
 
+        # 真机点击/滑动后防抖同步 DOM（避免连续滚轮翻页时重复触发 DOM 抓取）
+        self._input_action_lock = threading.Lock()
+        self._timer_post_action_sync = QTimer(self)
+        self._timer_post_action_sync.setSingleShot(True)
+        self._timer_post_action_sync.timeout.connect(self._run_post_action_sync)
+
         # iOS WDA 服务状态定时巡检
         self.timer_ios_service = QTimer(self)
         self.timer_ios_service.setInterval(2500)
@@ -1615,6 +1621,8 @@ class HarmonyAppiumInspector(QMainWindow):
             self.btn_sync_screen.setToolTip("同步真机最新画面与 DOM 层级树")
 
     def _update_screencast_btn_style(self, is_running: bool) -> None:
+        if hasattr(self, "canvas") and self.canvas is not None:
+            self.canvas.set_screencasting(is_running)
         if not hasattr(self, "btn_screencast"):
             return
         self.spinner_screencast.stop(restore_text=False)
@@ -1995,29 +2003,58 @@ class HarmonyAppiumInspector(QMainWindow):
         if node_id:
             self._apply_selected_node(node_id)
 
-    def _sync_after_device_action(self, delay_ms: int = 300) -> None:
-        def _do_sync() -> None:
-            if not self.current_udid:
-                return
-            if self.is_screencasting:
-                if self.current_platform == "ios":
-                    wda_ok, _ = IosWdaManager.get_wda_url(self.current_udid, allow_spawn=False)
-                    if not wda_ok:
-                        return
-                self.refresh_screen_and_dom()
-            else:
-                self.refresh_screen_only()
+    def _run_post_action_sync(self) -> None:
+        if not self.current_udid:
+            return
+        if self.is_screencasting:
+            if self.current_platform == "ios":
+                wda_ok, _ = IosWdaManager.get_wda_url(self.current_udid, allow_spawn=False)
+                if not wda_ok:
+                    return
+            self.refresh_screen_and_dom()
+        else:
+            self.refresh_screen_only()
 
-        QTimer.singleShot(delay_ms, _do_sync)
+    def _sync_after_device_action(self, delay_ms: int = 300) -> None:
+        self._timer_post_action_sync.start(delay_ms)
+
+    def _dispatch_input_async(self, action_fn, sync_delay_ms: int) -> None:
+        """后台异步下发点击/滑动指令（防阻塞实时投屏帧率，并发时丢弃堆积避免延迟）"""
+        if not self._input_action_lock.acquire(blocking=False):
+            return
+
+        def _worker() -> None:
+            try:
+                action_fn()
+            except Exception as e:
+                logger.debug(f"[UI审查器] 异步设备输入异常: {e}")
+            finally:
+                self._input_action_lock.release()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        self._sync_after_device_action(delay_ms=sync_delay_ms)
 
     def on_canvas_coordinate_tapped(self, x: int, y: int) -> None:
-        if self.current_udid:
-            DeviceController.tap(self.current_platform, self.current_udid, x, y)
+        if not self.current_udid:
+            return
+        plat, udid = self.current_platform, self.current_udid
+        if self.is_screencasting:
+            self._dispatch_input_async(lambda: DeviceController.tap(plat, udid, x, y), sync_delay_ms=450)
+        else:
+            DeviceController.tap(plat, udid, x, y)
             self._sync_after_device_action(delay_ms=300)
 
     def on_canvas_coordinate_swiped(self, x1: int, y1: int, x2: int, y2: int) -> None:
-        if self.current_udid:
-            DeviceController.swipe(self.current_platform, self.current_udid, x1, y1, x2, y2, 600)
+        if not self.current_udid:
+            return
+        plat, udid = self.current_platform, self.current_udid
+        if self.is_screencasting:
+            self._dispatch_input_async(
+                lambda: DeviceController.swipe(plat, udid, x1, y1, x2, y2, 280),
+                sync_delay_ms=550,
+            )
+        else:
+            DeviceController.swipe(plat, udid, x1, y1, x2, y2, 350)
             self._sync_after_device_action(delay_ms=350)
 
     def update_selected_element_panel(self, node_id: str) -> None:
@@ -2268,6 +2305,7 @@ class HarmonyAppiumInspector(QMainWindow):
         for t in (
             self.timer_ios_service,
             self._timer_ios_service_action,
+            self._timer_post_action_sync,
             self._timer_screencast,
             self._timer_sync_screen,
             self._timer_refresh,
