@@ -43,6 +43,7 @@ class _ChatLocatorAndroid:
     # 2. 图片 / 动态表情包
     IMAGE_ID = f'{PACKAGE_ID}/message_image'
     IMAGE_ITEM = (AppiumBy.ID, IMAGE_ID)                                                # 图片/表情包
+    ROW_IMAGE_ITEM = IMAGE_ITEM                                                         # 单行消息容器内图片/表情包
     PREVIEW_IMAGE_ID = f'{PACKAGE_ID}/preview_image'
     PREVIEW_IMAGE_ITEM = (AppiumBy.ID, PREVIEW_IMAGE_ID)                                # 预览图片
     IV_DOWNLOAD_ID = f'{PACKAGE_ID}/iv_download'
@@ -53,6 +54,8 @@ class _ChatLocatorAndroid:
     VIDEO_PLAY_BUTTON_ITEM = (AppiumBy.ID, VIDEO_PLAY_BUTTON_ID)                        # 视频播放按钮 / 封面
     VIDEO_DURATION_ID = f'{PACKAGE_ID}/duration'
     VIDEO_DURATION_ITEM = (AppiumBy.ID, VIDEO_DURATION_ID)                              # 视频时长
+    MEDIA_UPLOAD_PROGRESS = (AppiumBy.XPATH, "//*[contains(@text, 'M/') and contains(@text, 'M')]")
+    MEDIA_SENDING_LOADING = FAIL_MSG                                                    # 媒体发送中状态图标 (与 delivery_status 共用)
 
     # 4. 语音消息
     AUDIO_BUBBLE_ID = f'{PACKAGE_ID}/audio_bubble'

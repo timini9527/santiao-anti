@@ -469,23 +469,32 @@ class MainWindow(QMainWindow):
         height = desktop_config.get("window", "height", 920)
         self.resize(int(width), int(height))
 
-        # 精准恢复非最大化状态下的窗口坐标位置 (x, y)
+        # 精准恢复非最大化状态下的窗口坐标位置 (x, y)，同时防止沉底/越界坐标导致窗口掉在屏幕边缘
         x = desktop_config.get("window", "x", None)
         y = desktop_config.get("window", "y", None)
         if x is not None and y is not None:
             try:
                 from PyQt6.QtGui import QGuiApplication
                 screens = QGuiApplication.screens()
-                # 校验保存的坐标是否落在当前连接的任一物理显示器工作区内，防止断开副屏后窗口飞出视野
-                point_valid = any(s.geometry().contains(int(x), int(y)) for s in screens) if screens else True
-                if point_valid:
-                    self.move(int(x), int(y))
+                ix, iy = int(x), int(y)
+                matched_screen = next((s for s in screens if s.geometry().contains(ix, iy)), None)
+                if matched_screen is not None:
+                    avail = matched_screen.availableGeometry()
+                    if (
+                        iy >= avail.top()
+                        and iy + self.height() <= avail.bottom() + 40
+                        and ix >= avail.left() - 40
+                        and ix <= avail.right() - 260
+                    ):
+                        self.move(ix, iy)
+                    else:
+                        cx = avail.x() + max(0, (avail.width() - self.width()) // 2)
+                        cy = avail.y() + max(0, (avail.height() - self.height()) // 2)
+                        self.move(cx, cy)
             except Exception:
                 pass
 
-        if desktop_config.get("window", "maximized", False):
-            self.showMaximized()
-
+        self._start_maximized = bool(desktop_config.get("window", "maximized", False))
         self.init_ui()
 
     def init_ui(self):
@@ -606,6 +615,13 @@ class MainWindow(QMainWindow):
             self.page_reports.refresh_reports()
         elif index == 5 and hasattr(self.page_inspector, "on_page_activated"):
             self.page_inspector.on_page_activated()
+
+    def show(self) -> None:
+        """上屏前一步写入最大化状态，避免先按普通尺寸弹出再二次跳变"""
+        if getattr(self, "_start_maximized", False):
+            self._start_maximized = False
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+        super().show()
 
     def showEvent(self, event):
         super().showEvent(event)

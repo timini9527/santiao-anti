@@ -2,7 +2,7 @@ import re
 import time
 import allure
 from typing import Any, Optional, Literal
-from selenium.common import NoSuchElementException
+from selenium.common import NoSuchElementException, StaleElementReferenceException
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
@@ -46,9 +46,11 @@ class ChatPage(BasePage):
 
     @classmethod
     def _get_row_msg_locator(cls, msg_type: str):
-        """获取单行消息容器内子查找定位器（文本/表情消息统一走 ROW_MESSAGE_CONTENT_ITEM，避免 iOS 全局 Class Chain 在 Cell 内失效）"""
+        """获取单行消息容器内子查找定位器（文本/图片/表情包走单行子定位器，避免 iOS 全局 Class Chain 在 Cell 内失效）"""
         if msg_type in {'text', 'emoji'}:
             return ChatLocator.ROW_MESSAGE_CONTENT_ITEM
+        if msg_type in {'image', 'package'}:
+            return ChatLocator.ROW_IMAGE_ITEM
         return cls._MSG_BASE_LOCATORS.get(msg_type)
 
 
@@ -318,17 +320,20 @@ class ChatPage(BasePage):
         :param is_open: True 为展开表情面板，False 为收起/关闭表情面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作表情按钮 (is_open={is_open})...")
-        is_checked = self.get_attribute(ChatLocator.EMOJI_BUTTON, 'checked') == 'true'
+        emoji_btn = self.find_element(ChatLocator.EMOJI_BUTTON, condition="clickable", timeout=3)
+        if emoji_btn is None:
+            raise NoSuchElementException("无法点击，元素未找到: ChatLocator.EMOJI_BUTTON")
+        is_checked = self.read_element_attr(emoji_btn, "checked") == "true"
         if is_open:
             if not is_checked:
                 logger.info(f"{LogIcon.ACTION} 点击表情按钮，展开表情面板")
-                self.click(ChatLocator.EMOJI_BUTTON, force_wait=True)
+                self.click_element(emoji_btn, desc="底部表情按钮")
             else:
                 logger.info(f"{LogIcon.ACTION} 表情面板已处于展开状态，无需重复点击")
         else:
             if is_checked:
                 logger.info(f"{LogIcon.ACTION} 点击表情按钮，收起/关闭表情面板")
-                self.click(ChatLocator.EMOJI_BUTTON, force_wait=True)
+                self.click_element(emoji_btn, desc="底部表情按钮")
             else:
                 logger.info(f"{LogIcon.ACTION} 表情面板已处于关闭状态，无需重复点击")
 
@@ -367,8 +372,9 @@ class ChatPage(BasePage):
     def click_add_button(self, is_open: bool = True) -> None:
         """
         聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮。
-        Android / iOS 单次定位读取 checked 状态并复用句柄点击；
-        鸿蒙端因展开按钮为 Image（checked 恒为 false），改用底部面板结构特征判定真实开/关态。
+        - Android：单次定位读取 checked 状态并复用句柄点击；
+        - 鸿蒙：展开按钮为 Image（checked 恒为 false），改用底部面板结构特征判定开/关态；
+        - iOS：面板展开后 + 按钮 name 会置空，改用底部 CollectionView 判定开/关态，关闭时轻点上方遮罩层一步收起。
         :param is_open: True 为展开面板，False 为收起/关闭面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作加号扩展按钮 (is_open={is_open})...")
@@ -386,9 +392,41 @@ class ChatPage(BasePage):
             self.click_element(add_btn, desc="+ 号扩展按钮")
             return
 
+        if self._platform_name == "ios":
+            # iOS 展开加号面板后，右侧 + 按钮的 Accessibility ID ('ic chat more') 会置空，
+            # 因此先以底部 CollectionView (INPUT_MORE_PAGER) 判定真实开/关态，收起时直接轻点上方遮罩层一步关闭。
+            win = self.get_window_size_cached()
+            win_w, win_h = float(win["width"]), float(win["height"])
+            panel_elem = self.find_element(
+                ChatLocator.INPUT_MORE_PAGER,
+                timeout=0.3,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            panel_rect = self._safe_element_rect(panel_elem) if panel_elem else None
+            is_checked = bool(panel_rect and float(panel_rect["y"]) >= win_h * 0.45)
+            if is_open == is_checked:
+                state_desc = "展开" if is_open else "关闭"
+                logger.info(f"{LogIcon.ACTION} [ios] + 号面板已处于{state_desc}状态，无需重复操作")
+                return
+            if is_open:
+                add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
+                if add_btn is None:
+                    raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
+                logger.info(f"{LogIcon.ACTION} [ios] 点击 + 号按钮，展开其它功能元素")
+                self.click_element(add_btn, desc="+ 号扩展按钮")
+            else:
+                # 面板展开时聊天区上方存在全屏收起遮罩 (bounds≈[0,91][390,446])，点击即可安全收起且不穿透气泡
+                mask_y = max(120.0, float(panel_rect["y"]) * 0.45) if panel_rect else win_h * 0.25
+                logger.info(f"{LogIcon.ACTION} [ios] 轻点聊天区收起遮罩 ({win_w * 0.5:.1f}, {mask_y:.1f}) 关闭加号面板")
+                self.tap_point(x=win_w * 0.5, y=mask_y)
+                time.sleep(0.3)
+            return
+
         add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
         if add_btn is None:
             raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
+
         is_checked = self.read_element_attr(add_btn, 'checked').lower() == 'true'
         if is_open:
             if not is_checked:
@@ -634,6 +672,51 @@ class ChatPage(BasePage):
         logger.error(f"{LogIcon.FAIL} [Status] 监控超时({timeout}s)，状态图标仍未消失(转为失败红点)，判定发送失败。")
         return False
 
+    def _wait_ios_video_upload_settle(self, timeout: int | float = 30) -> None:
+        """
+        iOS 视频发送前静默缓冲与大视频(>10M)动态上传等待：
+        先静默等待 6s 避免过早全树快照冻结 Cell 节点树；若 6s 后仍显示上传进度（如 0.0M/360.4M）
+        或左侧转圈图标（ic_msg_loading），则按实际网速动态等待其消失（总等待范围 6s~30s）。
+        """
+        settle_start = time.time()
+        min_wait = 6.0
+        max_wait = max(min_wait, min(30.0, float(timeout)))
+        time.sleep(min_wait)
+
+        logged_large = False
+        while time.time() - settle_start < max_wait:
+            progress_el = self.find_element(
+                ChatLocator.MEDIA_UPLOAD_PROGRESS,
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            loading_el = self.find_element(
+                ChatLocator.MEDIA_SENDING_LOADING,
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if progress_el is None and loading_el is None:
+                return
+
+            progress_text = self.read_element_attr(progress_el, "text") if progress_el is not None else ""
+            size_match = re.search(r"/\s*(\d+(?:\.\d+)?)\s*[Mm]", progress_text)
+            total_mb = float(size_match.group(1)) if size_match else None
+            if not logged_large:
+                if total_mb is not None and total_mb > 10.0:
+                    logger.info(
+                        f"{LogIcon.WAIT} [ios] [Media-Wait] 检测到大于 10M 视频仍在上传 ({progress_text})，"
+                        f"动态等待完成 (上限 {int(max_wait)}s)..."
+                    )
+                else:
+                    logger.info(
+                        f"{LogIcon.WAIT} [ios] [Media-Wait] 检测到视频仍在上传/转圈 ({progress_text or 'ic_msg_loading'})，"
+                        f"继续等待完成..."
+                    )
+                logged_large = True
+            time.sleep(1.5)
+
     # 消息状态-智能等待批量多媒体消息挂载并完成发送
     def wait_for_batch_media_send_completed(
         self,
@@ -657,82 +740,127 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.WAIT} [Media-Wait] 启动批量 {msg_type} × {expected_count} 消息就绪监控 (Max: {timeout}s)...")
         start_time = time.time()
 
-        # 1. 页面守卫：确保已彻底从相册退回聊天主页
-        self.wait_for_chat_page_load(timeout=5, raise_exception=False)
+        # iOS 视频先静默缓冲 6s，大视频(>10M)按网速动态等待至 30s 上限，防止过早快照冻结 Cell 节点树
+        if self._platform_name == "ios" and msg_type == 'video':
+            self._wait_ios_video_upload_settle(timeout=timeout)
 
-        target_locator = ChatLocator.IMAGE_ITEM if msg_type == 'image' else ChatLocator.VIDEO_PLAY_BUTTON_ITEM
+        # 1. 页面守卫：确保已彻底从相册退回聊天主页
+        if not self.wait_for_chat_page_load(timeout=5, raise_exception=False):
+            logger.warning(f"{LogIcon.WARN} [Media-Wait] 未能确认回到聊天主页，提前终止等待")
+            return False
+        if self._platform_name == "ios":
+            # iOS 从相册发送返回后加号面板可能仍展开，先收起确保消息列表 Table 完整可见
+            try:
+                self.click_add_button(is_open=False)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception as err:
+                logger.warning(f"{LogIcon.WARN} [ios] [Media-Wait] 收起加号面板异常，继续监测: {err}")
+
+        target_locator = ChatLocator.ROW_IMAGE_ITEM if msg_type == 'image' else ChatLocator.VIDEO_PLAY_BUTTON_ITEM
         mounted = False
 
-        # 2. 挂载守卫：等待最新消息确认为目标媒体，且至少有消息开始挂载
+        # 2. 挂载守卫：等待最新消息确认为目标媒体，且至少有消息开始挂载（严格遵守调用方 timeout，不提前硬截断）
         mount_start = time.time()
         need_count_growth = isinstance(pre_count, int) and pre_count > 0
-        while time.time() - mount_start < min(12, timeout):
-            if need_count_growth:
-                current_sent = self.get_message_elements(msg_type, side='sent', expect_missing=True)
-                if len(current_sent) > pre_count:
-                    mounted = True
-                    logger.info(
-                        f"{LogIcon.SUCCESS} [Media-Wait] 检测到新增 {msg_type} 消息已挂载 "
-                        f"({pre_count} -> {len(current_sent)}, 耗时: {round(time.time() - mount_start, 2)}s)"
-                    )
-                    break
-                # 兜底：若视口原本已铺满同类媒体导致总数不变，满 2.5s 且末行仍为目标媒体时放行
-                if time.time() - mount_start >= 2.5 and current_sent:
-                    last_item = self.get_last_message_layout_item()
-                    if last_item and self.find_child_elements(last_item, target_locator):
+        mount_poll_interval: float = 1.0 if self._platform_name == "ios" else 0.3
+        while time.time() - mount_start < timeout:
+            try:
+                if need_count_growth:
+                    current_sent = self.get_message_elements(msg_type, side='sent', expect_missing=True)
+                    if len(current_sent) > pre_count:
                         mounted = True
                         logger.info(
-                            f"{LogIcon.SUCCESS} [Media-Wait] 视口已满且末行确认为 {msg_type} "
-                            f"(耗时: {round(time.time() - mount_start, 2)}s)"
+                            f"{LogIcon.SUCCESS} [Media-Wait] 检测到新增 {msg_type} 消息已挂载 "
+                            f"({pre_count} -> {len(current_sent)}, 耗时: {round(time.time() - mount_start, 2)}s)"
                         )
                         break
-            else:
-                last_item = self.get_last_message_layout_item()
-                if last_item:
-                    media_elems = self.find_child_elements(last_item, target_locator)
-                    if media_elems:
+                    # 兜底：若视口原本已铺满同类媒体导致总数不变，满 2.5s 且末行仍为目标媒体时放行
+                    if time.time() - mount_start >= 2.5 and current_sent:
+                        last_item = self.get_last_message_layout_item()
+                        if self.find_child_elements(last_item, target_locator):
+                            mounted = True
+                            logger.info(
+                                f"{LogIcon.SUCCESS} [Media-Wait] 视口已满且末行确认为 {msg_type} "
+                                f"(耗时: {round(time.time() - mount_start, 2)}s)"
+                            )
+                            break
+                else:
+                    last_item = self.get_last_message_layout_item()
+                    if self.find_child_elements(last_item, target_locator):
                         mounted = True
                         logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} (耗时: {round(time.time() - mount_start, 2)}s)")
                         break
-            time.sleep(0.3)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except (NoSuchElementException, StaleElementReferenceException) as err:
+                logger.debug(f"{LogIcon.WAIT} [Media-Wait] 切页重绘或列表暂空，继续重试: {err}")
+            time.sleep(mount_poll_interval)
 
         if not mounted:
-            logger.warning(f"{LogIcon.WARN} [Media-Wait] 超时未检测到最新的 {msg_type} 消息挂载至列表底部")
+            diag_info = ""
+            try:
+                diag_items = self.get_message_layout_items(timeout=1, raise_exception=False, expect_missing=True) or []
+                if diag_items:
+                    first_r = self._safe_element_rect(diag_items[0])
+                    last_r = self._safe_element_rect(diag_items[-1])
+                    child_summary = [
+                        f"{self.read_element_attr(c, 'type')}(name={self.read_element_attr(c, 'name')!r},vis={self.read_element_attr(c, 'visible')})"
+                        for c in self.find_child_elements(diag_items[-1])[:8]
+                    ]
+                    diag_info = (
+                        f" | 末行诊断: count={len(diag_items)}, first_y={first_r.get('y') if first_r else None}, "
+                        f"last_y={last_r.get('y') if last_r else None}, children={child_summary}"
+                    )
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception:
+                pass
+            logger.warning(f"{LogIcon.WARN} [Media-Wait] 超时未检测到最新的 {msg_type} 消息挂载至列表底部{diag_info}")
             return False
 
         logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 检测到首批 {msg_type} 消息已挂载上屏，开始监控整批上传状态...")
 
-        # 3. 传输守卫 + 防抖确认：监控当前聊天流内所有发送中转圈彻底清零
-        quiescent_count = 0  # 连续静默采样计数
+        # 3. 终态防抖确认：连续 2 次确认无发送中/失败状态图标
+        quiescent_count = 0
         last_log_time = time.time()
-        # 鸿蒙/iOS 外层已有 while 轮询，内层用单次探测避免 XPath/WDA 每次轮询被拉成双倍耗时；Android 保持 1s 维持既有弱网防抖窗口
+        # iOS/鸿蒙由外层循环控制轮询，内层用 0.1s 速探；Android 保留 1s 单次探测窗口
         status_probe_timeout: float = 0.1 if self._platform_name in ("harmonyos", "ios") else 1.0
+        # 挂载完成后至少预留 5s 终检窗口，避免刚好贴近 timeout（或断点调试）时循环 0 次误判失败
+        status_deadline = max(start_time + timeout, time.time() + 5.0)
 
-        while time.time() - start_time < timeout:
+        while time.time() < status_deadline:
             try:
-                # 获取当前屏幕上所有可能正在发送的图标
+                # 先全屏速探状态图标：无图标时 0 额外开销；有图标时收窄核查最新 expected_count 行，防止历史红点误杀
                 status_icons = self.find_elements(ChatLocator.FAIL_MSG, timeout=status_probe_timeout, expect_missing=True) or []
-                
-                # 检查是否有处于展示态的发送中图标
-                in_flight = any(icon.is_displayed() for icon in status_icons)
+                has_status_icon = False
+                if any(icon.is_displayed() for icon in status_icons):
+                    check_count = max(1, int(expected_count or 1))
+                    recent_rows = (
+                        self.get_message_layout_items(timeout=1, raise_exception=False, expect_missing=True) or []
+                    )[-check_count:]
+                    has_status_icon = True if not recent_rows else any(
+                        icon.is_displayed()
+                        for row in recent_rows
+                        for icon in self.find_child_elements(row, ChatLocator.FAIL_MSG)
+                    )
 
-                if not in_flight:
+                if not has_status_icon:
                     quiescent_count += 1
-                    # 连续 2 次采样（跨越 0.6s）均无转圈中图标，确认状态彻底稳定
+                    # 连续 2 次采样（间隔 0.3s）均无状态图标，确认发送已彻底稳定
                     if quiescent_count >= 2:
                         logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 全部 {msg_type} 消息发送状态闭环就绪！(耗时: {round(time.time() - start_time, 2)}s)")
                         return True
                 else:
                     quiescent_count = 0
                     if time.time() - last_log_time >= 3:
-                        logger.info(f"{LogIcon.WAIT} [Media-Wait] 检测到多媒体正在后台并发上传中... 已等待 {int(time.time() - start_time)}s")
+                        logger.info(f"{LogIcon.WAIT} [Media-Wait] 检测到多媒体仍处于发送状态或异常图标未消失... 已等待 {int(time.time() - start_time)}s")
                         last_log_time = time.time()
 
             except FATAL_DRIVER_EXCEPTIONS:
                 raise
             except Exception as e:
                 logger.debug(f"{LogIcon.WAIT} 状态轮询异常，继续重试: {e}")
-
             time.sleep(0.3)
 
         logger.warning(f"{LogIcon.WARN} [Media-Wait] 达到最大等待上限({timeout}s)，进入后续校验")
@@ -780,8 +908,8 @@ class ChatPage(BasePage):
         """
         if self._platform_name != "ios" or len(items) <= 1:
             return items
-        first_rect = getattr(items[0], "_ios_cached_rect", None)
-        last_rect = getattr(items[-1], "_ios_cached_rect", None)
+        first_rect = getattr(items[0], "_ios_cached_rect", None) or self._safe_element_rect(items[0])
+        last_rect = getattr(items[-1], "_ios_cached_rect", None) or self._safe_element_rect(items[-1])
         if isinstance(first_rect, dict) and isinstance(last_rect, dict):
             if float(first_rect.get("y", 0)) > float(last_rect.get("y", 0)):
                 return list(reversed(items))
@@ -826,10 +954,15 @@ class ChatPage(BasePage):
         return count
 
     # 消息接收-获取最后一条消息的行容器组件
-    def get_last_message_layout_item(self, index: int = -1) -> WebElement:
+    def get_last_message_layout_item(
+        self,
+        index: int = -1,
+        timeout: int | float | None = None,
+    ) -> WebElement:
         """消息接收-获取最后一条消息的行容器组件"""
         logger.info(f"{LogIcon.ACTION} 获取索引为 {index} 的消息行容器组件...")
-        msg_layout_items = self.get_message_layout_items()
+        effective_timeout = timeout if timeout is not None else (5 if self._platform_name == "ios" else 2)
+        msg_layout_items = self.get_message_layout_items(timeout=effective_timeout)
         if not msg_layout_items or len(msg_layout_items) == 0:
             logger.warning(f"{LogIcon.WARN} 没有找到已发送的消息元素")
             raise NoSuchElementException("没有找到已发送的消息元素")
@@ -1247,9 +1380,10 @@ class ChatPage(BasePage):
         mounted = False
         while time.time() - start_time < timeout:
             try:
-                last_item = self.get_last_message_layout_item()
+                remaining = max(1.0, timeout - (time.time() - start_time))
+                last_item = self.get_last_message_layout_item(timeout=min(remaining, 5.0))
                 if last_item is not None:
-                    text_elems = self.find_child_elements(last_item, ChatLocator.MESSAGE_CONTENT_ITEM)
+                    text_elems = self.find_child_elements(last_item, ChatLocator.ROW_MESSAGE_CONTENT_ITEM)
                     if text_elems:
                         actual_text = self.read_element_attr(text_elems[-1], "text")
                         if actual_text == expected_text:
@@ -1375,7 +1509,7 @@ class ChatPage(BasePage):
                     # 检查是否包含目标类型的媒体
                     is_media = False
                     if msg_type == 'image':
-                        images = self.find_child_elements(container, ChatLocator.IMAGE_ITEM)
+                        images = self.find_child_elements(container, ChatLocator.ROW_IMAGE_ITEM)
                         if images:
                             is_media = True
                             logger.info(f"{LogIcon.CAMERA} [索引:{global_index}] 匹配到第 {found_count + 1}/{expected_count} 张图片")

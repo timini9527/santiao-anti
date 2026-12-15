@@ -285,7 +285,11 @@ class CommonAlbumPage(BasePage):
     # 相册-仅获取相册中的纯图片元素列表
     def get_album_only_images(self) -> List[WebElement]:
         """ 仅获取相册中的纯图片元素列表 """
-        images = self.find_elements(CommonAlbumLocator.PHOTO_ONLY_IMAGE_ITEM, timeout=3, expect_missing=True)
+        # iOS 侧该 XPath 末端已强制 @visible='true'，走 presence 避免逐格补发 N 次 GET /displayed
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        images = self.find_elements(
+            CommonAlbumLocator.PHOTO_ONLY_IMAGE_ITEM, condition=cond, timeout=3, expect_missing=True
+        )
         logger.info(f"{LogIcon.CAMERA} [CommonAlbumPage] 获取到仅图片元素数量: {len(images)}")
         return images if images else []
 
@@ -305,7 +309,10 @@ class CommonAlbumPage(BasePage):
             max_swipes: 首屏未找到时最大向上滑动查找屏数，默认 5 屏
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选纯图片第 {index + 1} 张 (最大滑动探测: {max_swipes} 屏)")
-        check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, timeout=2, expect_missing=True)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        check_btns = self.find_elements(
+            CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+        )
 
         swipe_count = 0
         while not check_btns and swipe_count < max_swipes:
@@ -313,7 +320,9 @@ class CommonAlbumPage(BasePage):
             logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 当前页面未检测到纯图片，执行手指上滑翻页检索 (第 {swipe_count}/{max_swipes} 屏)...")
             self.swipe_page(slid_type="up", duration=600, times=1, toptime=50)
             time.sleep(0.5)
-            check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, timeout=2, expect_missing=True)
+            check_btns = self.find_elements(
+                CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+            )
             if check_btns:
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 滑动后成功检测到 {len(check_btns)} 个纯图片资源！")
                 break
@@ -368,7 +377,10 @@ class CommonAlbumPage(BasePage):
             index: 非视频元素索引
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选非视频媒体第 {index + 1} 个")
-        check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, timeout=3, expect_missing=True)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        check_btns = self.find_elements(
+            CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, condition=cond, timeout=3, expect_missing=True
+        )
         if not check_btns:
             raise RuntimeError("❌ [CommonAlbumPage] 未能在相册中找到任何非视频媒体勾选圈！")
             

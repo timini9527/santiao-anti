@@ -425,6 +425,8 @@ def build_dom_tree_into_inspector(
         clean_xml_attrs.setdefault("description", str(desc))
 
     xml_elem = ET.SubElement(xml_parent, safe_tag, clean_xml_attrs)
+    if hasattr(inspector, "xml_elem_map"):
+        inspector.xml_elem_map[node_id] = xml_elem
 
     # 5. QTreeWidgetItem 渲染
     is_full_mode = inspector.chk_show_full_type.isChecked() if hasattr(inspector, "chk_show_full_type") else False
@@ -562,7 +564,9 @@ def build_dom_tree_into_inspector(
 
 
 def apply_occluded_visibility_to_tree(tree_widget: QTreeWidget, show_occluded: bool) -> None:
-    """自底向上更新 DOM 树节点可见性：含可见子孙的容器绝不连坐隐藏，顶层骨架永不消失"""
+    """自底向上更新 DOM 树节点可见性：含可见子孙的容器绝不连坐隐藏，无可见子节点时隐藏空壳展开箭头"""
+    policy_auto = QTreeWidgetItem.ChildIndicatorPolicy.DontShowIndicatorWhenChildless
+    policy_none = QTreeWidgetItem.ChildIndicatorPolicy.DontShowIndicator
 
     def update_item_visibility(item: QTreeWidgetItem) -> bool:
         has_visible_child = False
@@ -573,7 +577,9 @@ def apply_occluded_visibility_to_tree(tree_widget: QTreeWidget, show_occluded: b
         is_self_occluded = bool(item.data(0, Qt.ItemDataRole.UserRole + 1))
         if show_occluded:
             item.setHidden(False)
+            item.setChildIndicatorPolicy(policy_auto)
             return True
+        item.setChildIndicatorPolicy(policy_auto if has_visible_child else policy_none)
         if has_visible_child:
             item.setHidden(False)
             return True
@@ -597,5 +603,7 @@ def apply_occluded_visibility_to_tree(tree_widget: QTreeWidget, show_occluded: b
             top = tree_widget.topLevelItem(idx)
             if top:
                 top.setHidden(False)
+                if top.childCount() > 0:
+                    top.setChildIndicatorPolicy(policy_auto)
                 for c_idx in range(top.childCount()):
                     top.child(c_idx).setHidden(False)

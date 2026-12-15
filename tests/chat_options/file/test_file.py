@@ -89,9 +89,9 @@ class TestChatFile:
         with allure.step(f'2. 搜索固定文件名并发送: {exact_scenario.exact_file_name}'):
             file_is_selected = self.chatFilePage.search_and_select_file_by_name(exact_scenario.exact_file_name)
             check.is_true(file_is_selected, f'❌ 搜索并选择固定文件失败: {exact_scenario.exact_file_name}')
-            self.chatPage.click_add_button()
         with allure.step('3. 验证聊天气泡中文件名 100% 精准匹配'):
             self.chatPage.wait_for_chat_page_load()
+            self.chatFilePage.close_add_panel_after_send()
             actual_file_name = self.chatFilePage.get_last_file_name_in_chat()
             check.equal(actual_file_name, exact_scenario.exact_file_name, 
                         f'❌ 发送的文件名不一致。预期: {exact_scenario.exact_file_name}, 实际: {actual_file_name}')

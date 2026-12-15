@@ -77,7 +77,13 @@ def scan_harmony_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
         ).strip()
         for line in out.splitlines():
             line = line.strip()
-            if line and "empty" not in line.lower() and "[Empty]" not in line and line not in seen_udids:
+            if (
+                line
+                and "empty" not in line.lower()
+                and "[Empty]" not in line
+                and not line.upper().startswith("COM")
+                and line not in seen_udids
+            ):
                 seen_udids.add(line)
                 model = run_hdc(["shell", "param get const.product.model"], line, timeout=1.0)
                 name_str = f"鸿蒙真机 ({model}): {line}" if model else f"鸿蒙真机: {line}"
@@ -87,27 +93,6 @@ def scan_harmony_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
                     "name": name_str,
                     "is_real": True,
                 })
-
-        if not devices:
-            out_v = subprocess.check_output(
-                [hdc_bin, "list", "targets", "-v"],
-                text=True,
-                errors="ignore",
-                timeout=1.5,
-                creationflags=creationflags,
-            ).strip()
-            for line in out_v.splitlines():
-                parts = line.strip().split()
-                if parts and len(parts[0]) >= 10 and parts[0] not in seen_udids:
-                    dev_id = parts[0]
-                    seen_udids.add(dev_id)
-                    status_desc = "脱机休眠" if "offline" in line.lower() else "未就绪"
-                    devices.append({
-                        "udid": dev_id,
-                        "platform": "harmony",
-                        "name": f"鸿蒙设备 ({status_desc}): {dev_id}",
-                        "is_real": True,
-                    })
     except Exception:
         pass
     return devices

@@ -161,7 +161,7 @@ class TestChatImages:
             distance = ScreenshotUtils.hamming_distance(preview_signature, sent_signature)
             logger.info(f"{LogIcon.FIND} [Image Hash Compare] 发送前 Hash: {preview_signature}, 发送后 Hash: {sent_signature}, 汉明距离: {distance}")
             check.is_true(distance <= 5, f"❌ 预览图片与发送图片不一致 (汉明距离 {distance} > 5)")
-            self.imagePage.back()
+            self.imagePage.exit_image_preview()
     
     
     @pytest.mark.p2

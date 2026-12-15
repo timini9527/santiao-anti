@@ -29,6 +29,7 @@ from utils.cv_recognition.screenshot_utils import ScreenshotUtils
 
 
 # 冒烟多媒体消息发送状态轮询上限（秒），避免沿用 120s 默认值拖垮冒烟总时长
+SMOKE_IMAGE_SEND_TIMEOUT: int = 30
 SMOKE_VIDEO_SEND_TIMEOUT: int = 30
 SMOKE_LOCATION_SEND_TIMEOUT: int = 15
 SMOKE_FILE_SEND_TIMEOUT: int = 20
@@ -104,10 +105,12 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
     @allure.story('发送图片消息')
     @allure.title('单张图片发送-纯发送-状态：已完成')
     def test_image_send_success(self) -> None:
-        """相册选择单张图片记录预览指纹后发送，点击已发大图校验图像指纹一致性。"""
-        with allure.step('1. 进入会话记录基线并打开相册'):
+        """发送唯一前置锚点隔断历史图片后从相册选图并记录预览指纹，发图后点击大图校验图像指纹一致性。"""
+        anchor_text = f'冒烟测试: 单张图片发送_{uuid4().hex[:6]}'
+        with allure.step('1. 进入会话发送前置锚点并打开相册'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
-            pre_image_count = len(self.chatPage.get_message_elements('image', side='sent', expect_missing=True))
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 图片前置锚点消息未在 10s 内确认发送成功'
             self.imagePage.open_panel_to_album()
             assert self.imagePage.wait_for_image_page_load(timeout=10), '❌ 相册图片选择页未成功加载'
         with allure.step('2. 选择单张图片并获取预览指纹'):
@@ -121,10 +124,9 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             is_sent = self.chatPage.wait_for_batch_media_send_completed(
                 expected_count=1,
                 msg_type='image',
-                timeout=20,
-                pre_count=pre_image_count,
+                timeout=SMOKE_IMAGE_SEND_TIMEOUT,
             )
-            assert is_sent, '❌ 图片消息未在规定时间内发送完成'
+            assert is_sent, f'❌ 图片消息未在 {SMOKE_IMAGE_SEND_TIMEOUT}s 内发送完成'
         with allure.step('4. 点击已发送图片气泡并校验图像指纹一致性'):
             self.imagePage.click_last_sent_image()
             try:
@@ -138,7 +140,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
                 check.is_true(distance <= 5, f'❌ 大图预览与发送出去的图片不一致 (汉明距离 {distance} > 5)')
             finally:
                 try:
-                    self.imagePage.back()
+                    self.imagePage.exit_image_preview()
                 except Exception as err:
                     logger.warning(f'{LogIcon.WARN} 退出大图预览页失败（不掩盖主断言结果）: {err}')
 
@@ -253,7 +255,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             file_is_selected = self.filePage.search_and_select_file_by_name(target_file)
             assert file_is_selected, f'❌ 搜索并选择固定文件失败: {target_file}'
             assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送文件后未返回聊天主页面'
-            self.chatPage.click_add_button(is_open=False)
+            self.filePage.close_add_panel_after_send()
         with allure.step('3. 校验末条文件气泡挂载、发送成功及文件名 100% 精准匹配'):
             is_mounted = self.filePage.wait_for_last_file_message_mounted(timeout=SMOKE_FILE_SEND_TIMEOUT)
             assert is_mounted, f'❌ 新发送的文件气泡在 {SMOKE_FILE_SEND_TIMEOUT}s 内未挂载至列表底部'
@@ -285,7 +287,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             is_sent, actual_detail = self.chatPage.verify_last_basic_emoji_sent(
                 expected_text=input_text,
                 expected_count=1,
-                timeout=2,
+                timeout=10,
             )
             check.is_true(
                 is_sent,

@@ -23,12 +23,13 @@ class _ChatPanelLocatorIos(_CommonLocatorIos):
     MORE_ACTION_ROOT_ID = "more_action_root"
     MORE_ACTION_ROOT = (                                                                 # 面板按钮项根容器
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell",
+        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
     )
     MORE_ACTION_TEXT_ID = "more_action_text"
-    MORE_ACTION_TEXT = (                                                                 # 面板按钮项文本
+    MORE_ACTION_TEXT = (                                                                 # 面板按钮项文本 (Cell -> Other -> StaticText)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell/XCUIElementTypeStaticText",
+        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]"
+        "/XCUIElementTypeOther/XCUIElementTypeStaticText[`visible == 1`]",
     )
 
     # 常用功能项（原生 ACCESSIBILITY_ID / PREDICATE 直查）
@@ -41,7 +42,7 @@ class _ChatPanelLocatorIos(_CommonLocatorIos):
     BTN_VIDEO_CALL = (AppiumBy.ACCESSIBILITY_ID, "视频通话")                             # 视频通话入口
     BTN_ALBUM = (                                                                        # 图片/相册入口
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND (name == '图片' OR name == '相册')",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND (name == '图片' OR name == '相册') AND visible == 1",
     )
     BTN_CAMERA = (AppiumBy.ACCESSIBILITY_ID, "拍摄")                                     # 拍摄入口
 

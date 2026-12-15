@@ -70,6 +70,7 @@ class _ChatLocatorHos:
     # 2.2 图片 / 动态表情包
     IMAGE_ID = "__ImageMessageContent__"
     IMAGE_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack//__Common__/Stack/Image")
+    ROW_IMAGE_ITEM = IMAGE_ITEM                                                         # 单行消息容器内图片/表情包
     PREVIEW_IMAGE_ID = "__ImagePreview__"
     PREVIEW_IMAGE_ITEM = (AppiumBy.XPATH, "//ListItem//Row//Stack/Stack/__Common__/Image")
     # 预览图片保存按钮 (原生 SaveButton 组合直查)
@@ -86,6 +87,8 @@ class _ChatLocatorHos:
     )
     VIDEO_DURATION_ID = "__VideoDuration__"
     VIDEO_DURATION_ITEM = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack/Row/Text")
+    MEDIA_UPLOAD_PROGRESS = (AppiumBy.XPATH, "//ListItem//Text[contains(@text, 'M/')]")  # 媒体上传大小进度文本
+    MEDIA_SENDING_LOADING = FAIL_MSG                                                    # 媒体发送中状态图标
     # 2.4 取消视频上传按钮
     VDIEO_UPLAOD_CANCLE = (AppiumBy.XPATH, "//ListItem/Column/Column/Row[./Stack//Image]//Stack/Stack//Row/Image")
 

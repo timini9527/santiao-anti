@@ -59,12 +59,16 @@ class _ChatLocatorIos:
     )
     TEXT_MESSAGE_VIEW_XPATH = MESSAGE_CONTENT_ITEM                                      # 文本消息节点 (与 MESSAGE_CONTENT_ITEM 同源)
 
-    # 2. 图片 / 动态表情包
+    # 2. 图片 / 动态表情包 (兼容历史两层 Other/Other/Image 与刚发完单层/多层 Other/**/Image，隔离 Cell 直接子级头像)
     IMAGE_ID = "message_image"                                                          # 图片消息标识 (供图片/表情子定位器引用)
-    IMAGE_ITEM = (                                                                      # 图片/表情包 (排除视频图标与 Cell 头像直接子级)
-        AppiumBy.XPATH,
-        ".//XCUIElementTypeCell/XCUIElementTypeOther//XCUIElementTypeImage[not(starts-with(@name, 'ic_'))]"
-        " | ./XCUIElementTypeOther//XCUIElementTypeImage[not(starts-with(@name, 'ic_'))]",
+    IMAGE_ITEM = (                                                                      # 全局图片/表情包 (限定前台 Table 内 Other 后代纯图节点，隔离头像与图标)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell[`visible == 1`]"
+        "/XCUIElementTypeOther/**/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`]",
+    )
+    ROW_IMAGE_ITEM = (                                                                  # 单行 Cell 内图片/表情包 ([1] 防止刚发完叠加图层在单行重复计数)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "XCUIElementTypeOther/**/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`][1]",
     )
     PREVIEW_IMAGE_ITEM = (                                                              # 大图预览图片
         AppiumBy.XPATH,
@@ -75,24 +79,29 @@ class _ChatLocatorIos:
         "st photo browser down",
     )
 
-    # 3. 视频消息
+    # 3. 视频消息 (真实 DOM 无独立播放按钮节点，Cell 内含头像 Image + 时长 StaticText，排除文本/语音/图片与无头像时间条)
     VIDEO_PLAY_BUTTON_ID = "video_cover"                                                # 视频封面标识 (供视频子定位器引用)
-    VIDEO_PLAY_BUTTON_ITEM = (                                                          # 视频播放按钮 / 封面
-        AppiumBy.ACCESSIBILITY_ID,
-        "ic_chat_video_thumbnail_play",
-    )
-    VIDEO_DURATION_ITEM = (                                                             # 视频时长 (如 03:32 / 00:09)
+    _VIDEO_CELL_COND = "XCUIElementTypeImage and not(XCUIElementTypeTextView) and not(XCUIElementTypeButton) and not(XCUIElementTypeOther)"
+    _VIDEO_DURATION_PRED = "XCUIElementTypeStaticText[contains(@name, ':') and @visible='true']"
+    VIDEO_DURATION_ITEM = (                                                             # 视频时长 (双上下文兼容单行与全局，严格隔离时间分割条)
         AppiumBy.XPATH,
-        ".//XCUIElementTypeImage[@name='ic_chat_video_thumbnail_play']/following-sibling::XCUIElementTypeStaticText",
+        f"self::XCUIElementTypeCell[{_VIDEO_CELL_COND}]/{_VIDEO_DURATION_PRED}"
+        f" | .//XCUIElementTypeCell[{_VIDEO_CELL_COND}]/{_VIDEO_DURATION_PRED}",
+    )
+    VIDEO_PLAY_BUTTON_ITEM = VIDEO_DURATION_ITEM                                        # 视频气泡入口 (iOS 时长节点即位于视频封面内，可点击播放)
+    MEDIA_UPLOAD_PROGRESS = (                                                           # 媒体上传大小进度文本 (如 0.0M/360.4M)
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name MATCHES '\\\\d+(\\\\.\\\\d+)?[Mm]/\\\\d+(\\\\.\\\\d+)?[Mm]' AND visible == 1",
+    )
+    MEDIA_SENDING_LOADING = (                                                           # 媒体发送中左侧转圈图标
+        AppiumBy.ACCESSIBILITY_ID,
+        "ic_msg_loading",
     )
 
-    # 4. 语音消息 (排除合并转发与时间条，self:: 与 .// 互斥兼容单行 row 内与全局查找)
-    _AUDIO_CELL_COND = "XCUIElementTypeImage and not(XCUIElementTypeOther) and not(XCUIElementTypeStaticText[@name='聊天记录'])"
-    _AUDIO_TEXT_PRED = "XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '\"')]"
-    AUDIO_BUBBLE = (                                                                    # 语音气泡 (匹配含 00:02 冒号或双引号的时长文本)
-        AppiumBy.XPATH,
-        f"self::XCUIElementTypeCell[{_AUDIO_CELL_COND}]/{_AUDIO_TEXT_PRED}"
-        f" | .//XCUIElementTypeCell[{_AUDIO_CELL_COND}]/{_AUDIO_TEXT_PRED}",
+    # 4. 语音消息 (真实 DOM 为 name="语音, 5\"" 的 Button，原生 Predicate 兼顾全局与单行 Cell 子查找)
+    AUDIO_BUBBLE = (                                                                    # 语音气泡 (排除底部隐藏按钮“语音输入”，原生高速命中)
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name BEGINSWITH '语音,' AND visible == 1",
     )
 
     # 5. 定位消息 (self:: 与 .// 互斥兼容单行 row 内与全局查找，防止 // 越权串行)
@@ -219,14 +228,18 @@ class _ChatLocatorIos:
     # ==================================================================================================================
     _HEADER_TITLE_BOX = "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_header_loading']]"
 
-    TOP_BACK_UNREAD_BG = (                                                              # 左上角返回按钮
-        AppiumBy.XPATH,
-        f"({_HEADER_TITLE_BOX}/preceding-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[1]",
+    TOP_BACK_UNREAD_BG = (                                                              # 聊天页自定义顶栏返回按钮 (真实 DOM 为 name="返回" 的 Button)
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name == '返回' AND visible == 1",
     )
-    TOP_IV_BACK_BTN = TOP_BACK_UNREAD_BG                                                # 通用返回按钮入口 (供公共基类与子页面复用)
-    TOP_BACK_UNREAD_BADGE = (                                                           # 返回按钮未读数角标
+    TOP_IV_BACK_BTN = (                                                                 # 通用返回按钮入口 (兼容聊天页 name="返回" 及地图详情页等原生 NavigationBar 空名返回键)
         AppiumBy.XPATH,
-        f"({_HEADER_TITLE_BOX}/preceding-sibling::XCUIElementTypeOther//XCUIElementTypeStaticText)[1]",
+        "//XCUIElementTypeButton[@name='返回' and @visible='true']"
+        " | //XCUIElementTypeNavigationBar[@visible='true']/XCUIElementTypeButton[@visible='true'][1]",
+    )
+    TOP_BACK_UNREAD_BADGE = (                                                           # 返回按钮未读数角标 (跳过内部空隐藏文本，直取“99+”等可见角标)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeButton[`name == '返回' AND visible == 1`]/XCUIElementTypeStaticText[`visible == 1 AND name != ''`]",
     )
     TOP_USER_NAME_XPATH = (                                                             # 聊天对象昵称 / 群名称
         AppiumBy.XPATH,
@@ -275,7 +288,10 @@ class _ChatLocatorIos:
         AppiumBy.XPATH,
         f"({_INPUT_BOX_WRAPPER}/following-sibling::XCUIElementTypeOther//XCUIElementTypeButton)[last()]",
     )
-    ADD_BUTTON = SEND_BUTTON                                                            # 展开加号面板按钮 (空框时与右侧按钮同位)
+    ADD_BUTTON = (                                                                      # 展开加号面板按钮 (真实 DOM 具备唯一 Accessibility ID)
+        AppiumBy.ACCESSIBILITY_ID,
+        "ic chat more",
+    )
     NEW_MESSAGE_INDICATOR = (                                                           # 导航到底部新消息提示
         AppiumBy.IOS_PREDICATE,
         "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND name CONTAINS '新消息'",
@@ -296,13 +312,13 @@ class _ChatLocatorIos:
     )
 
     # 加号扩展面板
-    INPUT_MORE_PAGER = (                                                                # 加号面板滑动区域
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCollectionView | //XCUIElementTypeScrollView[.//XCUIElementTypeButton]",
+    INPUT_MORE_PAGER = (                                                                # 加号面板滑动区域 (原生 CollectionView，与聊天消息 Table 天然隔离)
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeCollectionView' AND visible == 1",
     )
     INPUT_MORE_SCROLLABLE_INDICATOR = (                                                 # 加号面板分页指示器
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypePageIndicator'",
+        "type == 'XCUIElementTypePageIndicator' AND visible == 1",
     )
 
     # ==================================================================================================================
@@ -359,7 +375,7 @@ class _ChatLocatorIos:
         "name CONTAINS '撤回' OR name CONTAINS '拍了拍' OR name CONTAINS '截屏'"
         " OR name CONTAINS '移出' OR name CONTAINS '移除' OR name CONTAINS '加入'"
         " OR name CONTAINS '邀请' OR name CONTAINS '进群' OR name CONTAINS '群名称'"
-        " OR name CONTAINS '禁言' OR name CONTAINS '加好友' OR name CONTAINS '管理员' OR name CONTAINS '群主'"
+        " OR name CONTAINS '禁言' OR name CONTAINS '好友' OR name CONTAINS '管理员' OR name CONTAINS '群主'"
         ")`]",
     )
     TWO_CONFIRM = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                  # 删除二次确认按钮

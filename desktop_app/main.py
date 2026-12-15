@@ -596,23 +596,27 @@ def run_app():
 
         splash.update_progress(100, "就绪，正在呈现主工作台...")
         window.show()
+        window.repaint()
+        app.processEvents()
+        window.raise_()
+        window.activateWindow()
 
         # 强制向 Win32 HWND 写入任务栏原生高清图标
         if sys.platform == "win32" and icon_path and icon_path.endswith(".ico"):
             apply_win32_window_icon(int(window.winId()), icon_path)
-
-        # 平滑过渡并移交主窗口焦点，并确保闪屏彻底关闭销毁
-        splash.finish(window)
-        splash.close()
-        splash.deleteLater()
-    except Exception:
-        if splash:
+    finally:
+        # 严禁使用会阻塞 waitForWindowExposed 导致闪屏卡死的 splash.finish(window)，改为确定性立即隐藏并销毁
+        if splash is not None:
             try:
+                splash.hide()
                 splash.close()
                 splash.deleteLater()
             except Exception:
                 pass
-        raise
+        try:
+            app.processEvents()
+        except Exception:
+            pass
 
     # 再次刷新以防 finish 过程覆盖任务栏图标
     if sys.platform == "win32" and icon_path and icon_path.endswith(".ico") and window:

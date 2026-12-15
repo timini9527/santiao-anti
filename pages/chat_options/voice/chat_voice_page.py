@@ -1,3 +1,4 @@
+import re
 import time
 from typing import Optional
 from appium.webdriver.webelement import WebElement
@@ -305,13 +306,15 @@ class ChatVoicePage(ChatPage):
 
     @staticmethod
     def _parse_voice_duration_seconds(raw_text: str) -> int:
-        """将语音气泡时长文本（如 5\"、5'、5″、00:05）解析为整秒数。"""
-        cleaned = (raw_text or "0").replace('"', '').replace("'", "").replace('″', '').strip()
-        if ':' in cleaned:
-            parts = cleaned.split(':')
-            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-                return int(parts[0]) * 60 + int(parts[1])
-        return int(cleaned)
+        """将语音气泡时长文本（如 5\"、5'、5″、00:05、iOS '语音, 5\"'）解析为整秒数。"""
+        cleaned = (raw_text or "").replace('"', '').replace("'", "").replace('″', '').strip()
+        colon_match = re.search(r"(\d+):(\d+)", cleaned)
+        if colon_match:
+            return int(colon_match.group(1)) * 60 + int(colon_match.group(2))
+        num_match = re.search(r"\d+", cleaned)
+        if not num_match:
+            raise ValueError(f"无法从语音气泡文本解析时长: {raw_text!r}")
+        return int(num_match.group(0))
 
     # 获取语音消息列表快照
     def get_voice_list_snapshot(self, role: str = 'sender') -> dict:
@@ -319,14 +322,7 @@ class ChatVoicePage(ChatPage):
         logger.info(f"{LogIcon.CAMERA} [{role}] 准备获取语音消息列表快照...")
         try:
             side = 'sent' if role == 'sender' else 'received'
-            # 发送后若已有历史语音，首次查询可能瞬间命中旧气泡；为 expect_sent=True 增加短轮询等待新气泡上屏
-            deadline = time.monotonic() + (3.0 if expect_sent else 0.0)
             elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
-            while expect_sent and time.monotonic() < deadline:
-                if elems and len(elems) > pre_snapshot["count"]:
-                    break
-                time.sleep(0.3)
-                elems = self.get_message_elements(self._get_voice_msg_type(), side=side, expect_missing=True)
             if not elems:
                 logger.info(f"{LogIcon.CAMERA} [{role}] 语音消息列表快照：当前无消息（count=0）")
                 return {"count": 0, "last_elem_id": None}
@@ -373,7 +369,7 @@ class ChatVoicePage(ChatPage):
             current_last_elem = elems[-1]
             logger.info(f"{LogIcon.FIND} 快照对比 - 前: {pre_snapshot}, 当前: count={current_count}, last_id={current_last_elem.id}")
 
-            voice_message = self.read_element_attr(current_last_elem, 'text') or "0"
+            voice_message = self.read_element_attr(current_last_elem, 'text') or ""
             actual_time = self._parse_voice_duration_seconds(voice_message)
             logger.info(f"{LogIcon.WAIT} 语音时长对比: 实际={actual_time}s, 预期={expected_time}s")
 

@@ -53,6 +53,14 @@ class ChatFilePage(ChatPage):
         self.click_add_button()
         self.enter_file_page()
 
+    # 发送文件返回聊天页后收起加号面板（平台差异封装）
+    def close_add_panel_after_send(self) -> None:
+        """发送文件返回聊天页后按平台收起加号面板：iOS 默认已自动关闭，直接跳过。"""
+        if self._platform_name == "ios":
+            logger.info(f"{LogIcon.ACTION} [ios] 发送文件返回聊天页后加号面板默认已关闭，跳过收起操作")
+            return
+        self.click_add_button(is_open=False)
+
 
     # =======================================================================
     # 2. 核心业务主入口与调度 (Public Business APIs & Dispatchers)

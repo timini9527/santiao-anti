@@ -870,7 +870,37 @@ class SearchElementDialog(QDialog):
                             res = lhs.endswith(rhs_lower)
                         elif op.startswith("MATCHES"):
                             try:
-                                res = bool(re.search(rhs, raw_attrs.get(attr_key, "") or ""))
+                                # 还原 NSPredicate 双反斜杠转义，同时兼容从 Python 定位器源码直接复制的 4 反斜杠写法
+                                pat = rhs
+                                if "\\\\" in pat:
+                                    pat = pat.replace("\\\\", "\\")
+                                if "\\\\" in pat:
+                                    pat = pat.replace("\\\\", "\\")
+                                if attr_key == "label":
+                                    raw_target = str(raw_attrs.get("label") or comp.get("text") or raw_attrs.get("value") or "")
+                                elif attr_key == "name":
+                                    raw_target = str(raw_attrs.get("name") or comp.get("id") or raw_attrs.get("label") or "")
+                                elif attr_key == "value":
+                                    raw_target = str(raw_attrs.get("value") or "")
+                                else:
+                                    raw_target = str(raw_attrs.get(attr_key, "") or "")
+                                re_flags = re.IGNORECASE if "[C" in op else 0
+                                res = bool(re.fullmatch(pat, raw_target, flags=re_flags))
+                            except Exception:
+                                res = False
+                        elif op.startswith("LIKE"):
+                            try:
+                                if attr_key == "label":
+                                    raw_target = str(raw_attrs.get("label") or comp.get("text") or raw_attrs.get("value") or "")
+                                elif attr_key == "name":
+                                    raw_target = str(raw_attrs.get("name") or comp.get("id") or raw_attrs.get("label") or "")
+                                elif attr_key == "value":
+                                    raw_target = str(raw_attrs.get("value") or "")
+                                else:
+                                    raw_target = str(raw_attrs.get(attr_key, "") or "")
+                                like_pat = "".join(".*" if ch == "*" else ("." if ch == "?" else re.escape(ch)) for ch in rhs)
+                                re_flags = re.IGNORECASE if "[C" in op else 0
+                                res = bool(re.fullmatch(like_pat, raw_target, flags=re_flags))
                             except Exception:
                                 res = False
                         else:

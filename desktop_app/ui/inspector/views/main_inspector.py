@@ -13,7 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QThread, QTimer
+from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, QThread, QTimer
 from PyQt6.QtGui import QBrush, QColor, QFont, QImage, QKeyEvent, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -85,6 +86,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.flat_components: List[Dict[str, Any]] = []
         self.comp_map: Dict[str, Dict[str, Any]] = {}
         self.tree_item_map: Dict[str, QTreeWidgetItem] = {}
+        self.xml_elem_map: Dict[str, ET.Element] = {}
         self.xml_root: Optional[ET.Element] = None
         self.node_counter: int = 0
         self.search_dialog: Optional[SearchElementDialog] = None
@@ -710,6 +712,8 @@ class HarmonyAppiumInspector(QMainWindow):
         self.tree_widget.itemClicked.connect(self.on_tree_item_clicked)
         self.tree_widget.itemDoubleClicked.connect(self.on_tree_item_double_clicked)
         self.tree_widget.currentItemChanged.connect(self.on_tree_current_item_changed)
+        self.tree_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree_widget.customContextMenuRequested.connect(self.on_dom_tree_context_menu)
         mid_layout.addWidget(self.tree_widget, 1)
         self.splitter.addWidget(mid_container)
 
@@ -933,7 +937,7 @@ class HarmonyAppiumInspector(QMainWindow):
     # ------------------------------------------------------------------
     # 设备发现与平台切换
     # ------------------------------------------------------------------
-    def load_device_list(self, auto_capture: bool = True) -> None:
+    def load_device_list(self, auto_capture: bool = True, show_toast: bool = False) -> None:
         if self.scan_worker and self.scan_worker.isRunning():
             return
         if self.scan_worker is not None:
@@ -944,10 +948,15 @@ class HarmonyAppiumInspector(QMainWindow):
         if self.combo_devices.count() == 0:
             self.combo_devices.addItem("正在扫描已连接设备...", None)
         self.scan_worker = DeviceScanWorker()
-        self.scan_worker.devices_ready.connect(lambda devs: self._on_devices_scanned(devs, auto_capture))
+        self.scan_worker.devices_ready.connect(lambda devs: self._on_devices_scanned(devs, auto_capture, show_toast))
         self.scan_worker.start()
 
-    def _on_devices_scanned(self, devices: List[Dict[str, Any]], auto_capture: bool) -> None:
+    def _on_devices_scanned(
+        self,
+        devices: List[Dict[str, Any]],
+        auto_capture: bool,
+        show_toast: bool = False,
+    ) -> None:
         if hasattr(self, "spinner_dev_refresh"):
             self.spinner_dev_refresh.stop()
         if hasattr(self, "btn_refresh_devices"):
@@ -983,14 +992,18 @@ class HarmonyAppiumInspector(QMainWindow):
                 self.combo_devices.setCurrentIndex(0)
                 self.combo_devices.setToolTip("")
                 self.update_platform_badge()
+                if self.current_platform == "ios":
+                    self.refresh_ios_service_status()
                 self.combo_devices.blockSignals(False)
                 if was_screencasting:
                     QTimer.singleShot(150, self.start_screencast)
-                if auto_capture:
+                if auto_capture or show_toast:
                     if was_screencasting:
                         QTimer.singleShot(1200, self.refresh_screen_and_dom)
                     else:
                         QTimer.singleShot(500, self.refresh_screen_only)
+            if show_toast:
+                self.show_toast(f"✅ 设备列表已刷新：当前共 {len(devices)} 台在线", duration_ms=3000)
         else:
             self.combo_devices.addItem("未检测到在线设备 (请检查 USB/网络连接)", None)
             self.current_udid = ""
@@ -998,11 +1011,14 @@ class HarmonyAppiumInspector(QMainWindow):
             self.combo_devices.setToolTip("")
             self.update_platform_badge()
             self.combo_devices.blockSignals(False)
+            if show_toast:
+                self.show_toast("⚠️ 未检测到在线设备，请检查 USB 连接与调试授权", duration_ms=3000)
 
     def refresh_devices_action(self) -> None:
+        log_user_op("UI审查器", "刷新设备列表", "")
         if hasattr(self, "spinner_dev_refresh"):
             self.spinner_dev_refresh.start()
-        self.load_device_list(auto_capture=False)
+        self.load_device_list(auto_capture=False, show_toast=True)
 
     def on_device_changed(self, index: int) -> None:
         dev = self.combo_devices.currentData()
@@ -1273,6 +1289,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.flat_components.clear()
         self.comp_map.clear()
         self.tree_item_map.clear()
+        self.xml_elem_map.clear()
         self.tree_widget.clear()
         self.node_counter = 0
         self._last_panel_sig = None
@@ -1873,6 +1890,93 @@ class HarmonyAppiumInspector(QMainWindow):
             QApplication.clipboard().setText(xml_str)
             self.show_toast("✅ XML 源码已复制到剪贴板！", duration_ms=1000)
 
+    def copy_node_xml(self, node_id: str, include_children: bool = False) -> None:
+        """复制指定 DOM 节点的 XML（单节点或包含全部子节点的完整子树）"""
+        elem = self.xml_elem_map.get(node_id)
+        if elem is None:
+            item = self.tree_item_map.get(node_id)
+            if item is not None:
+                QApplication.clipboard().setText(item.text(0))
+                self.show_toast("✅ 已复制当前节点", duration_ms=1500)
+            return
+
+        if include_children:
+            xml_str = ET.tostring(elem, encoding="utf-8").decode("utf-8")
+            total_nodes = sum(1 for _ in elem.iter())
+            QApplication.clipboard().setText(xml_str)
+            self.show_toast(f"✅ 已复制节点及子节点 XML（共 {total_nodes} 个节点）", duration_ms=1500)
+            return
+
+        single_elem = ET.Element(elem.tag, dict(elem.attrib))
+        if elem.text:
+            single_elem.text = elem.text
+        xml_str = ET.tostring(single_elem, encoding="utf-8").decode("utf-8")
+        QApplication.clipboard().setText(xml_str)
+        self.show_toast("✅ 已复制当前节点 XML", duration_ms=1500)
+
+    def on_dom_tree_context_menu(self, pos: QPoint) -> None:
+        """DOM 树节点右键菜单：支持复制单节点 XML 与复制含子节点的子树 XML"""
+        item = self.tree_widget.itemAt(pos)
+        if item is None:
+            return
+        node_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if not node_id:
+            return
+
+        # 右键时先同步选中当前节点并保持横向滚动位置不跳动
+        h_bar = self.tree_widget.horizontalScrollBar()
+        h_val = h_bar.value()
+        if self.tree_widget.currentItem() is not item or not item.isSelected():
+            self.tree_widget.blockSignals(True)
+            self.tree_widget.setCurrentItem(item)
+            item.setSelected(True)
+            self.tree_widget.blockSignals(False)
+        h_bar.setValue(h_val)
+        self._apply_selected_node(node_id)
+
+        menu = QMenu(self.tree_widget)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        menu.setWindowFlags(
+            Qt.WindowType.Popup
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #ffffff;
+                color: #0f172a;
+                border: 1px solid #cbd5e1;
+                border-radius: 8px;
+                padding: 5px;
+                font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+                font-size: 12px;
+            }
+            QMenu::item {
+                padding: 6px 14px 6px 10px;
+                border-radius: 6px;
+                background-color: transparent;
+                color: #1e293b;
+            }
+            QMenu::icon {
+                padding-left: 6px;
+            }
+            QMenu::item:selected {
+                background-color: #e0f2fe;
+                color: #0284c7;
+                font-weight: 600;
+            }
+        """)
+        copy_icon = get_tech_icon("copy", "#0284c7")
+        act_copy_self = menu.addAction(copy_icon, "复制当前节点 XML")
+        act_copy_subtree = menu.addAction(copy_icon, "复制节点及子节点 XML")
+
+        chosen = menu.exec(self.tree_widget.viewport().mapToGlobal(pos))
+        if chosen is act_copy_self:
+            self.copy_node_xml(node_id, include_children=False)
+        elif chosen is act_copy_subtree:
+            self.copy_node_xml(node_id, include_children=True)
+        menu.deleteLater()
+
     def save_screenshot(self) -> None:
         """保存当前画布画面（同时兼容静态底图 QPixmap 与实时投屏直通帧 QImage）"""
         has_img = self.canvas.screen_image is not None and not self.canvas.screen_image.isNull()
@@ -2004,22 +2108,17 @@ class HarmonyAppiumInspector(QMainWindow):
             self._apply_selected_node(node_id)
 
     def _run_post_action_sync(self) -> None:
-        if not self.current_udid:
+        if not self.current_udid or self.is_screencasting:
             return
-        if self.is_screencasting:
-            if self.current_platform == "ios":
-                wda_ok, _ = IosWdaManager.get_wda_url(self.current_udid, allow_spawn=False)
-                if not wda_ok:
-                    return
-            self.refresh_screen_and_dom()
-        else:
-            self.refresh_screen_only()
+        self.refresh_screen_only()
 
     def _sync_after_device_action(self, delay_ms: int = 300) -> None:
+        if self.is_screencasting:
+            return
         self._timer_post_action_sync.start(delay_ms)
 
-    def _dispatch_input_async(self, action_fn, sync_delay_ms: int) -> None:
-        """后台异步下发点击/滑动指令（防阻塞实时投屏帧率，并发时丢弃堆积避免延迟）"""
+    def _dispatch_input_async(self, action_fn) -> None:
+        """后台异步下发点击/滑动指令（投屏态仅下发操作，不自动刷新 DOM 避免抢占通道与掉帧）"""
         if not self._input_action_lock.acquire(blocking=False):
             return
 
@@ -2032,14 +2131,13 @@ class HarmonyAppiumInspector(QMainWindow):
                 self._input_action_lock.release()
 
         threading.Thread(target=_worker, daemon=True).start()
-        self._sync_after_device_action(delay_ms=sync_delay_ms)
 
     def on_canvas_coordinate_tapped(self, x: int, y: int) -> None:
         if not self.current_udid:
             return
         plat, udid = self.current_platform, self.current_udid
         if self.is_screencasting:
-            self._dispatch_input_async(lambda: DeviceController.tap(plat, udid, x, y), sync_delay_ms=450)
+            self._dispatch_input_async(lambda: DeviceController.tap(plat, udid, x, y))
         else:
             DeviceController.tap(plat, udid, x, y)
             self._sync_after_device_action(delay_ms=300)
@@ -2051,7 +2149,6 @@ class HarmonyAppiumInspector(QMainWindow):
         if self.is_screencasting:
             self._dispatch_input_async(
                 lambda: DeviceController.swipe(plat, udid, x1, y1, x2, y2, 280),
-                sync_delay_ms=550,
             )
         else:
             DeviceController.swipe(plat, udid, x1, y1, x2, y2, 350)
@@ -2250,9 +2347,7 @@ class HarmonyAppiumInspector(QMainWindow):
             item.setText(0, format_dom_node_label(self.current_platform, comp, is_full_type=self.chk_show_full_type.isChecked()))
 
         self.update_selected_element_panel(node_id)
-        if self._is_screencast_locked():
-            self.refresh_screen_and_dom()
-        else:
+        if not self._is_screencast_locked():
             self.refresh_screen_only()
 
     def action_element_clear(self) -> None:
@@ -2266,9 +2361,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 comp["raw_attributes"]["originalText"] = ""
             self.edit_live_input.setText("")
             self.update_selected_element_panel(curr_id)
-            if self._is_screencast_locked():
-                self.refresh_screen_and_dom()
-            else:
+            if not self._is_screencast_locked():
                 self.refresh_screen_only()
 
     def copy_to_clip(self, text: str) -> None:

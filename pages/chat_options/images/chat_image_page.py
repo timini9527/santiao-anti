@@ -89,7 +89,9 @@ class ChatImagePage(ChatPage):
     def get_only_image_items(self) -> list[WebElement]:
         """获取仅纯图片(png/jpg) 不包含其他格式图片"""
         logger.info(f"{LogIcon.FIND} 获取仅纯图片(png/jpg)列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_ONLY_IMAGE_ITEM, timeout=3)
+        # iOS 侧该 XPath 末端已强制 @visible='true'，走 presence 避免对相册网格逐格补发 N 次 GET /displayed
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        items = self.find_elements(ChatImageLocator.PHOTO_ONLY_IMAGE_ITEM, condition=cond, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅纯图片(png/jpg) 不包含其他格式图片，共{len(items)}张")
         return items
     
@@ -97,7 +99,8 @@ class ChatImagePage(ChatPage):
     def get_not_video_items(self) -> list[WebElement]:
         """获取仅不包含视频的元素"""
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的元素列表...")
-        items = self.find_elements(ChatImageLocator.PHOTO_NOT_VIDEO_ITEM, timeout=3)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        items = self.find_elements(ChatImageLocator.PHOTO_NOT_VIDEO_ITEM, condition=cond, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的元素，共{len(items)}张")
         return items
 
@@ -105,7 +108,8 @@ class ChatImagePage(ChatPage):
     def get_not_video_check_button(self) -> list[WebElement]:
         """获取仅不包含视频的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, timeout=3)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, condition=cond, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取仅不包含视频的勾选按钮，共{len(buttons)}个")
         return buttons
     
@@ -113,7 +117,8 @@ class ChatImagePage(ChatPage):
     def get_not_media_check_button(self) -> list[WebElement]:
         """获取不包含视频、长图、webp、gif等媒体文件的勾选按钮"""
         logger.info(f"{LogIcon.FIND} 获取不包含特殊媒体文件的纯图片勾选按钮...")
-        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, timeout=3)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        buttons = self.find_elements(ChatImageLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=3)
         logger.info(f"{LogIcon.FIND} 获取不包含视频、长图、webp、gif等媒体文件的勾选按钮，共{len(buttons)}个")
         return buttons
 
@@ -516,7 +521,7 @@ class ChatImagePage(ChatPage):
     def click_last_sent_image(self) -> None:
         """点击最后一张发送的图片，并等待全屏大图预览页完成渲染。"""
         logger.info(f"{LogIcon.FIND} 检索最后一张发送的图片...")
-        image_elems = self.get_message_elements('image', side='sent')
+        image_elems = self.get_message_elements('image', side='sent', limit_latest=1)
         if not image_elems:
             raise NoSuchElementException("未找到发送的图片")
         logger.info(f"{LogIcon.ACTION} 准备点击最后一张发送的图片, 进行预览验证...")
@@ -525,3 +530,16 @@ class ChatImagePage(ChatPage):
         self.find_element(ChatLocator.IV_DOWNLOAD_ITEM, timeout=3, raise_exception=False)
         logger.info(f"{LogIcon.ACTION} 点击最后一张发送的图片完成")
         time.sleep(0.3)
+
+    # 退出聊天全屏大图预览页
+    def exit_image_preview(self) -> None:
+        """退出聊天全屏大图预览页（iOS 轻点屏幕中央退出预览态，Android/鸿蒙走返回键）。"""
+        if self._platform_name == "ios":
+            win = self.get_window_size_cached()
+            cx = float(win["width"]) * 0.5
+            cy = float(win["height"]) * 0.5
+            logger.info(f"{LogIcon.ACTION} [ios] 轻点屏幕中央 ({cx:.1f}, {cy:.1f}) 退出全屏图片预览态")
+            self.tap_point(x=cx, y=cy)
+            time.sleep(0.3)
+            return
+        self.back()

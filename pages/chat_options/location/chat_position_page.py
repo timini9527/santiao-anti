@@ -125,6 +125,10 @@ class ChatPositionPage(ChatPage):
         logger.info(f"{LogIcon.ACTION} 准备从面板进入位置选择页面...")
         self.click_add_button()
         ChatPanelPage(self.driver).click_location()
+        # iOS 进入定位页后需等待系统定位与 POI 列表渲染稳定，避免提前命中退场中的聊天页 Table
+        if self._platform_name == "ios":
+            logger.info(f"{LogIcon.WAIT} iOS 位置定位页加载较慢，固定等待 5s 待具体位置展示...")
+            time.sleep(5)
         logger.info(f"{LogIcon.ACTION} 聊天页面位置 - 打开面板进入位置选择页面完成")
 
     # 聊天页面位置 - 检测是否触发地图服务使用上限提示

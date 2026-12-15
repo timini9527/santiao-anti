@@ -141,6 +141,24 @@ class AppSplashScreen(QSplashScreen):
         self.repaint()
         QApplication.processEvents()
 
+    def finish(self, w=None) -> None:
+        """覆写 QSplashScreen.finish：先刷完主窗口首帧再撤走闪屏，杜绝白屏闪烁与阻塞卡屏"""
+        if w is not None:
+            try:
+                w.repaint()
+                QApplication.processEvents()
+            except Exception:
+                pass
+        self.hide()
+        self.close()
+        if w is not None:
+            try:
+                w.raise_()
+                w.activateWindow()
+            except Exception:
+                pass
+        QApplication.processEvents()
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

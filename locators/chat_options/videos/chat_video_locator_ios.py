@@ -16,10 +16,10 @@ class _ChatVideoLocatorIos(_MediaSelectLocatorIos):
     VIDEO_DURATION = _MediaSelectLocatorIos.PHOTO_VIDEO_DURATION_VIEW                    # 视频时长文本 (如 00:05)
     VIDEO_CHECK_BOX = _MediaSelectLocatorIos.PHOTO_CHECK_BUTTON_VIDEO                    # 视频勾选框
 
-    # 预览页
+    # 预览页 (真实 DOM：MMVideoPreviewPlay@2x，NSPredicate CONTAINS 默认区分大小写故使用 BEGINSWITH + CONTAINS[c])
     PREVIEW_VIDEO_PLAY = (                                                               # 预览页播放按钮
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND (name CONTAINS 'play' OR name CONTAINS '播放')",
+        "type == 'XCUIElementTypeButton' AND (name BEGINSWITH 'MMVideoPreviewPlay' OR name CONTAINS[c] 'play' OR name CONTAINS '播放') AND visible == 1",
     )
     VIDEO_SIZE_TEXT = (                                                                  # 视频大小信息
         AppiumBy.IOS_PREDICATE,

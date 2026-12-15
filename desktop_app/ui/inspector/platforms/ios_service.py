@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
@@ -690,59 +691,196 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
     return devices
 
 
+_WDA_SESSION_CACHE: Dict[str, str] = {}
+
+
+def _wda_http_json(
+    url: str,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 2.5,
+) -> Tuple[int, Dict[str, Any]]:
+    """向 WDA 发送 GET/POST JSON 请求，返回 (HTTP 状态码, 响应字典)；连接失败返回 (0, {})"""
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+            try:
+                parsed = json.loads(raw) if raw else {}
+            except Exception:
+                parsed = {}
+            return int(resp.status), parsed if isinstance(parsed, dict) else {}
+    except urllib.error.HTTPError as e:
+        return int(e.code), {}
+    except Exception as e:
+        logger.debug(f"[iOS动作] WDA HTTP 请求异常 ({url}): {e}")
+        return 0, {}
+
+
+def _ensure_wda_session(wda_url: str, force_refresh: bool = False) -> str:
+    """获取或创建轻量 WDA 会话（关闭空闲静止等待，确保坐标点击/滑动毫秒级响应）"""
+    if not force_refresh:
+        cached = _WDA_SESSION_CACHE.get(wda_url, "")
+        if cached:
+            return cached
+
+    # 1. 优先复用 WDA 当前活跃 sessionId（免新建开销）
+    if not force_refresh:
+        code, st_data = _wda_http_json(f"{wda_url}/status", payload=None, timeout=1.5)
+        if code == 200:
+            sid = str(st_data.get("sessionId") or (st_data.get("value") or {}).get("sessionId") or "").strip()
+            if sid:
+                _WDA_SESSION_CACHE[wda_url] = sid
+                return sid
+
+    # 2. 创建轻量免等待 WDA 会话
+    init_payload = {
+        "capabilities": {
+            "alwaysMatch": {
+                "shouldWaitForQuiescence": False,
+                "waitForQuiescence": False,
+                "shouldUseTestManagerForVisibilityDetection": False,
+            },
+            "firstMatch": [{}],
+        }
+    }
+    code, res = _wda_http_json(f"{wda_url}/session", payload=init_payload, timeout=4.0)
+    if code == 200:
+        sid = str(res.get("sessionId") or (res.get("value") or {}).get("sessionId") or "").strip()
+        if sid:
+            _WDA_SESSION_CACHE[wda_url] = sid
+            return sid
+
+    _WDA_SESSION_CACHE.pop(wda_url, None)
+    return ""
+
+
+def _exec_wda_session_action(wda_url: str, sid: str, action: str, kwargs: Dict[str, Any]) -> Tuple[bool, bool]:
+    """
+    通过指定 WDA Session 执行动作，返回 (是否成功, 是否疑似会话失效需重建)。
+    优先使用 W3C 标准 /session/{sid}/actions 触摸指令，兼容全部新版 WDA 原生点击/滑动。
+    """
+    base = f"{wda_url}/session/{sid}"
+    if action == "tap":
+        x = int(round(float(kwargs.get("x", 0))))
+        y = int(round(float(kwargs.get("y", 0))))
+        w3c_tap = {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "finger1",
+                    "parameters": {"pointerType": "touch"},
+                    "actions": [
+                        {"type": "pointerMove", "duration": 0, "x": x, "y": y},
+                        {"type": "pointerDown", "button": 0},
+                        {"type": "pause", "duration": 40},
+                        {"type": "pointerUp", "button": 0},
+                    ],
+                }
+            ]
+        }
+        code, _ = _wda_http_json(f"{base}/actions", payload=w3c_tap, timeout=2.5)
+        if code == 200:
+            return True, False
+        if code == 404:
+            return False, True
+        # 兼容旧版 WDA 降级路由
+        for legacy_ep in (f"{base}/wda/tap", f"{base}/wda/tap/0"):
+            l_code, _ = _wda_http_json(legacy_ep, payload={"x": x, "y": y}, timeout=2.0)
+            if l_code == 200:
+                return True, False
+        return False, False
+
+    if action == "swipe":
+        x1 = int(round(float(kwargs.get("x1", 0))))
+        y1 = int(round(float(kwargs.get("y1", 0))))
+        x2 = int(round(float(kwargs.get("x2", 0))))
+        y2 = int(round(float(kwargs.get("y2", 0))))
+        dur_sec = max(0.12, min(1.5, float(kwargs.get("duration", 0.3))))
+        move_ms = int(round(dur_sec * 1000))
+        w3c_swipe = {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "finger1",
+                    "parameters": {"pointerType": "touch"},
+                    "actions": [
+                        {"type": "pointerMove", "duration": 0, "x": x1, "y": y1},
+                        {"type": "pointerDown", "button": 0},
+                        {"type": "pause", "duration": 20},
+                        {"type": "pointerMove", "duration": move_ms, "x": x2, "y": y2},
+                        {"type": "pointerUp", "button": 0},
+                    ],
+                }
+            ]
+        }
+        code, _ = _wda_http_json(f"{base}/actions", payload=w3c_swipe, timeout=3.0)
+        if code == 200:
+            return True, False
+        if code == 404:
+            return False, True
+        l_code, _ = _wda_http_json(
+            f"{base}/wda/dragfromtoforduration",
+            payload={"fromX": x1, "fromY": y1, "toX": x2, "toY": y2, "duration": dur_sec},
+            timeout=3.0,
+        )
+        return l_code == 200, False
+
+    if action == "keys":
+        text = str(kwargs.get("text", ""))
+        code, _ = _wda_http_json(f"{base}/wda/keys", payload={"value": list(text)}, timeout=2.5)
+        if code == 200:
+            return True, False
+        return False, code == 404
+
+    if action == "clear":
+        code, active_res = _wda_http_json(f"{base}/element/active", payload=None, timeout=1.5)
+        if code == 404:
+            return False, True
+        if code == 200:
+            val = active_res.get("value") or {}
+            el_id = ""
+            if isinstance(val, dict):
+                el_id = str(
+                    val.get("ELEMENT")
+                    or val.get("element-6066-11e4-a52e-4f735466cecf")
+                    or ""
+                ).strip()
+            if el_id:
+                c_code, _ = _wda_http_json(f"{base}/element/{el_id}/clear", payload={}, timeout=1.5)
+                return c_code == 200, False
+        return False, False
+
+    return False, False
+
+
 def run_ios_action(action: str, udid: str = "", **kwargs: Any) -> bool:
-    """执行 iOS 动作（优先 CoreDevice HID 通道，降级 WDA HTTP）"""
+    """执行 iOS 动作（优先 CoreDevice HID 通道，降级 WDA W3C Session HTTP 接口）"""
     if _IOS_HID_DISPATCHER is not None and _IOS_HID_DISPATCHER(action, **kwargs):
         return True
 
     wda_url, _ = IosWdaManager.get_wda_url(udid, allow_spawn=False)
     if not wda_url:
         return False
-    try:
-        if action == "tap":
-            x, y = kwargs.get("x", 0), kwargs.get("y", 0)
-            data = json.dumps({"x": x, "y": y}).encode("utf-8")
-            req = urllib.request.Request(f"{wda_url}/wda/tap/0", data=data, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
-                return resp.status == 200
-        if action == "swipe":
-            data = json.dumps({
-                "fromX": kwargs.get("x1", 0),
-                "fromY": kwargs.get("y1", 0),
-                "toX": kwargs.get("x2", 0),
-                "toY": kwargs.get("y2", 0),
-                "duration": kwargs.get("duration", 0.3),
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                f"{wda_url}/wda/dragfromtoforduration",
-                data=data,
-                headers={"Content-Type": "application/json"},
-            )
-            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                return resp.status == 200
-        if action == "home":
-            req = urllib.request.Request(f"{wda_url}/wda/homescreen", data=b"{}", headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
-                return resp.status == 200
-        if action == "keys":
-            text = kwargs.get("text", "")
-            data = json.dumps({"value": list(text)}).encode("utf-8")
-            req = urllib.request.Request(f"{wda_url}/wda/keys", data=data, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                return resp.status == 200
-        if action == "clear":
-            req = urllib.request.Request(f"{wda_url}/wda/element/active", headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=1.5) as resp:
-                if resp.status == 200:
-                    el_id = json.loads(resp.read().decode("utf-8")).get("value", {}).get("ELEMENT")
-                    if el_id:
-                        del_req = urllib.request.Request(
-                            f"{wda_url}/element/{el_id}/clear",
-                            data=b"{}",
-                            headers={"Content-Type": "application/json"},
-                        )
-                        with urllib.request.urlopen(del_req, timeout=1.5):
-                            return True
-    except Exception:
-        pass
+
+    if action == "home":
+        code, _ = _wda_http_json(f"{wda_url}/wda/homescreen", payload={}, timeout=2.0)
+        return code == 200
+
+    sid = _ensure_wda_session(wda_url, force_refresh=False)
+    if not sid:
+        logger.debug(f"[iOS动作] 无法获取 WDA 会话，动作 {action} 未执行")
+        return False
+
+    ok, need_retry = _exec_wda_session_action(wda_url, sid, action, kwargs)
+    if ok:
+        return True
+
+    if need_retry:
+        # 缓存会话已失效（404）时强制重建一次轻量会话并重试
+        new_sid = _ensure_wda_session(wda_url, force_refresh=True)
+        if new_sid:
+            ok, _ = _exec_wda_session_action(wda_url, new_sid, action, kwargs)
+            return ok
     return False

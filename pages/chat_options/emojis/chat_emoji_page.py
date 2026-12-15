@@ -240,9 +240,15 @@ class ChatEmojiPage(ChatEmojiPanelBase):
         :return: 实际成功点击的表情数量
         """
         logger.info(f"{LogIcon.ACTION} 执行发送普通表情, 策略: {emoji_type}, 数量: {count}")
-        panel_elem, _ = self._find_panel()
-        emoji_list = self._get_all_emoji()
-        target_elems = self._get_target_elements(emoji_type, count, emoji_list, panel_elem)
+        if emoji_type == "first":
+            first_emoji = self.find_element(ChatEmojiLocator.EMOJI_ALL_ITEM_IN, 'visibility', timeout=3)
+            if not first_emoji:
+                raise RuntimeError("当前页面未找到可用的表情元素")
+            target_elems = [first_emoji]
+        else:
+            panel_elem, _ = self._find_panel()
+            emoji_list = self._get_all_emoji()
+            target_elems = self._get_target_elements(emoji_type, count, emoji_list, panel_elem)
 
         logger.info(f"{LogIcon.FIND} 策略【{emoji_type}】要求点击 {count} 个，实际准备点击 {len(target_elems)} 个")
         clicked_count = 0

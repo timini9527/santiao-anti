@@ -254,7 +254,8 @@ flowchart LR
 
 | 异常现象 / 报错 | 根本原因 | 解决方案 |
 | :--- | :--- | :--- |
-| `unable to connect to remote frida-server: closed` | 设备重启或异常退出后 `/data/local/tmp/frida-server` 守护进程未运行 | 通过下方 ADB 命令后台拉起 `frida-server` 并确认进程存活后重试 |
+| `unable to connect to remote frida-server: closed` | 设备重启或异常退出后 `/data/local/tmp/frida-server` 守护进程未运行 | 通过下方 ADB 命令以 `root` 身份后台拉起 `frida-server` 并确认进程存活后重试 |
+| `unable to access process with pid <PID>` | 未先执行 `adb root`，导致 `frida-server` 以普通 `shell`（uid=2000）身份运行，无权 `ptrace` 附加 App 进程 | 先执行 `adb -s <设备号> root`，杀掉旧的 `shell` 属主 `frida-server` 后以 `root` 权限重新拉起，并核对 `ps -Af` 第一列属主为 `root` |
 | `unable to communicate with remote frida-server` | 本机 Python `frida` 与模拟器 `/data/local/tmp/frida-server` 主版本不一致（如 16 vs 17） | 统一本机与全集群模拟器至相同 `frida` 主版本（当前基线 `frida==16.5.9`）并重启设备端 `frida-server` |
 | `TypeError: no setter for property` / `unable to find method 'init'` | 在 Frida 16 下尝试覆写全局只读 `Java` 属性导致脚本加载中断 | 已由 `_assemble_script_source()` 按主版本自适应处理（`<17` 直用内置 `Java`，`>=17` 闭包注入 `bridge`） |
 | `expected return value compatible with java.lang.Object` | Frida `java.js` 在 Hook `finally` 块自动 `$dispose()` 返回值句柄，复用全局实例（含 `Java.retain`）会在第 2 次回调失效 | Hook 返回 `java.lang.Object` 时必须每次现取新包装器（`unitCls.INSTANCE.value` / `booleanCls.TRUE.value`） |
@@ -263,12 +264,16 @@ flowchart LR
 
 * **`frida-server` 手动恢复与状态核查命令（PowerShell）**：
   ```powershell
-  # 1. 后台拉起设备端 frida-server（默认 adb shell 已为 root 的模拟器，如 emulator-5562）
+  # 1. 切换 adbd 为 root 身份（模拟器重启后会退回 shell 身份，必须先提权）
+  adb -s emulator-5562 root
+
+  # 2. 清理可能以 shell 权限残留占端口的旧进程，再以 root 身份后台拉起
+  adb -s emulator-5562 shell "killall -9 frida-server 2>/dev/null"
   adb -s emulator-5562 shell "nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &"
 
-  # 若设备 adb shell 默认非 root，改用 su -c 提权拉起：
-  adb -s <设备号> shell "su -c 'nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'"
+  # 若设备不支持 adb root 而需通过 su 提权，改用：
+  adb -s <设备号> shell "su -c 'killall -9 frida-server 2>/dev/null; nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'"
 
-  # 2. 检查 frida-server 与三条 IM 进程是否均处于运行状态
-  adb -s emulator-5562 shell "ps -A | grep -E 'frida|santiaotalk'"
+  # 3. 核查进程状态（确认 frida-server 第一列属主为 root，而非 shell）
+  adb -s emulator-5562 shell "ps -Af | grep -E 'frida|santiaotalk'"
   ```

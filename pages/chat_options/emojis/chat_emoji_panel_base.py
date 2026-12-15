@@ -53,10 +53,10 @@ class ChatEmojiPanelBase(BasePage):
 
     # 打开表情包商店
     def open_emoji_store(self) -> None:
-        """打开表情包商店（Android 兼容新版 Tab 0 先弹出表情搜索页、再点击右侧商店按钮进入）。"""
+        """打开表情包商店（Android / iOS 兼容新版 Tab 0 先弹出表情搜索页、再点击右侧商店按钮进入）。"""
         logger.info(f"{LogIcon.ACTION} emoji_panel 准备打开表情包商店...")
         self.click(ChatEmojiLocator.EMOJI_STORE)
-        if self._platform_name == "android":
+        if self._platform_name in ("android", "ios"):
             search_store_btn = self.find_element(
                 ChatEmojiLocator.EMOJI_SEARCH_STORE_BTN,
                 timeout=2,
@@ -64,7 +64,9 @@ class ChatEmojiPanelBase(BasePage):
                 expect_missing=True,
             )
             if search_store_btn is not None:
-                logger.info(f"{LogIcon.ACTION} [android] 检测到新版表情搜索页，点击右侧【表情商店】按钮进入商店...")
+                logger.info(
+                    f"{LogIcon.ACTION} [{self._platform_name}] 检测到新版表情搜索页，点击右侧【表情商店】按钮进入商店..."
+                )
                 self.click_element(search_store_btn, desc="表情搜索页右侧表情商店按钮")
         logger.info(f"{LogIcon.ACTION} emoji_panel 打开表情包商店完成")
 
@@ -153,10 +155,10 @@ class ChatEmojiPanelBase(BasePage):
 
     # 循环尝试返回表情包面板页面
     def back_to_emoji_page(self, max_retry: int = 10) -> None:
-        """返回表情包页面（Android 若停留在新版表情搜索半屏页则优先点击关闭按钮退出）。"""
+        """返回表情包页面（Android / iOS 若停留在新版表情搜索半屏页则优先点击关闭按钮退出）。"""
         logger.info(f"{LogIcon.ACTION} emoji_panel 尝试返回表情包面板页面")
         while max_retry > 0:
-            if self._platform_name == "android":
+            if self._platform_name in ("android", "ios"):
                 close_search_btn = self.find_element(
                     ChatEmojiLocator.EMOJI_SEARCH_CLOSE,
                     timeout=0.5,
@@ -164,7 +166,9 @@ class ChatEmojiPanelBase(BasePage):
                     expect_missing=True,
                 )
                 if close_search_btn is not None:
-                    logger.info(f"{LogIcon.ACTION} [android] 检测到表情搜索页，点击关闭按钮返回表情面板...")
+                    logger.info(
+                        f"{LogIcon.ACTION} [{self._platform_name}] 检测到表情搜索页，点击关闭按钮返回表情面板..."
+                    )
                     self.click_element(close_search_btn, desc="关闭表情搜索按钮")
                     max_retry -= 1
                     if len(self.find_elements(ChatEmojiLocator.EMOJI_PANEL_CONTAINER, timeout=1, expect_missing=True)) > 0:

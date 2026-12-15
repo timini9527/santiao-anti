@@ -48,27 +48,25 @@ class _ChatVoiceLocatorIos(_ChatLocatorIos):
 
     # 语音时长与状态
     VOICE_DURATION_ID = "voice_duration"
-    VOICE_DURATION_ITEM = (                                                                   # 聊天流语音时长文本
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (name MATCHES '\\\\d+[\"″\\']' OR label MATCHES '\\\\d+[\"″\\']')",
-    )
+    VOICE_DURATION_ITEM = _ChatLocatorIos.AUDIO_BUBBLE                                        # 聊天流语音气泡 (与 AUDIO_BUBBLE 同源)
     VOICE_FAIL_MSG_ID = _ChatLocatorIos.FAIL_MSG_ID
     VOICE_FAIL_MSG = _ChatLocatorIos.FAIL_MSG                                                 # 发送消息失败状态
 
     @classmethod
     def get_voice_message_locator(cls, text: str) -> Tuple[str, str]:
-        """按语音提示或时长文本匹配 iOS 元素。"""
+        """按语音提示或时长文本匹配 iOS 元素（兼容 Button 语音气泡与 StaticText 文本）。"""
         safe = str(text).replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (name CONTAINS '{safe}' OR label CONTAINS '{safe}')",
+            f"type IN {{'XCUIElementTypeButton', 'XCUIElementTypeStaticText'}} AND (name CONTAINS '{safe}' OR label CONTAINS '{safe}')",
         )
 
     @classmethod
     def get_latest_voice_message_status_locator(cls, time_text: int) -> Tuple[str, str]:
-        """定位指定时长最新语音消息的发送失败红点。"""
+        """定位指定时长最新语音消息的发送失败红点（iOS 聊天 Table 倒置，[1] 为最新一条匹配语音）。"""
         return (
-            AppiumBy.XPATH,
-            f"(//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '{time_text}')]])[last()]"
-            f"//XCUIElementTypeButton[@name='{cls.VOICE_FAIL_MSG_ID}']",
+            AppiumBy.IOS_CLASS_CHAIN,
+            "**/XCUIElementTypeTable[`visible == 1`][-1]"
+            f"/XCUIElementTypeCell[$type == 'XCUIElementTypeButton' AND visible == 1 AND name BEGINSWITH '语音,' AND name CONTAINS '{time_text}'$][1]"
+            f"/XCUIElementTypeButton[`name == '{cls.VOICE_FAIL_MSG_ID}'`]",
         )
