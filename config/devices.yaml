@@ -9,8 +9,8 @@ app_env: "prod"
 # app_env: "test"
 
 # current_platform: "android"   # 默认目标平台：android / harmonyos / ios（供通用角色 sender/receiver 自动路由）
-current_platform: "harmonyos"
-# current_platform: "ios"
+# current_platform: "harmonyos"
+current_platform: "ios"
 
 
 # ==============================================================================

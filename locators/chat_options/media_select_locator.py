@@ -24,9 +24,9 @@ class _MediaSelectLocatorAndroid(_CommonAlbumLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class MediaSelectLocator(
-    _MediaSelectLocatorHos,
-    _MediaSelectLocatorAndroid,
     _MediaSelectLocatorIos,
+    _MediaSelectLocatorAndroid,
+    _MediaSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端图片与视频选择面板定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

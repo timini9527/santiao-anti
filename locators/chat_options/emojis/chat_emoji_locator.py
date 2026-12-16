@@ -155,9 +155,9 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatEmojiLocator(
-    _ChatEmojiLocatorHos,
-    _ChatEmojiLocatorAndroid,
     _ChatEmojiLocatorIos,
+    _ChatEmojiLocatorAndroid,
+    _ChatEmojiLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端表情面板与表情商店定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""

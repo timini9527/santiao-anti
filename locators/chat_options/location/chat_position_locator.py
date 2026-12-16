@@ -49,9 +49,9 @@ class _ChatPositionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatPositionLocator(
-    _ChatPositionLocatorHos,
-    _ChatPositionLocatorAndroid,
     _ChatPositionLocatorIos,
+    _ChatPositionLocatorAndroid,
+    _ChatPositionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端位置消息与地图选点定位器（支持 IDE Ctrl+左键跳转定义，运行时按设备平台动态分发）"""
