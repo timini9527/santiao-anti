@@ -1,8 +1,8 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
-class _AddFriendLocator:
-    """添加朋友页面定位器 (基于最新 XML 布局树重构)"""
+class _AddFriendLocatorAndroid:
+    """Android 平台添加朋友页面定位器 (基于最新 XML 布局树重构)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 1. 顶部导航栏元素
@@ -54,6 +54,27 @@ class _AddFriendLocator:
     # 6. 申请页面
     # 输入备注
     INPUT_REMARK = (AppiumBy.ID, f"{PACKAGE_ID}/input_remark")
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.friend.add_friend.add_friend_locator_hos import _AddFriendLocatorHos
+from locators.friend.add_friend.add_friend_locator_ios import _AddFriendLocatorIos
+
+
+class _AddFriendLocator(
+    _AddFriendLocatorHos,
+    _AddFriendLocatorAndroid,
+    _AddFriendLocatorIos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端添加朋友页面定位器代理"""
+
+    _android_cls = _AddFriendLocatorAndroid
+    _harmony_cls = _AddFriendLocatorHos
+    _ios_cls = _AddFriendLocatorIos
 
     
 

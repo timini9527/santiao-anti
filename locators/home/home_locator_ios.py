@@ -55,19 +55,19 @@ class _HomeLocatorIos:
     # 展开菜单 - 发起群聊
     EXPAND_START_GROUP_CHAT = (
         AppiumBy.IOS_PREDICATE,
-        "//XCUIElementTypeStaticText[@name='发起群聊']",
+        "type == 'XCUIElementTypeStaticText' AND name == '发起群聊' AND visible == 1",
     )
 
     # 展开菜单 - 添加朋友 / 加好友/群
     EXPAND_ADD_FRIEND = (
         AppiumBy.IOS_PREDICATE,
-        "//XCUIElementTypeStaticText[@name='加好友/群']",
+        "type == 'XCUIElementTypeStaticText' AND name == '加好友/群' AND visible == 1",
     )
 
     # 展开菜单 - 扫一扫
     EXPAND_SCAN = (
         AppiumBy.IOS_PREDICATE,
-        "//XCUIElementTypeStaticText[@name='扫一扫']",
+        "type == 'XCUIElementTypeStaticText' AND name == '扫一扫' AND visible == 1",
     )
 
     # 顶部统一标题 (与 _CommonLocatorIos 对齐)
@@ -90,7 +90,7 @@ class _HomeLocatorIos:
 
     # 主页全局搜索栏入口 (底部或列表顶部的搜索栏)
     SEARCH = (
-        AppiumBy.IOS_PREDICATE,
+        AppiumBy.XPATH,
         "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search']]",
     )
 
@@ -176,7 +176,7 @@ class _HomeLocatorIos:
 
     # 新的朋友条目容器
     NEW_FRIEND = (
-        AppiumBy.IOS_PREDICATE,
+        AppiumBy.XPATH,
         "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friend_new_friends']]",
     )
     # 新的朋友图标
@@ -198,7 +198,7 @@ class _HomeLocatorIos:
 
     # 分组管理容器
     CATEGORY_MANAGER = (
-        AppiumBy.IOS_PREDICATE,
+        AppiumBy.XPATH,
         "//XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_friends_category_manage']]",
     )
     # 分组管理图标

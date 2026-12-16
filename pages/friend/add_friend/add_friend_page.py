@@ -81,8 +81,20 @@ class AddFriendPage(BasePage):
 
     # 添加朋友 - 点击确认搜索
     def click_confirm_search(self) -> None:
-        """ 添加朋友 - 点击确认搜索 """
+        """ 添加朋友 - 点击确认搜索（iOS/鸿蒙若输入后已直接渲染实时搜索结果且无确认项，则自动跳过） """
         logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击确认搜索")
+        confirm_el = self.find_element(
+            _AddFriendLocator.TV_SEARCH_KEY_MARK,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if confirm_el is not None:
+            self.click_element(confirm_el, desc="确认搜索项")
+            return
+        if self._platform_name in ("ios", "harmonyos") and self.get_search_result_item(raise_exception=False) is not None:
+            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 输入后已直接展示搜索结果，跳过确认搜索点击")
+            return
         self.click(_AddFriendLocator.TV_SEARCH_KEY_MARK)
 
     # 添加朋友 - 判断确认搜索项是否可见
@@ -100,7 +112,14 @@ class AddFriendPage(BasePage):
     def get_search_result_item(self, raise_exception: bool = True) -> WebElement | None:
         """ 添加朋友 - 获取搜索结果item """
         logger.info(f"{LogIcon.FIND} 获取搜索结果item")
-        item = self.find_element(_AddFriendLocator.RESULT_ITEM_TV_NAME, timeout=2, raise_exception=raise_exception)
+        # iOS 搜索结果行内昵称被整行透明 Button 覆盖，WDA 标记 visible=false，需走 presence 查找
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        item = self.find_element(
+            _AddFriendLocator.RESULT_ITEM_TV_NAME,
+            condition=cond,
+            timeout=2,
+            raise_exception=raise_exception,
+        )
         if item:
             logger.info(f"{LogIcon.FIND} 搜索结果item获取成功")
         else:
@@ -128,6 +147,13 @@ class AddFriendPage(BasePage):
     def click_search_result_item(self) -> None:
         """ 添加朋友 - 点击搜索结果item """
         logger.info(f"{LogIcon.SETUP} 添加朋友页 - 准备点击搜索结果item")
+        if self._platform_name == "ios":
+            row_btn = self.find_element(_AddFriendLocator.CL_ITEM, timeout=3, raise_exception=False)
+            if row_btn is not None:
+                logger.info(f"{LogIcon.SETUP} [ios] 添加朋友页 - 点击搜索结果整行按钮")
+                self.click_element(row_btn, desc="添加朋友搜索结果行")
+                time.sleep(1)
+                return
         item = self.get_search_result_item()
         if item:
             logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击搜索结果item")
