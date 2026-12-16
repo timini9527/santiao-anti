@@ -27,6 +27,10 @@ class TestChatVoice:
         yield
         try:
             self.__class__._chat_target = None
+            try:
+                ChatVoicePage(driver_sender).restore_text_input_mode()
+            except Exception as restore_err:
+                logger.warning(f"{LogIcon.WARN} 恢复文字输入态失败（不掩盖主流程）: {restore_err}")
             MainPage(driver_sender).go_to_main_page()
             logger.info(f"{LogIcon.SETUP} [Class Teardown] 语音模块全部用例执行完毕，统一返回主页")
         except Exception as e:
@@ -47,11 +51,7 @@ class TestChatVoice:
                 self.mainPage.go_to_main_page()
             self.chatListPage.enter_chat(chat_name)
             self.__class__._chat_target = chat_name
-            self.voicePage.click_voice_button()
-        else:
-            btn = self.voicePage.get_voice_press_button()
-            if not btn:
-                self.voicePage.click_voice_button()
+        self.voicePage.ensure_voice_input_mode()
 
     def _execute_preview_decision(self, action: str, expected_time: int, pre_snapshot: dict):
         """[通用辅助] 试听面板决策执行与上屏断言（发送 或 取消）"""

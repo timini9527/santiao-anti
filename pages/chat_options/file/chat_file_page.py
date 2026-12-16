@@ -61,6 +61,16 @@ class ChatFilePage(ChatPage):
             return
         self.click_add_button(is_open=False)
 
+    # 取消选择文件并返回聊天页（平台差异封装）
+    def cancel_and_back_to_chat(self) -> bool:
+        """取消文件选择并返回聊天页：iOS 点击系统文件选择器右上角【取消】，Android/鸿蒙走通用返回。"""
+        if self._platform_name == "ios":
+            cancel_btn = self.find_element(ChatFileLocator.ACTION_MODE_CLOSE_BUTTON, timeout=3, raise_exception=False)
+            if cancel_btn is not None:
+                self.click_element(cancel_btn, desc="文件选择器取消按钮")
+                return self.wait_for_chat_page_load(timeout=5, raise_exception=False)
+        return self.back_to_chat_page()
+
 
     # =======================================================================
     # 2. 核心业务主入口与调度 (Public Business APIs & Dispatchers)

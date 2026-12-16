@@ -27,6 +27,7 @@ class TestChatVideos:
         """进入指定的聊天会话并打开相册面板"""
         self.chatListPage.enter_chat(chat_name)
         self.videoPage.open_panel_to_album()
+        assert self.videoPage.wait_for_image_page_load(timeout=10), '❌ 相册选择页未成功加载'
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
@@ -76,8 +77,10 @@ class TestChatVideos:
         with allure.step(f'1. 进入聊天并发送基准消息: {strategy.name}'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatPage.send_message(f'单视频测试: {select_mode.desc} - {send_option.desc}')
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 视频前置锚点消息未在 10s 内确认发送成功'
         with allure.step('2. 进入相册并执行选视频模式'):
             self.videoPage.open_panel_to_album()
+            assert self.videoPage.wait_for_image_page_load(timeout=10), '❌ 相册选择页未成功加载'
             result = self.videoPage.select_single_video(mode=select_mode.mode)
             if not result:
                 pytest.skip(f'⚠️ 设备相册中未检测到可用视频素材，跳过当前视频用例: {select_mode.desc}')
@@ -100,6 +103,7 @@ class TestChatVideos:
             self.videoPage.click_send_button()
             is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='video', timeout=30)
             check.is_true(is_sent, '视频发送超时或检测到失败红点')
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('5. 校验聊天区视频状态'):
             video_status = self.videoPage.get_last_message_video_status()
             check.is_true(video_status, '聊天区未加载出视频 Item')
@@ -116,19 +120,24 @@ class TestChatVideos:
         with allure.step(f'1. 进入与【{strategy.name}】的聊天'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatPage.send_message('单条视频发送')
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 视频前置锚点消息未在 10s 内确认发送成功'
         with allure.step('2. 点击底部加号进入相册'):
             self.videoPage.open_panel_to_album()
+            assert self.videoPage.wait_for_image_page_load(timeout=10), '❌ 相册选择页未成功加载'
         with allure.step('3. 选择视频'):
             result = self.videoPage.select_single_video(mode=1)
             check.is_true(result, '选视频失败')
         with allure.step('4. 点击预览'):
             self.videoPage.click_preview_button()
-            preview_signature = self.videoPage.get_preview_signature()
+            check.is_true(self.videoPage.is_video_preview_ready(), '🍎 预览页视频播放异常')
         with allure.step('5. 点击发送'):
             self.videoPage.click_send_button()
         with allure.step('6. 校验视频是否成功上屏'):
             is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='video', timeout=30)
             check.is_true(is_sent, '视频发送超时或检测到失败红点')
+            self.chatPage.click_add_button(is_open=False)
+            video_status = self.videoPage.get_last_message_video_status()
+            check.is_true(video_status, '聊天区未加载出视频 Item')
 
 
     @pytest.mark.p2
@@ -162,8 +171,10 @@ class TestChatVideos:
         with allure.step(f'1. 进入与【{strategy.name}】的聊天'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatPage.send_message(f'批量视频发送测试: {scenario.desc}')
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 批量视频前置锚点消息未在 10s 内确认发送成功'
         with allure.step('2. 进入相册'):
             self.videoPage.open_panel_to_album()
+            assert self.videoPage.wait_for_image_page_load(timeout=10), '❌ 相册选择页未成功加载'
         with allure.step(f'3. 连续勾选 {scenario.count} 条视频'):
             actual_count, toast = self.videoPage.select_multiple_videos(count=scenario.count)
             check.equal(actual_count, scenario.count, f'批量勾选数量不匹配: actual={actual_count}, expected={scenario.count}')
@@ -174,8 +185,11 @@ class TestChatVideos:
         with allure.step('5. 智能等待发送完成并校验结果'):
             is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=scenario.count, msg_type='video', timeout=30)
             check.is_true(is_sent, '批量视频发送超时或失败')
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('6. 校验聊天区视频状态'):
-            video_count, text_matched, fail_count = self.chatPage.verify_batch_sent_messages(scenario.count, 'video', scenario.desc)
+            video_count, text_matched, fail_count = self.chatPage.verify_batch_sent_messages(
+                scenario.count, 'video', scenario.desc, wait_completed=False
+            )
             check.equal(video_count, scenario.count, f'批量视频发送数量不匹配: actual={video_count}, expected={scenario.count}')
             check.is_true(text_matched, '批量视频发送后文本未匹配')
             check.equal(fail_count, 0, '批量视频发送后有失败记录')

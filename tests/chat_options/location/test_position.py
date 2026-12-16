@@ -36,7 +36,7 @@ class TestChatPosition:
         self.mainPage = MainPage(driver_sender)
         self.chatPositionPage = ChatPositionPage(driver_sender)
 
-    def _enter_chat_and_open_location(self, chat_name: str):
+    def _enter_chat_and_open_location(self, chat_name: str, anchor_text: str | None = None):
         """进入指定的聊天会话并打开位置选择页面（支持同会话直接复用，跨会话自动退回主页切换）"""
         if self.__class__._chat_target != chat_name:
             if self.__class__._chat_target is not None:
@@ -44,7 +44,14 @@ class TestChatPosition:
                 self.mainPage.go_to_main_page()
             self.chatListPage.enter_chat(chat_name)
             self.__class__._chat_target = chat_name
+        if anchor_text:
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 位置前置锚点消息未在 10s 内确认发送成功'
         self.chatPositionPage.open_panel_enter_location_page()
+        load_status = self.chatPositionPage.wait_for_location_page_load(timeout=10)
+        if load_status == 'quota_limited':
+            pytest.skip('地图服务使用已达上限（提示：太快了，休息一下吧！），跳过位置发送校验')
+        assert load_status == 'loaded', '❌ 位置选择页 POI 列表未在 10s 内加载完成'
 
 
 
@@ -65,6 +72,7 @@ class TestChatPosition:
             check.equal(len(poi_titles), 0, f'❌ 预期搜索无结果，但实际找到了 {len(poi_titles)} 个 POI')
             self.chatPositionPage.click_cancel_button()
             check.is_true(self.chatPage.verify_is_on_chat_page(), '❌ 点击取消后未能正常返回聊天页面')
+            self.chatPage.click_add_button(is_open=False)
 
 
     @pytest.mark.p1
@@ -75,7 +83,7 @@ class TestChatPosition:
     def test_search_and_send_location(self, strategy):
         """测试搜索特定 POI 并发送"""
         with allure.step(f'1. 进入【{strategy.name}】并进入位置页'):
-            self._enter_chat_and_open_location(strategy.name)
+            self._enter_chat_and_open_location(strategy.name, anchor_text='位置测试: 搜索并发送')
         with allure.step('2. 搜索特定地点并选中发送'):
             search_key = 'C'
             self.chatPositionPage.input_search_content(search_key)
@@ -83,8 +91,12 @@ class TestChatPosition:
             check.is_true(len(poi_titles) > 0, f"搜索关键字 '{search_key}' 未返回任何结果")
             self.chatPositionPage.get_search_result_and_click()
             self.chatPositionPage.click_send_button()
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送位置后未成功返回聊天页面'
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('3. 验证聊天气泡内容'):
-            actual_bubble = self.chatPage.verify_location_sent_status()
+            assert self.chatPage.wait_for_last_location_message_mounted(timeout=15), '❌ 新发送的位置气泡在 15s 内未挂载至列表底部'
+            assert self.chatPage.wait_for_last_message_send_status(timeout=15), '❌ 位置消息在 15s 内未确认发送成功'
+            actual_bubble = self.chatPage.verify_location_sent_status(require_last_item=True)
             check.is_in(poi_titles[0], actual_bubble['title'], f"发送的搜索位置标题不匹配 {poi_titles} {actual_bubble['title']}")
 
 
@@ -103,9 +115,14 @@ class TestChatPosition:
                 self.__class__._chat_target = strategy.name
             initial_count = self.chatPage.get_total_message_count()
             self.chatPositionPage.open_panel_enter_location_page()
+            load_status = self.chatPositionPage.wait_for_location_page_load(timeout=10)
+            if load_status == 'quota_limited':
+                pytest.skip('地图服务使用已达上限（提示：太快了，休息一下吧！），跳过位置发送校验')
+            assert load_status == 'loaded', '❌ 位置选择页 POI 列表未在 10s 内加载完成'
         with allure.step('2. 点击取消并验证未产生新消息'):
             self.chatPositionPage.click_cancel_button()
             check.is_true(self.chatPage.verify_is_on_chat_page(), '取消后未返回聊天页')
+            self.chatPage.click_add_button(is_open=False)
             final_count = self.chatPage.get_total_message_count()
             check.equal(initial_count, final_count, '点击取消后不应产生新消息')
 
@@ -118,21 +135,29 @@ class TestChatPosition:
     def test_send_location_message(self, strategy):
         """测试获取当前定位并发送，同时校验气泡与地图详情"""
         with allure.step(f'1. 进入【{strategy.name}】并获取定位信息'):
-            self._enter_chat_and_open_location(strategy.name)
+            self._enter_chat_and_open_location(strategy.name, anchor_text='位置测试: 发送当前定位')
             self.chatPositionPage.click_current_location_button()
             poi_title, poi_detail = self.chatPositionPage.get_selected_location_info()
             check.is_true(poi_title and poi_detail, '未获取到位置信息')
         with allure.step('2. 点击发送并校验气泡'):
             self.chatPositionPage.click_send_button()
-            check.is_true(self.chatPage.verify_is_on_chat_page(), '未成功返回聊天页面')
-            check.is_true(self.chatPage.wait_for_last_message_send_status(), '发送位置状态异常')
-            actual_bubble = self.chatPage.verify_location_sent_status()
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送位置后未成功返回聊天页面'
+            self.chatPage.click_add_button(is_open=False)
+            assert self.chatPage.wait_for_last_location_message_mounted(timeout=15), '❌ 新发送的位置气泡在 15s 内未挂载至列表底部'
+            check.is_true(self.chatPage.wait_for_last_message_send_status(timeout=15), '发送位置状态异常')
+            actual_bubble = self.chatPage.verify_location_sent_status(require_last_item=True)
             check.is_in(poi_title, actual_bubble['title'], f"地域匹配失败! Exp: [{poi_title}], Act: [{actual_bubble['title']}]")
             check.equal(poi_detail, actual_bubble.get('detail_address'), f"详细地址不匹配 Exp: {poi_detail}, Act: {actual_bubble.get('detail_address')}")
-        with allure.step('3. 验证地图详情显示'):
+        with allure.step('3. 验证地图详情显示并安全返回'):
             self.chatPage.verify_location_enter_map_detail()
-            result = self.chatPositionPage.verify_map_location_info(poi_title, poi_detail)
-            check.is_true(result, f'发送位置 {poi_title} {poi_detail} 地图显示位置信息不一致')
+            try:
+                result = self.chatPositionPage.verify_map_location_info(poi_title, poi_detail)
+                check.is_true(result, f'发送位置 {poi_title} {poi_detail} 地图显示位置信息不一致')
+            finally:
+                try:
+                    self.chatPage.click_back_button()
+                except Exception as err:
+                    logger.warning(f'{LogIcon.WARN} 退出地图详情页失败（不掩盖主断言结果）: {err}')
 
 
     @pytest.mark.p2
@@ -143,8 +168,12 @@ class TestChatPosition:
     def test_back_from_map_detail(self, strategy):
         """验证进入地图详情页后，点击返回能正确回到聊天页"""
         with allure.step(f'1. 进入【{strategy.name}】并发送位置'):
-            self._enter_chat_and_open_location(strategy.name)
+            self._enter_chat_and_open_location(strategy.name, anchor_text='位置测试: 详情页返回')
             self.chatPositionPage.click_send_button()
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送位置后未成功返回聊天页面'
+            self.chatPage.click_add_button(is_open=False)
+            assert self.chatPage.wait_for_last_location_message_mounted(timeout=15), '❌ 新发送的位置气泡在 15s 内未挂载至列表底部'
+            assert self.chatPage.wait_for_last_message_send_status(timeout=15), '❌ 位置消息在 15s 内未确认发送成功'
         with allure.step('2. 进入地图详情并点击顶部返回'):
             self.chatPage.verify_location_enter_map_detail()
             self.chatPage.click_back_button()

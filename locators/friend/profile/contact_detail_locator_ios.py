@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 iOS 平台好友资料详情页与备注标签页元素定位器 (XCUITest / WebDriverAgent 原生架构)
-按 ACCESSIBILITY_ID > IOS_PREDICATE > IOS_CLASS_CHAIN > XPATH 优先级组织（TODO: 需对照真机 DOM 复核）。
+按 ACCESSIBILITY_ID > IOS_PREDICATE > IOS_CLASS_CHAIN > XPATH 优先级组织（好友详情主页已对照真机 DOM 校准）。
 """
 from typing import Tuple
 
@@ -14,59 +14,69 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
 
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
 
-    # 头部个人资料区域（TODO: 需对照真机 DOM 复核）
-    AVATAR = (AppiumBy.IOS_CLASS_CHAIN, "**/XCUIElementTypeImage[`visible == 1`][1]")
-    TV_NAME = (AppiumBy.IOS_CLASS_CHAIN, "**/XCUIElementTypeStaticText[`visible == 1`][1]")
+    # 头部个人资料区域 (ScrollView 内：头像 Image + 主名称 Button + 三条ID Button + 所在地 StaticText)
+    AVATAR = (                                                                          # 好友头像 (ScrollView 顶部首个可见 Image)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeScrollView[`visible == 1`]/**/XCUIElementTypeImage[`visible == 1`][1]",
+    )
+    TV_NAME = (                                                                         # 顶部主名称 / 备注名 (真实 DOM 为 ScrollView 首个可见 Button，隔离顶栏按钮)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeScrollView[`visible == 1`]/**/XCUIElementTypeButton[`visible == 1 AND name != ''`][1]",
+    )
     TV_NAME_XPATH = TV_NAME
 
     # 详情信息行
-    INFO_NICKNAME = (
+    INFO_NICKNAME = (                                                                   # 备注名下方展示的原始昵称行
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND label BEGINSWITH '昵称'",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label BEGINSWITH '昵称' AND visible == 1",
     )
-    ST_ID = (
+    ST_ID = (                                                                           # 三条 ID (真实 DOM 为 Button "三条ID：xxx")
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (label BEGINSWITH 'ID:' OR label CONTAINS '三条' OR name CONTAINS 'santiao_id')",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'}"
+        " AND (name BEGINSWITH '三条ID' OR label BEGINSWITH '三条ID' OR label BEGINSWITH 'ID:') AND visible == 1",
     )
-    LOCATION = (
+    LOCATION = (                                                                        # 所在地 (如 "所在地：贵州 黔西南")
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (label BEGINSWITH '所在地' OR label BEGINSWITH '地区')",
+        "type == 'XCUIElementTypeStaticText' AND (label BEGINSWITH '所在地' OR label BEGINSWITH '地区') AND visible == 1",
     )
 
-    # 业务功能列表项
-    SET_REMARK_ITEM = (
+    # 业务功能列表项 (好友资料 / 好友动态 / 好友圈子)
+    SET_REMARK_ITEM = (                                                                 # 好友资料 / 设置备注入口
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'好友资料', '设置备注', '备注和标签', '设置备注和标签'}",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'}"
+        " AND label IN {'好友资料', '设置备注', '备注和标签', '设置备注和标签'} AND visible == 1",
     )
-    RECOMMEND_ITEM = (AppiumBy.ACCESSIBILITY_ID, "推荐给朋友")
-    MOMENTS_ITEM = (
+    RECOMMEND_ITEM = (AppiumBy.ACCESSIBILITY_ID, "推荐给朋友")                           # 推荐给朋友
+    MOMENTS_ITEM = (                                                                    # 好友动态入口
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'好友动态', '动态', '朋友圈'}",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'}"
+        " AND label IN {'好友动态', '动态', '朋友圈'} AND visible == 1",
     )
-    MORE_ITEM = (
+    MORE_ITEM = (                                                                       # 更多入口
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'更多', '更多信息'}",
+        "type IN {'XCUIElementTypeStaticText', 'XCUIElementTypeButton'} AND label IN {'更多', '更多信息'} AND visible == 1",
     )
     MAIN = MORE_ITEM
 
-    # 底部操作按钮区域
-    BOTTOM_BAR = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeOther[.//XCUIElementTypeButton[@label='发消息' or @label='发送消息'] or .//XCUIElementTypeStaticText[@label='发送消息' or @label='发消息']]",
+    # 快捷操作按钮区域 (拨打语音 / 拨打视频 / 发送消息)
+    BOTTOM_BAR = (                                                                      # 快捷操作按钮行容器
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeOther[$type == 'XCUIElementTypeStaticText' AND name == '发送消息' AND visible == 1$][-1]",
     )
-    SEND_MSG_BTN = (
+    SEND_MSG_BTN = (                                                                    # 发送消息按钮
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'发送消息', '发消息'}",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'发送消息', '发消息'} AND visible == 1",
     )
-    CALL_BTN = (
+    CALL_BTN = (                                                                        # 视频通话按钮 (与 Android video_call 对齐，避免误点排在前面的拨打语音)
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'拨打视频', '音视频通话', '视频通话', '拨打语音', '语音通话'}",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'拨打视频', '音视频通话', '视频通话'} AND visible == 1",
     )
 
     # === 非好友详情页面 ===
-    WHITE_UNFRIEND = (
+    WHITE_UNFRIEND = (                                                                  # 添加好友按钮
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} AND label IN {'添加到通讯录', '申请添加好友', '添加好友'}",
+        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'}"
+        " AND label IN {'添加到通讯录', '申请添加好友', '添加好友'} AND visible == 1",
     )
 
     # === 添加好友页面 ===
@@ -74,15 +84,20 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     ADD_FRIEND_TV_NAME = TV_NAME
     ADD_FRIEND_TV_NAME_XPATH = TV_NAME_XPATH
     ADD_FRIEND_TV_LOCATION = LOCATION
-    ADD_FRIEND_LL = (AppiumBy.IOS_CLASS_CHAIN, "**/XCUIElementTypeTable[`visible == 1`]")
-    ADD_FRIEND_TITLE_REMARK = SET_REMARK_ITEM
-    ADD_FRIEND_TV_PROFILE_CARD_TITLE = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND label IN {'资料', '好友资料', '个性签名'}",
+    ADD_FRIEND_LL = (                                                                   # 好友资料区域滚动容器
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeScrollView[`visible == 1`]",
     )
-    ADD_FRIEND_TV_PROFILE_CARD_DESC = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[@label='资料' or @label='个性签名']]//XCUIElementTypeStaticText[2]",
+    ADD_FRIEND_TITLE_REMARK = SET_REMARK_ITEM
+    ADD_FRIEND_TV_PROFILE_CARD_TITLE = (                                                # 好友资料卡片标题 ("好友资料")
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND label IN {'好友资料', '资料', '个性签名'} AND visible == 1",
+    )
+    ADD_FRIEND_TV_PROFILE_CARD_DESC = (                                                 # 好友资料卡片描述 ("添加好友的备注名、电话、备忘等")
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeOther[$type == 'XCUIElementTypeStaticText'"
+        " AND name IN {'好友资料', '资料', '个性签名'} AND visible == 1$][-1]"
+        "/XCUIElementTypeStaticText[`visible == 1`][2]",
     )
     ADD_FRIEND_TITLE_MOMENTS = MOMENTS_ITEM
     ADD_FRIEND_TITLE_TV = MOMENTS_ITEM
@@ -91,9 +106,15 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     ADD_FRIEND_TV_ADD_FRIEND = WHITE_UNFRIEND
     ADD_FRIEND_TV_ADD_FRIEND_XPATH = WHITE_UNFRIEND
 
-    # 好友详情页顶部
-    IV_RIGHT = _CommonLocatorIos.RIGHT_TOP_BUTTON_ID
-    TOP_IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN
+    # 好友详情页自定义顶部导航栏 (非原生 NavigationBar：左 Button "返回"，右 Button "...展开...")
+    IV_RIGHT = (                                                                        # 右上角更多按钮 ("...展开...")
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND (name CONTAINS '展开' OR name IN {'更多', 'ic_more'}) AND visible == 1",
+    )
+    TOP_IV_BACK_BTN = (                                                                 # 左上角返回按钮 ("返回")
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name IN {'返回', 'BackButton'} AND visible == 1",
+    )
     CONFIRM_TWO_BTN = _CommonLocatorIos.DIALOG_CONFIRM_BTN
     CANCEL_TWO_BTN = _CommonLocatorIos.DIALOG_CANCEL_BTN
     TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE

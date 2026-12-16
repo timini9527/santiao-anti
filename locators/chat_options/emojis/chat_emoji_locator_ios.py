@@ -183,9 +183,9 @@ class _ChatEmojiLocatorIos(_ChatLocatorIos):
     EMOJI_PANEL_OUT = EMOJI_PANEL_CONTAINER
     EMOJI_PANEL_IN = EMOJI_PANEL_CONTAINER
     EMOJI_ID = "iv_emoji"
-    EMOJI_ITEM = (                                                                       # 单个表情/贴图图标 (省去 Cell 层冗余 visible 重复检测，大幅降低 WDA 几何计算耗时)
+    EMOJI_ITEM = (                                                                       # 单个表情/贴图图标 (去掉外层冗余 visible 与 [-1]，仅终节点判可见，隔离屏外相邻 Tab 并提速)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeScrollView[`visible == 1`]/XCUIElementTypeCollectionView[`visible == 1`][-1]"
+        "**/XCUIElementTypeScrollView/XCUIElementTypeCollectionView"
         "/XCUIElementTypeCell/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1`]",
     )
     EMOJI_RECENT_ID = "history_emojis"
@@ -210,17 +210,20 @@ class _ChatEmojiLocatorIos(_ChatLocatorIos):
 
     # 已下载表情包
     EMOJI_PACKAGE_ITEM = EMOJI_TOP_MENU_ITEM                                             # 顶部所有表情包 Tab
-    EMOJI_PACKAGE_TITLE = (                                                              # 表情包分组标题 (ScrollView -> CollectionView -> Other -> StaticText)
+    EMOJI_PACKAGE_TITLE = (                                                              # 表情包分组标题 (仅在最终 StaticText 判可见，自动屏蔽屏外相邻 Tab 缓存并提速)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeScrollView[`visible == 1`]/XCUIElementTypeCollectionView[`visible == 1`][-1]"
-        "/XCUIElementTypeOther/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeScrollView/**/XCUIElementTypeStaticText[`visible == 1 AND name != ''`][1]",
     )
     EMOJI_PACKAGE_CONTAINER = EMOJI_PANEL_CONTAINER                                      # 表情包贴图容器
 
-    # 聊天消息列表中的大表情包（与图片共用气泡定位；iOS 列表倒序，find_element 首个即最新）
+    # 聊天消息列表中的大表情包（与图片共用气泡结构；iOS 倒序列表 Cell[1] 即最新一条，直达 Other/Other/Image 免扫全表）
     EMOJI_PACKAGE_MSG_ID = _ChatLocatorIos.IMAGE_ID
     CHAT_EMOJI_PACKAGE = _ChatLocatorIos.IMAGE_ITEM                                      # 表情包气泡列表
-    CHAT_EMOJI_LAST_PACKAGE = _ChatLocatorIos.IMAGE_ITEM                                 # 最后一条表情包气泡 (原生 Class Chain，修复原 XPath 拼接失效问题)
+    CHAT_EMOJI_LAST_PACKAGE = (                                                          # 最后一条表情包气泡 (锁定最新行 Cell[1]，精准命中大表情 Image)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell[1]"
+        "/XCUIElementTypeOther/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1`]",
+    )
 
     # 常量区
     _FIXED_TAB_COUNT = 3

@@ -74,8 +74,10 @@ class _ChatLocatorAndroid:
     PROFILE_CARD_ITEM = (AppiumBy.ID, PROFILE_CARD_ID)                                  # 名片卡片容器
     CARD_NICKNAME_ID = f'{PACKAGE_ID}/card_title'
     CARD_NICKNAME_ITEM = (AppiumBy.ID, CARD_NICKNAME_ID)                                # 名片昵称/标题
+    ROW_CARD_NICKNAME_ITEM = CARD_NICKNAME_ITEM                                         # 单行消息容器内名片昵称/标题
     CARD_ST_ID = f'{PACKAGE_ID}/card_subtitle'
     CARD_ST_ITEM = (AppiumBy.ID, CARD_ST_ID)                                            # 名片账号/ST号
+    ROW_CARD_ST_ITEM = CARD_ST_ITEM                                                     # 单行消息容器内名片账号/ST号
     CARD_TAG_ID = f'{PACKAGE_ID}/card_kind'
     CARD_TAG = (AppiumBy.ID, CARD_TAG_ID)                                               # 名片类型标签
 
@@ -245,7 +247,7 @@ from locators.chat.core.chat_locator_hos import _ChatLocatorHos
 from locators.chat.core.chat_locator_ios import _ChatLocatorIos
 
 
-class ChatLocator(_ChatLocatorIos, _ChatLocatorAndroid, _ChatLocatorHos, metaclass=DynamicLocatorMeta):
+class ChatLocator(_ChatLocatorHos, _ChatLocatorAndroid, _ChatLocatorIos, metaclass=DynamicLocatorMeta):
     """跨端聊天核心定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _ChatLocatorAndroid

@@ -34,9 +34,9 @@ class ChatImagePage(ChatPage):
     
     # 返回按钮
     def click_back_button(self) -> None:
-        """点击返回按钮"""
-        logger.info(f"{LogIcon.ACTION} 准备点击返回按钮...")
-        self.click(ChatImageLocator.TOP_IV_BACK_BTN)
+        """退出相册返回聊天页（Android/鸿蒙走返回/关闭按钮，iOS 走右上角取消按钮直接退出相册）。"""
+        logger.info(f"{LogIcon.ACTION} 准备点击返回按钮退出相册...")
+        self.click(ChatImageLocator.TOP_BACK_BUTTON)
         logger.info(f"{LogIcon.ACTION} 点击返回按钮已完成")
     
     # 标题文本

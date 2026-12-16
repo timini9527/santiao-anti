@@ -5,7 +5,7 @@ import time
 import urllib.request
 from typing import Any, Callable
 from urllib.parse import urlparse
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import InvalidElementStateException, WebDriverException
 from core.logger_utils import logger, LogIcon
 from utils.file_reader.data_loader import load_yaml_data
 
@@ -40,7 +40,9 @@ class RecoverableDriver:
 
     @staticmethod
     def _is_recoverable_transport_error(error: WebDriverException) -> bool:
-        """只识别通信层故障，避免把定位器或业务错误误判为会话失效。"""
+        """只识别通信层故障，避免把定位器或元素状态等业务错误误判为会话失效。"""
+        if isinstance(error, InvalidElementStateException):
+            return False
         message = str(error).lower()
         proxy_timeout = (
             "could not proxy command to the remote server" in message
@@ -67,7 +69,9 @@ class RecoverableDriver:
                 "device not found",
                 "no devices",
                 "hdc server",
-                "webdriveragent",
+                "webdriveragent is not running",
+                "unable to launch webdriveragent",
+                "webdriveragentrunner",
                 "session is either terminated or not started",
                 "invalid session id",
                 "cannot forward the request",

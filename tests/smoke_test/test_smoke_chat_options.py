@@ -295,7 +295,7 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             )
 
 
-    # TODO：新UI三端需要优化
+    # TODO：表情包商店这里，新UI三端需要优化
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -326,7 +326,8 @@ class TestSmokeChatOptions(BaseSmokeChatOptions):
             assert switch_status, f'❌ 切换到第 {pkg_index} 个表情包失败'
             sent_emoji_info = self.emojiPackagePage.sent_emoji_package(send_strategy, send_count)
             assert sent_emoji_info, '❌ 未成功点击发送任何表情包贴图'
-        with allure.step('4. 验证表情消息发送上屏并正确渲染'):
+        with allure.step('4. 收起表情面板并验证大表情气泡渲染成功'):
+            self.chatPage.enter_emoji_page(is_open=False)
             verify_status = self.emojiPackagePage.verify_emoji_message_rendered(send_count)
             check.is_true(verify_status, '❌ 发送表情包后，聊天消息列表中未成功渲染大表情气泡')
 

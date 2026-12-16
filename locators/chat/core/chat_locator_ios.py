@@ -59,12 +59,12 @@ class _ChatLocatorIos:
     )
     TEXT_MESSAGE_VIEW_XPATH = MESSAGE_CONTENT_ITEM                                      # 文本消息节点 (与 MESSAGE_CONTENT_ITEM 同源)
 
-    # 2. 图片 / 动态表情包 (兼容历史两层 Other/Other/Image 与刚发完单层/多层 Other/**/Image，隔离 Cell 直接子级头像)
+    # 2. 图片 / 动态表情包 (气泡结构为 Cell/Other/Other/Image，去掉 Cell 层冗余 visible 避免 3 级联几何计算)
     IMAGE_ID = "message_image"                                                          # 图片消息标识 (供图片/表情子定位器引用)
-    IMAGE_ITEM = (                                                                      # 全局图片/表情包 (限定前台 Table 内 Other 后代纯图节点，隔离头像与图标)
+    IMAGE_ITEM = (                                                                      # 全局图片/表情包 (限定前台 Table 内气泡双层 Other 下纯图节点，隔离头像与图标)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell[`visible == 1`]"
-        "/XCUIElementTypeOther/**/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`]",
+        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell"
+        "/XCUIElementTypeOther/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1`]",
     )
     ROW_IMAGE_ITEM = (                                                                  # 单行 Cell 内图片/表情包 ([1] 防止刚发完叠加图层在单行重复计数)
         AppiumBy.IOS_CLASS_CHAIN,
@@ -127,25 +127,47 @@ class _ChatLocatorIos:
         f" | .//XCUIElementTypeCell[{_LOCATION_CELL_COND}]/{_NON_STATUS_TEXT}[1]",
     )
 
-    # 6. 名片消息 (真实 DOM 顺序：[1] 昵称/群名、[2] 类型标签、[3] ST号/群副标题)
-    _PROFILE_CARD_COND = "XCUIElementTypeStaticText[@name='个人名片' or @name='群名片']"
-    PROFILE_CARD_ITEM = (                                                               # 名片卡片容器
-        AppiumBy.XPATH,
-        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}] | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]",
+    # 6. 名片消息 (真实 DOM 兼容个人名片与群名片：[1] 昵称/群名、[2] 类型标签、[3] ST号/群分享副标题、[4] 已读/未读)
+    _CHAT_TABLE_CHAIN = "**/XCUIElementTypeTable[`visible == 1`][-1]"
+    _PROFILE_CARD_CELL_CHAIN = (
+        f"{_CHAT_TABLE_CHAIN}/XCUIElementTypeCell"
+        "[$type == 'XCUIElementTypeStaticText' AND name IN {'个人名片', '群名片'} AND visible == 1$]"
     )
-    CARD_NICKNAME_ITEM = (                                                              # 名片昵称 / 标题
-        AppiumBy.XPATH,
-        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[1]"
-        f" | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[1]",
+    _CARD_TEXT_PRED = (
+        "visible == 1 AND name != '' AND name != '个人名片' AND name != '群名片'"
+        " AND name != '已读' AND name != '未读'"
     )
-    CARD_ST_ITEM = (                                                                    # 名片账号 / ST号或群副标题
-        AppiumBy.XPATH,
-        f"self::XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[3]"
-        f" | .//XCUIElementTypeCell[{_PROFILE_CARD_COND}]/XCUIElementTypeStaticText[3]",
+    _PROFILE_CARD_CELL_XPATH = (
+        "//XCUIElementTypeTable[@visible='true'][last()]/XCUIElementTypeCell[@visible='true']"
+        "[XCUIElementTypeStaticText[(@name='个人名片' or @name='群名片') and @visible='true']]"
     )
-    CARD_TAG = (                                                                        # 名片类型标签
+    _CARD_TEXT_XPATH_PRED = (
+        "@visible='true' and @name != '' and @name != '个人名片' and @name != '群名片'"
+        " and @name != '已读' and @name != '未读'"
+    )
+    PROFILE_CARD_ITEM = (                                                               # 全局名片卡片容器 (原生 Class Chain，兼容个人名片与群名片，隔离屏外历史行)
+        AppiumBy.IOS_CLASS_CHAIN,
+        _PROFILE_CARD_CELL_CHAIN,
+    )
+    CARD_NICKNAME_ITEM = (                                                              # 全局名片昵称 / 群名称 (支持同屏多张个人/群名片同时返回，排除标签与已读未读)
+        AppiumBy.XPATH,
+        f"{_PROFILE_CARD_CELL_XPATH}/XCUIElementTypeStaticText[{_CARD_TEXT_XPATH_PRED}][1]",
+    )
+    CARD_ST_ITEM = (                                                                    # 全局名片账号 / 群名片分享副标题 (支持同屏多张个人/群名片同时返回)
+        AppiumBy.XPATH,
+        f"{_PROFILE_CARD_CELL_XPATH}/XCUIElementTypeStaticText[{_CARD_TEXT_XPATH_PRED}][2]",
+    )
+    CARD_TAG = (                                                                        # 名片类型标签 (单行与全局双上下文兼容，限定可见防命中屏外历史名片)
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name IN {'个人名片', '群名片'}",
+        "type == 'XCUIElementTypeStaticText' AND name IN {'个人名片', '群名片'} AND visible == 1",
+    )
+    ROW_CARD_NICKNAME_ITEM = (                                                          # 单行名片 Cell 内昵称 / 群名称 (原生 Class Chain，需先经 CARD_TAG 确认名片行)
+        AppiumBy.IOS_CLASS_CHAIN,
+        f"XCUIElementTypeStaticText[`{_CARD_TEXT_PRED}`][1]",
+    )
+    ROW_CARD_ST_ITEM = (                                                                # 单行名片 Cell 内账号 / 群分享副标题 (原生 Class Chain，需先经 CARD_TAG 确认名片行)
+        AppiumBy.IOS_CLASS_CHAIN,
+        f"XCUIElementTypeStaticText[`{_CARD_TEXT_PRED}`][2]",
     )
 
     # 7. 文件消息 (真实 DOM 锚定含发送/下载状态的文件 Cell)

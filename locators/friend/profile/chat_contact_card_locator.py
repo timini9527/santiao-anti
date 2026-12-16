@@ -38,9 +38,9 @@ from locators.friend.profile.chat_contact_card_locator_ios import _ChatContactCa
 
 
 class ChatContactCardLocator(
-    _ChatContactCardLocatorIos,
-    _ChatContactCardLocatorAndroid,
     _ChatContactCardLocatorHos,
+    _ChatContactCardLocatorAndroid,
+    _ChatContactCardLocatorIos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端名片模块定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""

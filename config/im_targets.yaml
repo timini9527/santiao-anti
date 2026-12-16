@@ -395,7 +395,7 @@ static_targets:
   # - { name: "多会话群201", chat_type: "GROUP", to_cust_id: "0", chat_id: "1583591218988761088", is_top: false }
 
   # 2. 单聊测试账号
-  # - { name: "测试130", chat_type: "SINGLE", to_cust_id: "1500692627358388224", chat_id: "0", is_top: true }
+  - { name: "测试130", chat_type: "SINGLE", to_cust_id: "1500692627358388224", chat_id: "0", is_top: true }
   # - { name: "测试131", chat_type: "SINGLE", to_cust_id: "1500692627706515456", chat_id: "0", is_top: true }
   # - { name: "测试132", chat_type: "SINGLE", to_cust_id: "1500692628088197120", chat_id: "0", is_top: true }
   # - { name: "测试133", chat_type: "SINGLE", to_cust_id: "1500692628398575616", chat_id: "0", is_top: true }

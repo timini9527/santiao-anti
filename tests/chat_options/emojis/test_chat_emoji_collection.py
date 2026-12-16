@@ -55,10 +55,11 @@ class TestChatEmojiCollection:
                 self.emojiStorePage.open_emoji_store()
                 added_pkg_names, add_status = self.emojiStorePage.add_emoji_packages(emoji_type, pkg_count)
                 check.is_true(add_status, f'商店加货失败')
-                self.emojiStorePage.back_to_emoji_store()
+                self.emojiStorePage.back_to_emoji_page()
             self.emojiPackagePage.switch_to_emoji_package(click_count)
             sent_count = 1 if add_count is not None else len(self.emojiPage.get_visible_emojis())
         with allure.step(f'2. 长按聊天气泡执行“添加到收藏”操作'):
+            panel_closed = False
             if add_count is None:
                 success_count, tried_count = self.emojiPackagePage.send_and_add_all_emojis_with_paging()
                 add_count = tried_count
@@ -66,17 +67,20 @@ class TestChatEmojiCollection:
                 if emoji_package_count_pre == 0:
                     logger.info(f'{LogIcon.ACTION} 聊天记录为空，先发送 {sent_count} 个表情包')
                     self.emojiPackagePage.sent_emoji_package(emoji_type, sent_count)
-                    self.chatPage.enter_emoji_page()
-                    empkg_elems, emoji_package_count_aft = self.emojiPackagePage.get_emoji_package_message_elements()
+                self.chatPage.enter_emoji_page(is_open=False)
+                panel_closed = True
+                empkg_elems, emoji_package_count_aft = self.emojiPackagePage.get_emoji_package_message_elements()
+                if emoji_package_count_pre == 0:
                     add_count = emoji_package_count_aft
                 success_count, _ = self.emojiPackagePage.long_press_emoji_package_and_add(empkg_elems[::-1], add_count)
             check.equal(success_count, add_count, f'收藏操作完成数与预期不符')
         with allure.step('3. 验证收藏夹总量是否增加'):
-            if emoji_package_count_pre == 0:
+            if panel_closed:
                 self.chatPage.enter_emoji_page()
             self.emojiManagePage.open_collection_emoji_manage()
             coll_empkg_count_aft = self.emojiManagePage.get_collection_emoji_pkg_all_items()
             check.not_equal(coll_empkg_count_pre, coll_empkg_count_aft, f'收藏夹计数未发生变化！前: {coll_empkg_count_pre}, 后: {coll_empkg_count_aft}')
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)

@@ -67,6 +67,7 @@ class TestChatEmojiStore:
             verify_status = self.emojiStorePage.verify_added_packages(added_pkg_names)
             check.is_true(verify_status, f'添加的表情包未成功显示在表情面板中！添加的表情包: {added_pkg_names}')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('发送表情包消息及业务流转验证')
@@ -88,12 +89,14 @@ class TestChatEmojiStore:
             else:
                 self.emojiPackagePage.switch_to_emoji_package(pkg_index)
                 sent_emoji_info = self.emojiPackagePage.sent_emoji_package(strategy, count)
-        with allure.step('2. 基础断言: 验证消息上屏与气泡渲染'):
+        with allure.step('2. 收起表情面板并验证消息上屏与气泡渲染'):
+            self.chatPage.enter_emoji_page(is_open=False)
             if network == 'normal':
                 verify_status = self.emojiPackagePage.verify_emoji_message_rendered(count)
             elif network == 'offline':
                 verify_status = self.chatPage.get_last_message_send_fail_status()
             check.is_true(verify_status, f'发送表情包后，聊天消息列表中未成功渲染大表情气泡')
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)

@@ -50,10 +50,14 @@ class TestChatImages:
             self.chatListPage.enter_chat(chat_name)
             self.__class__._chat_target = chat_name
 
-    def _enter_chat_and_open_album(self, chat_name: str):
+    def _enter_chat_and_open_album(self, chat_name: str, anchor_text: str | None = None):
         """进入指定的聊天会话并打开相册面板"""
         self._enter_chat(chat_name)
+        if anchor_text:
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 图片前置锚点消息未在 10s 内确认发送成功'
         self.imagePage.open_panel_to_album()
+        assert self.imagePage.wait_for_image_page_load(timeout=10), '❌ 相册图片选择页未成功加载'
 
 
 
@@ -69,9 +73,13 @@ class TestChatImages:
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并打开相册"):
             self._enter_chat_and_open_album(strategy.name)
 
-        with allure.step("3. 校验默认页面加载状态"):
-            result = self.imagePage.verify_default_page_load_status()
-            assert result, "🍎 默认页面加载状态异常"
+        try:
+            with allure.step("3. 校验默认页面加载状态"):
+                result = self.imagePage.verify_default_page_load_status()
+                assert result, "🍎 默认页面加载状态异常"
+        finally:
+            self.imagePage.click_back_button()
+            self.chatPage.click_add_button(is_open=False)
 
 
     @pytest.mark.p2
@@ -85,15 +93,19 @@ class TestChatImages:
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并进入相册"):
             self._enter_chat_and_open_album(strategy.name)
 
-        with allure.step("3. 选中第一张图片"):
-            self.imagePage.select_single_image(mode=1)
+        try:
+            with allure.step("3. 选中第一张图片"):
+                self.imagePage.select_single_image(mode=1)
 
-        with allure.step("4. 再次点击取消勾选"):
-            self.imagePage.select_single_image(mode=1)
+            with allure.step("4. 再次点击取消勾选"):
+                self.imagePage.select_single_image(mode=1)
 
-        with allure.step("5. 校验恢复为默认状态"):
-            result = self.imagePage.verify_default_page_load_status()
-            assert result, "🍎 取消勾选后状态未恢复为默认"
+            with allure.step("5. 校验恢复为默认状态"):
+                result = self.imagePage.verify_default_page_load_status()
+                assert result, "🍎 取消勾选后状态未恢复为默认"
+        finally:
+            self.imagePage.click_back_button()
+            self.chatPage.click_add_button(is_open=False)
 
 
     # ==================== 核心发图流程（策略参数化 3×4×2 = 24 条）====================
@@ -111,24 +123,25 @@ class TestChatImages:
         )
 
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并打开相册"):
-            self._enter_chat_and_open_album(strategy.name)
+            self._enter_chat_and_open_album(strategy.name, anchor_text=f"发图测试: {select_mode.desc}-{send_option.desc}")
 
         with allure.step(f"2. 选择图片 - {select_mode.desc}"):
             result = self.imagePage.select_single_image(mode=select_mode.mode)
             check.is_true(result, f"选图失败: {select_mode.desc}")
 
         with allure.step(f"4. 执行发送选项 - {send_option.desc}"):
-            if send_option.use_preview:
-                self.imagePage.click_preview_button()
             if send_option.use_original:
                 self.imagePage.click_original_image_button()
+            if send_option.use_preview:
+                self.imagePage.click_preview_button()
 
         with allure.step("5. 点击发送"):
             self.imagePage.click_send_button()
-            
+
         with allure.step("6. 校验图片是否成功上屏"):
-            # TODO: 可接入 DOM 快照断言或 ImageComparator 进行视觉验证
-            self.imagePage.back()
+            is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type="image", timeout=30)
+            check.is_true(is_sent, "❌ 图片消息未在 30s 内发送完成")
+            self.chatPage.click_add_button(is_open=False)
     
     
     @pytest.mark.p1
@@ -140,7 +153,7 @@ class TestChatImages:
         """核心发图流程：选图模式 × 发送选项 × 聊天策略，零分支全覆盖"""
 
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并打开相册"):
-            self._enter_chat_and_open_album(strategy.name)
+            self._enter_chat_and_open_album(strategy.name, anchor_text="发图测试: 单张纯发送")
 
         with allure.step(f"2. 选择图片"):
             result = self.imagePage.select_single_image(mode=1)
@@ -154,14 +167,20 @@ class TestChatImages:
             self.imagePage.click_send_button()
 
         with allure.step("6. 校验图片是否成功上屏并比对感知指纹"):
-            is_sent = self.chatPage.wait_for_last_message_send_status()
-            check.is_true(is_sent, "❌ 图片消息未在规定时间内发送完成")
+            is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type="image", timeout=30)
+            check.is_true(is_sent, "❌ 图片消息未在 30s 内发送完成")
+            self.chatPage.click_add_button(is_open=False)
             self.imagePage.click_last_sent_image()
-            sent_signature = self.imagePage.get_preview_signature()
-            distance = ScreenshotUtils.hamming_distance(preview_signature, sent_signature)
-            logger.info(f"{LogIcon.FIND} [Image Hash Compare] 发送前 Hash: {preview_signature}, 发送后 Hash: {sent_signature}, 汉明距离: {distance}")
-            check.is_true(distance <= 5, f"❌ 预览图片与发送图片不一致 (汉明距离 {distance} > 5)")
-            self.imagePage.exit_image_preview()
+            try:
+                sent_signature = self.imagePage.get_preview_signature()
+                distance = ScreenshotUtils.hamming_distance(preview_signature, sent_signature)
+                logger.info(f"{LogIcon.FIND} [Image Hash Compare] 发送前 Hash: {preview_signature}, 发送后 Hash: {sent_signature}, 汉明距离: {distance}")
+                check.is_true(distance <= 5, f"❌ 预览图片与发送图片不一致 (汉明距离 {distance} > 5)")
+            finally:
+                try:
+                    self.imagePage.exit_image_preview()
+                except Exception as err:
+                    logger.warning(f"{LogIcon.WARN} 退出大图预览页失败（不掩盖主断言结果）: {err}")
     
     
     @pytest.mark.p2
@@ -174,16 +193,19 @@ class TestChatImages:
         
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并进入相册"):
             self._enter_chat_and_open_album(strategy.name)
-        
-        with allure.step("2. 尝试连续勾选 10 张图片"):
-            actual_count, toast = self.imagePage.select_multiple_images(count=10)
-            
-        with allure.step("3. 校验最终选中数量被限制在 9 张"):
-            check.equal(actual_count, 9, f"期望选中数量被硬限制在 9 张，但实际选中了 {actual_count} 张")
-            
-        with allure.step("4. 校验 Toast 提示内容"):
-            check.is_in("你最多只能选择9张照片", toast)
+
+        try:
+            with allure.step("2. 尝试连续勾选 10 张图片"):
+                actual_count, toast = self.imagePage.select_multiple_images(count=10)
+
+            with allure.step("3. 校验最终选中数量被限制在 9 张"):
+                check.equal(actual_count, 9, f"期望选中数量被硬限制在 9 张，但实际选中了 {actual_count} 张")
+
+            with allure.step("4. 校验 Toast 提示内容"):
+                check.is_in("你最多只能选择9张照片", toast)
+        finally:
             self.imagePage.click_back_button()
+            self.chatPage.click_add_button(is_open=False)
 
 
     # ==================== 批量发图 ====================
@@ -199,7 +221,9 @@ class TestChatImages:
         with allure.step(f"1. 进入与【{strategy.name}】的聊天并打开相册"):
             self._enter_chat(strategy.name)
             self.chatPage.send_message(f"批量多选发图测试: {scenario.desc}")
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), "❌ 批量发图前置锚点消息未在 10s 内确认发送成功"
             self.imagePage.open_panel_to_album()
+            assert self.imagePage.wait_for_image_page_load(timeout=10), "❌ 相册图片选择页未成功加载"
 
         with allure.step(f"2. 连续勾选 {scenario.count} 张图片并校验已选数量"):
             actual_count, _ = self.imagePage.select_multiple_images(count=scenario.count)
@@ -235,7 +259,12 @@ class TestChatImages:
             self.imagePage.click_send_button()
             
         with allure.step("6. 校验聊天区图片消息已新增"):
-            success_count, result, fail_count = self.chatPage.verify_batch_sent_messages(scenario.count, 'image', scenario.desc)
+            is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=scenario.count, msg_type='image', timeout=30)
+            check.is_true(is_sent, "❌ 批量图片消息未在 30s 内发送完成")
+            self.chatPage.click_add_button(is_open=False)
+            success_count, result, fail_count = self.chatPage.verify_batch_sent_messages(
+                scenario.count, 'image', scenario.desc, wait_completed=False
+            )
             check.equal(success_count, scenario.count, f"图片消息未新增: expected={scenario.count}, actual={success_count}")
             check.is_true(result, f"没有找到发送的文本内容: {scenario.desc}")
             check.equal(fail_count, 0, f"❌发送失败的消息数量: {fail_count}")

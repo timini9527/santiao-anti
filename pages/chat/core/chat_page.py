@@ -6,6 +6,7 @@ from selenium.common import NoSuchElementException, StaleElementReferenceExcepti
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
+from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
 from selenium.webdriver.remote.webelement import WebElement
 
@@ -33,6 +34,7 @@ class ChatPage(BasePage):
         # 细粒度子组件 (用于物理贴边过滤与精细文本断言)
         'card':          ChatLocator.CARD_NICKNAME_ITEM,
         'cardDetail':    ChatLocator.CARD_ST_ITEM,
+        'cardTag':       ChatLocator.CARD_TAG,
         'callTitle':     ChatLocator.CALL_TITLE_ITEM,
         'callSubtitle':  ChatLocator.CALL_SUBTITLE_ITEM,
         'locTitle':      ChatLocator.LOCATION_MESSAGE_TITLE,
@@ -52,6 +54,19 @@ class ChatPage(BasePage):
         if msg_type in {'image', 'package'}:
             return ChatLocator.ROW_IMAGE_ITEM
         return cls._MSG_BASE_LOCATORS.get(msg_type)
+
+    def _find_row_msg_elements(self, row: WebElement, msg_type: str) -> list[WebElement]:
+        """在单行消息容器内查找指定类型的子组件（iOS 名片类先以 CARD_TAG 原生守卫，免慢 XPath 且不误命中普通消息行）。"""
+        if self._platform_name == "ios" and msg_type in {'cardBubble', 'card', 'cardDetail'}:
+            if not self.find_child_elements(row, ChatLocator.CARD_TAG):
+                return []
+            if msg_type == 'cardBubble':
+                return [row]
+            if msg_type == 'card':
+                return self.find_child_elements(row, ChatLocator.ROW_CARD_NICKNAME_ITEM)
+            return self.find_child_elements(row, ChatLocator.ROW_CARD_ST_ITEM)
+        loc = self._get_row_msg_locator(msg_type)
+        return self.find_child_elements(row, loc) if loc else []
 
 
 
@@ -313,13 +328,55 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 点击底部语音按钮")
         self.click(ChatLocator.VOICE_BUTTON)
 
+    def _tap_chat_blank_to_close_panel(
+        self,
+        panel_name: str = "底部面板",
+        panel_top: Optional[float] = None,
+    ) -> None:
+        """三端统一：点击展开面板上方聊天区左侧空白处收起面板（避开左缘手势热区、顶栏、输入栏及中轴气泡）。"""
+        win = self.get_window_size_cached()
+        win_w, win_h = float(win["width"]), float(win["height"])
+        tap_x = round(win_w * 0.15, 1)
+        default_y = win_h * 0.38
+        tap_y = round(
+            max(win_h * 0.18, min(default_y, float(panel_top) - win_h * 0.12))
+            if panel_top is not None
+            else default_y,
+            1,
+        )
+        logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 点击面板上方空白处 ({tap_x}, {tap_y}) 收起{panel_name}")
+        self.tap_point(x=tap_x, y=tap_y)
+        time.sleep(0.3)
+
     # 聊天输入-点击底部表情按钮
     def click_emoji_button(self, is_open: bool = True) -> None:
         """
-        聊天输入-点击底部表情按钮，展开或收起表情面板
+        聊天输入-展开或收起底部表情面板：
+        - 展开：未处于展开态时点击底部表情按钮；
+        - 收起：已处于展开态时，三端统一点击聊天区左侧安全空白处收起面板。
         :param is_open: True 为展开表情面板，False 为收起/关闭表情面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作表情按钮 (is_open={is_open})...")
+        if self._platform_name in ("ios", "harmonyos"):
+            anchor = ChatEmojiLocator.EMOJI_STORE if self._platform_name == "ios" else ChatEmojiLocator.EMOJI_TOP_MENU
+            probe_timeout = 1.0 if self._platform_name == "ios" else 0.3
+            is_checked = bool(
+                self.find_element(anchor, timeout=probe_timeout, raise_exception=False, expect_missing=True)
+            )
+            if is_open == is_checked:
+                state_desc = "展开" if is_open else "关闭"
+                logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 表情面板已处于{state_desc}状态，无需重复操作")
+                return
+            if is_open:
+                emoji_btn = self.find_element(ChatLocator.EMOJI_BUTTON, condition="clickable", timeout=3)
+                if emoji_btn is None:
+                    raise NoSuchElementException("无法点击，元素未找到: ChatLocator.EMOJI_BUTTON")
+                logger.info(f"{LogIcon.ACTION} 点击表情按钮，展开表情面板")
+                self.click_element(emoji_btn, desc="底部表情按钮")
+            else:
+                self._tap_chat_blank_to_close_panel("表情面板")
+            return
+
         emoji_btn = self.find_element(ChatLocator.EMOJI_BUTTON, condition="clickable", timeout=3)
         if emoji_btn is None:
             raise NoSuchElementException("无法点击，元素未找到: ChatLocator.EMOJI_BUTTON")
@@ -332,8 +389,7 @@ class ChatPage(BasePage):
                 logger.info(f"{LogIcon.ACTION} 表情面板已处于展开状态，无需重复点击")
         else:
             if is_checked:
-                logger.info(f"{LogIcon.ACTION} 点击表情按钮，收起/关闭表情面板")
-                self.click_element(emoji_btn, desc="底部表情按钮")
+                self._tap_chat_blank_to_close_panel("表情面板")
             else:
                 logger.info(f"{LogIcon.ACTION} 表情面板已处于关闭状态，无需重复点击")
 
@@ -371,10 +427,10 @@ class ChatPage(BasePage):
     # 聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮
     def click_add_button(self, is_open: bool = True) -> None:
         """
-        聊天输入-点击 + 号按钮，展开或收起其它功能面板按钮。
-        - Android：单次定位读取 checked 状态并复用句柄点击；
-        - 鸿蒙：展开按钮为 Image（checked 恒为 false），改用底部面板结构特征判定开/关态；
-        - iOS：面板展开后 + 按钮 name 会置空，改用底部 CollectionView 判定开/关态，关闭时轻点上方遮罩层一步收起。
+        聊天输入-展开或收起加号扩展功能面板：
+        - 判态：Android 读 checked、鸿蒙检底部图文 Grid、iOS 检底部 CollectionView；
+        - 展开：点击 + 号按钮；
+        - 收起：三端统一点击聊天区左侧安全空白处收起面板。
         :param is_open: True 为展开面板，False 为收起/关闭面板
         """
         logger.info(f"{LogIcon.ACTION} 准备操作加号扩展按钮 (is_open={is_open})...")
@@ -382,21 +438,20 @@ class ChatPage(BasePage):
             is_checked = self._is_harmony_add_panel_open()
             if is_open == is_checked:
                 state_desc = "展开" if is_open else "关闭"
-                logger.info(f"{LogIcon.ACTION} + 号按钮已处于{state_desc}状态，无需重复点击")
+                logger.info(f"{LogIcon.ACTION} + 号面板已处于{state_desc}状态，无需重复操作")
                 return
-            add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
-            if add_btn is None:
-                raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
-            action_desc = "展开其它功能元素" if is_open else "收起/关闭其它功能元素"
-            logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，{action_desc}")
-            self.click_element(add_btn, desc="+ 号扩展按钮")
+            if is_open:
+                add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
+                if add_btn is None:
+                    raise NoSuchElementException("未找到聊天输入栏 + 号扩展按钮")
+                logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，展开其它功能元素")
+                self.click_element(add_btn, desc="+ 号扩展按钮")
+            else:
+                self._tap_chat_blank_to_close_panel("加号面板")
             return
 
         if self._platform_name == "ios":
-            # iOS 展开加号面板后，右侧 + 按钮的 Accessibility ID ('ic chat more') 会置空，
-            # 因此先以底部 CollectionView (INPUT_MORE_PAGER) 判定真实开/关态，收起时直接轻点上方遮罩层一步关闭。
-            win = self.get_window_size_cached()
-            win_w, win_h = float(win["width"]), float(win["height"])
+            win_h = float(self.get_window_size_cached()["height"])
             panel_elem = self.find_element(
                 ChatLocator.INPUT_MORE_PAGER,
                 timeout=0.3,
@@ -416,11 +471,8 @@ class ChatPage(BasePage):
                 logger.info(f"{LogIcon.ACTION} [ios] 点击 + 号按钮，展开其它功能元素")
                 self.click_element(add_btn, desc="+ 号扩展按钮")
             else:
-                # 面板展开时聊天区上方存在全屏收起遮罩 (bounds≈[0,91][390,446])，点击即可安全收起且不穿透气泡
-                mask_y = max(120.0, float(panel_rect["y"]) * 0.45) if panel_rect else win_h * 0.25
-                logger.info(f"{LogIcon.ACTION} [ios] 轻点聊天区收起遮罩 ({win_w * 0.5:.1f}, {mask_y:.1f}) 关闭加号面板")
-                self.tap_point(x=win_w * 0.5, y=mask_y)
-                time.sleep(0.3)
+                panel_top = float(panel_rect["y"]) if panel_rect else None
+                self._tap_chat_blank_to_close_panel("加号面板", panel_top=panel_top)
             return
 
         add_btn = self.find_element(ChatLocator.ADD_BUTTON, condition="clickable")
@@ -436,8 +488,7 @@ class ChatPage(BasePage):
                 logger.info(f"{LogIcon.ACTION} + 号按钮已处于展开状态，无需重复点击")
         else:
             if is_checked:
-                logger.info(f"{LogIcon.ACTION} 点击 + 号按钮，收起/关闭其它功能元素")
-                self.click_element(add_btn, desc="+ 号扩展按钮")
+                self._tap_chat_blank_to_close_panel("加号面板")
             else:
                 logger.info(f"{LogIcon.ACTION} + 号按钮已处于关闭状态，无需重复点击")
 
@@ -978,24 +1029,20 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 获取最后一条消息的内容元素组件 (指定类型: {msg_type or '智能探测'})...")
         last_row = self.get_last_message_layout_item()
         
-        # 1. 若指定了类型，优先查找对应单行子定位器（经 find_child_elements 按实例平台实时解析 LazyLocator）
+        # 1. 若指定了类型，优先查找对应单行子组件（iOS 名片类自动走原生守卫直查）
         if msg_type:
-            loc = self._get_row_msg_locator(msg_type)
-            if loc:
-                elems = self.find_child_elements(last_row, loc)
-                if elems:
-                    return elems[0]
+            elems = self._find_row_msg_elements(last_row, msg_type)
+            if elems:
+                return elems[0]
             logger.warning(f"{LogIcon.WARN} 在最后一条消息行中未直接匹配到指定类型 [{msg_type}] 的组件，尝试智能探测...")
 
         # 2. 智能探测：按富媒体/卡片/气泡优先级扫描当前行
         _probe_order = ['voice', 'video', 'image', 'package', 'file', 'position', 'history', 'cardBubble', 'card', 'text', 'emoji']
         for t in _probe_order:
-            loc = self._get_row_msg_locator(t)
-            if loc:
-                elems = self.find_child_elements(last_row, loc)
-                if elems:
-                    logger.debug(f"{LogIcon.FIND} 自动命中最后一条消息的组件类型: {t}")
-                    return elems[0]
+            elems = self._find_row_msg_elements(last_row, t)
+            if elems:
+                logger.debug(f"{LogIcon.FIND} 自动命中最后一条消息的组件类型: {t}")
+                return elems[0]
 
         # 3. 子元素穿透过滤：排除头像、发送状态、已读未读等辅助控件（三端统一属性映射）
         try:
@@ -1023,11 +1070,10 @@ class ChatPage(BasePage):
             return False
 
         target_row = layout_items[index]
-        loc = self._get_row_msg_locator(msg_type)
-        if not loc:
+        if not self._get_row_msg_locator(msg_type):
             raise ValueError(f"❌ 不支持的消息类型: {msg_type}")
 
-        elems = self.find_child_elements(target_row, loc)
+        elems = self._find_row_msg_elements(target_row, msg_type)
         return len(elems) > 0
 
     def _safe_element_rect(self, element: WebElement) -> Optional[dict]:
@@ -1181,7 +1227,7 @@ class ChatPage(BasePage):
         msg_type: Literal[
             'text', 'emoji', 'image', 'package', 'video', 'voice', 'file',
             'position', 'location', 'history', 'cardBubble',
-            'card', 'cardDetail', 'locTitle', 'locSubTitle',
+            'card', 'cardDetail', 'cardTag', 'locTitle', 'locSubTitle',
             'fileName', 'fileSize', 'fileStatus', 'videoDuration', 'videoPlay'
         ],
         side: Literal['sent', 'received', 'all'] = 'all',
@@ -1222,7 +1268,6 @@ class ChatPage(BasePage):
             return []
         screen_width = float(self.get_window_size_cached()["width"])
 
-        row_locator = self._get_row_msg_locator(msg_type)
         reverse_scan = isinstance(limit_latest, int) and limit_latest > 0
         scan_rows = list(reversed(message_rows)) if reverse_scan else message_rows
 
@@ -1230,7 +1275,7 @@ class ChatPage(BasePage):
         matched_count = 0
         for row in scan_rows:
             try:
-                row_elements = self.find_child_elements(row, row_locator)
+                row_elements = self._find_row_msg_elements(row, msg_type)
                 if not row_elements:
                     continue
                 avatars = self.find_child_elements(row, ChatLocator.AVATAR_ITEM)
@@ -1261,7 +1306,7 @@ class ChatPage(BasePage):
         msg_type: Literal[
             'text', 'emoji', 'image', 'package', 'video', 'voice', 'file',
             'position', 'location', 'history', 'cardBubble', 'call', 'callBubble',
-            'card', 'cardDetail', 'callTitle', 'callSubtitle', 'locTitle', 'locSubTitle',
+            'card', 'cardDetail', 'cardTag', 'callTitle', 'callSubtitle', 'locTitle', 'locSubTitle',
             'fileName', 'fileSize', 'fileStatus', 'videoDuration', 'videoPlay'
         ] = 'text',
         side: Literal['sent', 'received', 'all'] = 'all'
@@ -1311,6 +1356,7 @@ class ChatPage(BasePage):
         if self._platform_name == "harmonyos":
             start_time = time.time()
             actual_count = 0
+            min_required = 1 if expected_count <= 0 else expected_count
             while time.time() - start_time < timeout:
                 emoji_imgs = self.find_elements(
                     ChatLocator.INPUT_EMOJI_IMAGE,
@@ -1318,13 +1364,14 @@ class ChatPage(BasePage):
                     expect_missing=True,
                 )
                 actual_count = len(emoji_imgs)
-                if actual_count >= expected_count:
+                if actual_count >= min_required:
                     break
                 time.sleep(0.2)
             logger.info(
                 f"{LogIcon.FIND} [harmonyos] 输入框富文本小表情图标数: actual={actual_count}, expected={expected_count}"
             )
-            return actual_count == expected_count, ""
+            matched = actual_count >= 1 if expected_count <= 0 else actual_count == expected_count
+            return matched, ""
 
         input_text = self.get_input_text()
         return bool(input_text), input_text
@@ -1355,7 +1402,7 @@ class ChatPage(BasePage):
                     if last_item is not None:
                         emoji_imgs = self.find_child_elements(last_item, ChatLocator.BUBBLE_EMOJI_IMAGE)
                         actual_count = len(emoji_imgs)
-                        if actual_count == expected_count:
+                        if (actual_count >= 1) if expected_count <= 0 else (actual_count == expected_count):
                             mounted = True
                             break
                 except FATAL_DRIVER_EXCEPTIONS:
@@ -1997,7 +2044,7 @@ class ChatPage(BasePage):
         time.sleep(2)
         titles = self.get_message_elements('card', side='sent')
         stIds = self.get_message_elements('cardDetail', side='sent')
-        card_types = self.find_elements(ChatLocator.CARD_TAG, timeout=2, expect_missing=True)
+        card_types = self.get_message_elements('cardTag', side='sent', expect_missing=True)
         
         if not titles or not stIds:
             logger.error(f"{LogIcon.FAIL} 没有找到已发送的名片气泡")
@@ -2005,10 +2052,10 @@ class ChatPage(BasePage):
 
         card_info_list = []
         for i, (title, st_id) in enumerate(zip(titles, stIds)):
-            c_type = self.read_element_attr(card_types[i], "text") if i < len(card_types) else "个人名片"
+            c_type = self.read_element_attr(card_types[i], "text").strip() if i < len(card_types) else "个人名片"
             card_info = {
-                "name": self.read_element_attr(title, "text"),
-                "stId": self.read_element_attr(st_id, "text"),
+                "name": self.clean_ui_text(self.read_element_attr(title, "text")),
+                "stId": self.clean_ui_text(self.read_element_attr(st_id, "text")),
                 "card_type": c_type
             }
             card_info_list.append(card_info)
@@ -2025,7 +2072,7 @@ class ChatPage(BasePage):
                 last_item = self.get_last_message_layout_item()
                 if (
                     last_item is not None
-                    and self.find_child_elements(last_item, ChatLocator.CARD_NICKNAME_ITEM)
+                    and self._find_row_msg_elements(last_item, 'card')
                 ):
                     logger.info(f"{LogIcon.SUCCESS} 最新消息已挂载为名片气泡 (耗时: {round(time.time() - start_time, 2)}s)")
                     return True
@@ -2054,12 +2101,15 @@ class ChatPage(BasePage):
             if last_item is None:
                 logger.warning(f"{LogIcon.WARN} 未找到聊天列表最后一条消息容器，无法校验名片气泡")
                 return False, None
-            titles = self.find_child_elements(last_item, ChatLocator.CARD_NICKNAME_ITEM)
-            st_ids = self.find_child_elements(last_item, ChatLocator.CARD_ST_ITEM)
+            card_types = self.find_child_elements(last_item, ChatLocator.CARD_TAG)
+            if self._platform_name == "ios" and not card_types:
+                logger.warning(f"{LogIcon.WARN} 聊天列表最后一条消息容器内未检测到名片类型标签")
+                return False, None
+            titles = self.find_child_elements(last_item, ChatLocator.ROW_CARD_NICKNAME_ITEM)
+            st_ids = self.find_child_elements(last_item, ChatLocator.ROW_CARD_ST_ITEM)
             if not titles or not st_ids:
                 logger.warning(f"{LogIcon.WARN} 聊天列表最后一条消息容器内未检测到名片气泡信息")
                 return False, None
-            card_types = self.find_child_elements(last_item, ChatLocator.CARD_TAG)
             last_info = {
                 "name": self.clean_ui_text(self.read_element_attr(titles[0], "text")),
                 "stId": self.clean_ui_text(self.read_element_attr(st_ids[0], "text")),

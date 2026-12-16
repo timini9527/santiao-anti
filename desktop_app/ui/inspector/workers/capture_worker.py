@@ -291,6 +291,11 @@ class CaptureWorker(QThread):
 
         if self.mode == "screen_only":
             if shot_ok:
+                if not shot_from_wda:
+                    try:
+                        normalize_ios_screenshot_file(local_png, "")
+                    except Exception:
+                        pass
                 self.screen_finished.emit(local_png)
             else:
                 self.failed.emit("未能从 iOS 设备获取画面：请确认 iPhone 处于【解锁点亮状态】。")
@@ -298,9 +303,9 @@ class CaptureWorker(QThread):
 
         layout_ok = self._dump_ios_hierarchy(self.udid, layout_file)
 
-        if shot_ok and layout_ok and not shot_from_wda:
+        if shot_ok and not shot_from_wda:
             try:
-                normalize_ios_screenshot_file(local_png, layout_file)
+                normalize_ios_screenshot_file(local_png, layout_file if layout_ok else "")
             except Exception:
                 pass
 

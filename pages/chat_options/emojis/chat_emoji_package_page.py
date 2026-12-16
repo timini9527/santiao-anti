@@ -135,6 +135,15 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         logger.info(f"{LogIcon.ACTION} 发送表情包贴图 | 策略: {strategy}, 数量: {count}")
 
         time.sleep(0.5)
+        if strategy == "first" and count == 1:
+            first_elem = self.find_element(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=5)
+            if not first_elem:
+                logger.error(f"{LogIcon.FAIL} 当前表情包面板未找到首个贴图元素")
+                return []
+            self._click_single_emoji(first_elem)
+            logger.info(f"{LogIcon.SUCCESS} 策略【first】单元素短路发送首个贴图成功")
+            return [{"index": 0, "strategy": strategy}]
+
         emoji_list = self.find_elements(ChatEmojiLocator.EMOJI_ITEM, 'visibility', timeout=5)
         if not emoji_list:
             logger.error(f"{LogIcon.FAIL} 当前表情包面板未找到任何贴图元素")
@@ -314,7 +323,7 @@ class ChatEmojiPackagePage(ChatEmojiPanelBase):
         验证聊天消息列表中是否成功渲染了大表情气泡。
         """
         logger.info(f"{LogIcon.FIND} 开始验证，确认最后一条消息是否为大表情气泡 (总计发送了 {expected_count} 个)")
-        last_emoji_element = self.find_element(ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=3)
+        last_emoji_element = self.find_element(ChatEmojiLocator.CHAT_EMOJI_LAST_PACKAGE, 'visibility', timeout=6)
         if not last_emoji_element:
             logger.error(f"{LogIcon.FAIL} 当前屏幕的最后一条消息不是大表情气泡")
             return False

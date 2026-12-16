@@ -1570,8 +1570,13 @@ class HarmonyAppiumInspector(QMainWindow):
             elif self._timer_screencast.isActive():
                 self._timer_screencast.stop()
 
-            if self.current_platform == "ios" and 250 <= self.canvas.layout_w <= 700 and 400 <= self.canvas.layout_h <= 1400:
-                image = crop_ios_dvt_image(image, (self.canvas.layout_w, self.canvas.layout_h))
+            if self.current_platform == "ios":
+                logical_sz = (
+                    (self.canvas.layout_w, self.canvas.layout_h)
+                    if 250 <= self.canvas.layout_w <= 700 and 400 <= self.canvas.layout_h <= 1400
+                    else None
+                )
+                image = crop_ios_dvt_image(image, logical_sz)
 
             self.canvas.update_screen_image(image, keep_components=True)
 

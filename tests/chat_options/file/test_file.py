@@ -1,6 +1,5 @@
 import allure
 import pytest
-import time
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
@@ -44,7 +43,7 @@ class TestChatFile:
         self.chatLongPressPage = ChatLongPressPage(driver_sender)
         self.mainPage = MainPage(driver_sender)
 
-    def _enter_chat_and_open_file_page(self, chat_name: str):
+    def _enter_chat_and_open_file_page(self, chat_name: str, anchor_text: str | None = None):
         """进入指定的聊天会话并打开选择文件页面（支持同会话直接复用，跨会话如私聊切群聊时自动退回主页重新进入）"""
         if self.__class__._chat_target != chat_name:
             if self.__class__._chat_target is not None:
@@ -52,12 +51,16 @@ class TestChatFile:
                 self.mainPage.go_to_main_page()
             self.chatListPage.enter_chat(chat_name)
             self.__class__._chat_target = chat_name
+        if anchor_text:
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 文件前置锚点消息未在 10s 内确认发送成功'
         self.chatFilePage.open_panel_enter_file_page()
 
     def _send_file_message_helper(self, chat_name: str, file_type: str = 'image', sub_menu_item: str = '图片', 
-                                  dir_name: str = 'santiaoTalk', select_mode: str = 'first', target_index: int = 0) -> bool:
+                                  dir_name: str = 'santiaoTalk', select_mode: str = 'first', target_index: int = 0,
+                                  anchor_text: str | None = None) -> bool:
         """通用辅助方法：进入聊天会话并选择发送一个文件（供正向用例、消息管理与异常测试用例统一复用）"""
-        self._enter_chat_and_open_file_page(chat_name)
+        self._enter_chat_and_open_file_page(chat_name, anchor_text=anchor_text)
         if not self.chatFilePage.wait_for_file_page_load():
             return False
         self.chatFilePage.switch_to_file_category()
@@ -84,21 +87,23 @@ class TestChatFile:
         """测试通过完整固定文件名搜索并精准发送，执行 100% 强断言校验"""
         allure.dynamic.title(f'固定文件名搜索 | {strategy.desc} - {exact_scenario.desc} ({exact_scenario.exact_file_name})')
         with allure.step(f'1. 进入【{strategy.name}】聊天并打开文件选择页'):
-            self._enter_chat_and_open_file_page(strategy.name)
+            self._enter_chat_and_open_file_page(strategy.name, anchor_text=f'文件测试: {exact_scenario.exact_file_name}')
             assert self.chatFilePage.wait_for_file_page_load(), '❌ 未成功进入文件选择页面'
         with allure.step(f'2. 搜索固定文件名并发送: {exact_scenario.exact_file_name}'):
             file_is_selected = self.chatFilePage.search_and_select_file_by_name(exact_scenario.exact_file_name)
             check.is_true(file_is_selected, f'❌ 搜索并选择固定文件失败: {exact_scenario.exact_file_name}')
         with allure.step('3. 验证聊天气泡中文件名 100% 精准匹配'):
-            self.chatPage.wait_for_chat_page_load()
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送文件后未返回聊天主页面'
             self.chatFilePage.close_add_panel_after_send()
-            actual_file_name = self.chatFilePage.get_last_file_name_in_chat()
-            check.equal(actual_file_name, exact_scenario.exact_file_name, 
-                        f'❌ 发送的文件名不一致。预期: {exact_scenario.exact_file_name}, 实际: {actual_file_name}')
-        with allure.step('4. 验证消息是否发送成功'):
-            time.sleep(0.5)
-            result = self.chatPage.get_last_message_send_fail_status()
-            check.is_false(result, '❌ 消息发送失败')
+            assert self.chatFilePage.wait_for_last_file_message_mounted(timeout=20), '❌ 新发送的文件气泡在 20s 内未挂载至列表底部'
+            is_success = self.chatPage.wait_for_last_message_send_status(timeout=20)
+            check.is_true(is_success, '❌ 文件消息未在 20s 内发送完成')
+            actual_file_name = self.chatFilePage.get_last_file_name_in_chat(require_last_item=True)
+            check.equal(
+                actual_file_name,
+                exact_scenario.exact_file_name,
+                f'❌ 发送的文件名不一致。预期: {exact_scenario.exact_file_name}, 实际: {actual_file_name}',
+            )
 
 
     # =========================================================================
@@ -124,16 +129,18 @@ class TestChatFile:
                 sub_menu_item=category.sub_menu_item,
                 dir_name=category.dir_name,
                 select_mode=select_mode.mode,
-                target_index=select_mode.target_index
+                target_index=select_mode.target_index,
+                anchor_text=f'文件测试: {category.desc}-{select_mode.desc}',
             )
             check.is_true(file_is_selected, f'❌ 未成功选择文件 (分类: {category.desc}, 模式: {select_mode.desc})')
-        with allure.step('2. 验证聊天气泡中是否存在文件消息'):
-            self.chatPage.wait_for_chat_page_load()
-            file_name = self.chatFilePage.get_last_file_name_in_chat()
+        with allure.step('2. 验证聊天气泡中是否存在文件消息并确认发送成功'):
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 发送文件后未返回聊天主页面'
+            self.chatFilePage.close_add_panel_after_send()
+            assert self.chatFilePage.wait_for_last_file_message_mounted(timeout=20), '❌ 新发送的文件气泡在 20s 内未挂载至列表底部'
+            is_success = self.chatPage.wait_for_last_message_send_status(timeout=20)
+            check.is_true(is_success, '❌ 消息未在 20s 内发送完成')
+            file_name = self.chatFilePage.get_last_file_name_in_chat(require_last_item=True)
             check.is_true(bool(file_name), '❌ 聊天气泡中未发现文件消息')
-        with allure.step('3. 验证消息是否发送成功'):
-            is_success = self.chatPage.wait_for_last_message_send_status()
-            check.is_true(is_success, '❌ 消息未在规定时间内发送完成')
 
 
     # =========================================================================
@@ -155,10 +162,11 @@ class TestChatFile:
             result = self.chatFilePage.wait_for_file_page_load()
             check.is_true(result, '❌ 未成功进入文件选择页面')
         with allure.step('2. 点击返回取消发送'):
-            self.chatPage.back_to_chat_page()
+            self.chatFilePage.cancel_and_back_to_chat()
         with allure.step('3. 验证正确返回聊天页面'):
             result = self.chatPage.verify_is_on_chat_page()
             check.is_true(result, '❌ 取消发送文件后，未能正确回到聊天页面')
+            self.chatPage.click_add_button(is_open=False)
 
 
     # =========================================================================

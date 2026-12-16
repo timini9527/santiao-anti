@@ -112,8 +112,10 @@ class _ChatLocatorHos:
     PROFILE_CARD_ITEM = (AppiumBy.XPATH, "//ListItem//Row//__Common__/Column")
     CARD_NICKNAME_ID = "__CardNickname__"
     CARD_NICKNAME_ITEM = (AppiumBy.XPATH, "//ListItem//Row//__Common__/Column//Row/Column/Row[1]/Text")
+    ROW_CARD_NICKNAME_ITEM = CARD_NICKNAME_ITEM                                         # 单行消息容器内名片昵称/标题
     CARD_ST_ID = "__CardSTNumber__"
     CARD_ST_ITEM = (AppiumBy.XPATH, "//ListItem//Row//__Common__/Column//Row/Column/Row[2]/Text")
+    ROW_CARD_ST_ITEM = CARD_ST_ITEM                                                     # 单行消息容器内名片账号/ST号
     CARD_TAG_ID = "__CardTag__"
     CARD_TAG = (AppiumBy.XPATH, "//ListItem//Row//__Common__/Column/Row/Text")
 

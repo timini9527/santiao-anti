@@ -74,37 +74,128 @@ def extract_ios_logical_size(layout_file: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def crop_ios_dvt_image(img: QImage, logical_size: Optional[Tuple[int, int]]) -> QImage:
-    """裁剪 iOS DVT/CoreDevice 帧缓冲内存对齐产生的右侧/底部纯黑填充区"""
-    if img.isNull() or not logical_size:
-        return img
-    app_w, app_h = logical_size
-    if app_w <= 100 or app_h <= 100:
-        return img
-    retina = round(min(img.width() / app_w, img.height() / app_h))
-    real_w, real_h = app_w * retina, app_h * retina
-    if retina not in (2, 3) or img.width() < real_w or img.height() < real_h:
-        return img
-    if img.width() == real_w and img.height() == real_h:
-        return img
+# 常见 iPhone 真机原生屏幕物理分辨率表（用于无 WDA 逻辑尺寸时精准剥离 DVT 帧缓冲内存对齐黑边）
+_KNOWN_IPHONE_PHYSICAL_SIZES: Tuple[Tuple[int, int], ...] = (
+    (1170, 2532),  # iPhone 12 / 12 Pro / 13 / 13 Pro / 14 / 16e
+    (1179, 2556),  # iPhone 14 Pro / 15 / 15 Pro / 16
+    (1206, 2622),  # iPhone 16 Pro / 17 / 17 Pro
+    (1284, 2778),  # iPhone 12 Pro Max / 13 Pro Max / 14 Plus
+    (1290, 2796),  # iPhone 14 Pro Max / 15 Plus / 15 Pro Max / 16 Plus
+    (1320, 2868),  # iPhone 16 Pro Max / 17 Pro Max
+    (1125, 2436),  # iPhone X / XS / 11 Pro
+    (1242, 2688),  # iPhone XS Max / 11 Pro Max
+    (1080, 2340),  # iPhone 12 mini / 13 mini
+    (828, 1792),   # iPhone XR / 11
+    (750, 1334),   # iPhone 6 / 7 / 8 / SE 2 / SE 3
+    (1242, 2208),  # iPhone 6+/7+/8+
+)
+
+
+def _is_dvt_padding_black(img: QImage, real_w: int, real_h: int) -> bool:
+    """校验 (real_w, real_h) 右侧/底部多出的区域是否为 DVT 帧缓冲对齐纯黑填充带"""
+    w, h = img.width(), img.height()
 
     def _is_near_black(px: int, py: int) -> bool:
         c = img.pixelColor(px, py)
         return c.red() <= 15 and c.green() <= 15 and c.blue() <= 15
 
-    if img.width() > real_w:
-        if not (_is_near_black(real_w, real_h // 4) and _is_near_black(real_w, real_h // 2)):
-            return img
-    if img.height() > real_h:
-        if not (_is_near_black(real_w // 4, real_h) and _is_near_black(real_w // 2, real_h)):
-            return img
-    return img.copy(0, 0, real_w, real_h)
+    if w > real_w:
+        xs = (real_w, w - 1)
+        ys = (real_h // 5, real_h // 2, (real_h * 4) // 5)
+        if not all(_is_near_black(x, y) for x in xs for y in ys):
+            return False
+    if h > real_h:
+        xs = (real_w // 5, real_w // 2, (real_w * 4) // 5)
+        ys = (real_h, h - 1)
+        if not all(_is_near_black(x, y) for x in xs for y in ys):
+            return False
+    return True
 
 
-def normalize_ios_screenshot_file(img_path: str, layout_file: str) -> Optional[Tuple[int, int]]:
-    """标准化 iOS 静态截图底图并裁剪 DVT 对齐黑边，返回应用原生逻辑尺寸"""
-    logical_size = extract_ios_logical_size(layout_file)
-    if img_path and os.path.exists(img_path) and logical_size:
+def _detect_dvt_padding_rect(img: QImage) -> Optional[Tuple[int, int]]:
+    """无逻辑尺寸时，按已知 iPhone 物理分辨率优先 + <=64px 纯黑边扫描兜底，识别真实有效画面宽高"""
+    w, h = img.width(), img.height()
+    if w < 300 or h < 300:
+        return None
+
+    # 0. 若图像本身已是标准原生分辨率，说明不含 DVT 对齐黑边，直接跳过（防止误裁暗黑模式页面）
+    for rw, rh in _KNOWN_IPHONE_PHYSICAL_SIZES:
+        if (w, h) == (rw, rh) or (w, h) == (rh, rw):
+            return None
+
+    # 1. 优先匹配标准 iPhone 物理分辨率（支持竖屏与横屏，即使暗黑模式页面也能 100% 精准裁剪）
+    max_pad = 64
+    for rw, rh in _KNOWN_IPHONE_PHYSICAL_SIZES:
+        for cand_w, cand_h in ((rw, rh), (rh, rw)):
+            dw = w - cand_w
+            dh = h - cand_h
+            if 0 <= dw <= max_pad and 0 <= dh <= max_pad and (dw > 0 or dh > 0):
+                if _is_dvt_padding_black(img, cand_w, cand_h):
+                    return cand_w, cand_h
+
+    # 2. 通用兜底：仅扫描右侧/底部最多 64px 的连续纯黑填充带（若超过 64px 仍全黑则判定为暗黑界面，绝不误裁）
+    scan_limit = 64
+
+    def _is_near_black(px: int, py: int) -> bool:
+        c = img.pixelColor(px, py)
+        return c.red() <= 15 and c.green() <= 15 and c.blue() <= 15
+
+    sample_ys = [max(0, min(h - 1, int(h * r))) for r in (0.15, 0.32, 0.5, 0.68, 0.85)]
+    right_pad = 0
+    for dx in range(1, min(scan_limit + 2, w)):
+        x = w - dx
+        if all(_is_near_black(x, y) for y in sample_ys):
+            right_pad = dx
+        else:
+            break
+    if right_pad > scan_limit:
+        right_pad = 0
+
+    eff_w = w - right_pad
+    sample_xs = [max(0, min(eff_w - 1, int(eff_w * r))) for r in (0.15, 0.32, 0.5, 0.68, 0.85)]
+    bottom_pad = 0
+    for dy in range(1, min(scan_limit + 2, h)):
+        y = h - dy
+        if all(_is_near_black(x, y) for x in sample_xs):
+            bottom_pad = dy
+        else:
+            break
+    if bottom_pad > scan_limit:
+        bottom_pad = 0
+
+    if right_pad > 0 or bottom_pad > 0:
+        return w - right_pad, h - bottom_pad
+    return None
+
+
+def crop_ios_dvt_image(img: QImage, logical_size: Optional[Tuple[int, int]] = None) -> QImage:
+    """裁剪 iOS DVT/CoreDevice 帧缓冲内存对齐产生的右侧/底部纯黑填充区"""
+    if img.isNull():
+        return img
+
+    if logical_size:
+        app_w, app_h = logical_size
+        if app_w > 100 and app_h > 100:
+            retina = round(min(img.width() / app_w, img.height() / app_h))
+            real_w, real_h = app_w * retina, app_h * retina
+            if retina in (2, 3) and img.width() >= real_w and img.height() >= real_h:
+                if img.width() == real_w and img.height() == real_h:
+                    return img
+                if _is_dvt_padding_black(img, real_w, real_h):
+                    return img.copy(0, 0, real_w, real_h)
+
+    detected = _detect_dvt_padding_rect(img)
+    if detected is not None:
+        real_w, real_h = detected
+        if 0 < real_w <= img.width() and 0 < real_h <= img.height() and (real_w < img.width() or real_h < img.height()):
+            return img.copy(0, 0, real_w, real_h)
+    return img
+
+
+def normalize_ios_screenshot_file(img_path: str, layout_file: str = "") -> Optional[Tuple[int, int]]:
+    """标准化 iOS 静态截图底图并裁剪 DVT 对齐黑边（无 WDA 布局时自动按物理分辨率兜底），返回应用原生逻辑尺寸"""
+    logical_size = extract_ios_logical_size(layout_file) if layout_file else None
+    if img_path and os.path.exists(img_path):
         img = QImage(img_path)
         cropped = crop_ios_dvt_image(img, logical_size)
         if not cropped.isNull() and (cropped.width() != img.width() or cropped.height() != img.height()):

@@ -35,10 +35,14 @@ class TestContactCard:
         except Exception as e:
             logger.error(f'{LogIcon.FAIL} Teardown 失败，未能返回首页: {e}')
 
-    def _enter_chat_and_open_card(self, chat_name: str):
+    def _enter_chat_and_open_card(self, chat_name: str, anchor_text: str | None = None):
         """进入指定的聊天会话并打开名片面板"""
         self.chatListPage.enter_chat(chat_name)
+        if anchor_text:
+            self.chatPage.send_message(anchor_text)
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 名片前置锚点消息未在 10s 内确认发送成功'
         self.chatContactCardPage.open_panel_enter_contact_card_page()
+        assert self.contactSelectPage.wait_for_contact_select_page_load(), '❌ 名片联系人选择页加载失败'
 
 
 
@@ -52,25 +56,29 @@ class TestContactCard:
         """测试搜索并发送好友名片"""
         allure.dynamic.title(f'发送好友名片-正向流程【{strategy.desc} - {cardName}】')
         with allure.step(f'1. 进入聊天并打开名片页'):
-            self._enter_chat_and_open_card(strategy.name)
+            self._enter_chat_and_open_card(strategy.name, anchor_text=f'名片测试: {cardName}')
         with allure.step(f'2. 选择好友页面没有则进行搜索，选择并确认发送'):
             is_success = self.contactSelectPage.click_contact_by_name(name=cardName)
             check.is_true(is_success, f'❌ 未能成功选择好友 {cardName}')
             self.contactSelectPage.click_confirm()
-            self.chatPage.wait_for_chat_page_load()
+            assert self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 确认发送名片后未返回聊天主页面'
+            self.chatPage.click_add_button(is_open=False)
         with allure.step('3. 验证聊天气泡显示'):
-            result, card_info = self.chatPage.verify_card_in_chat(cardName)
-            check.is_true(result, f'❌ 聊天气泡中未发现好友 {cardName} 的名片')
+            assert self.chatPage.wait_for_last_card_message_mounted(timeout=10), '❌ 新发送的名片气泡在 10s 内未挂载至列表底部'
+            assert self.chatPage.wait_for_last_message_send_status(timeout=10), '❌ 名片消息在 10s 内未确认发送成功'
+            result, card_info = self.chatPage.verify_card_in_chat(cardName, require_last_item=True)
+            assert result, f'❌ 聊天气泡中未发现好友 {cardName} 的名片'
         with allure.step(f'4. 点击最后一条名片消息进入资料详情页'):
             self.chatPage.click_last_card_message()
         with allure.step('5. 验证资料详情页信息'):
             is_success = self.contactDetailPage.verify_is_on_detail_page(card_info)
             check.is_true(is_success, '❌ 未进入资料详情页或信息不匹配')
+            expected_chat_title = self.contactDetailPage.get_raw_nickname() or cardName
         with allure.step(f'6. 点击发送消息回到聊天页面'):
             self.contactDetailPage.click_send_message()
-            check.is_true(self.chatPage.wait_for_chat_page_load(), '❌ 未能成功返回聊天页面')
+            check.is_true(self.chatPage.wait_for_chat_page_load(timeout=10), '❌ 未能成功返回聊天页面')
             chat_object_title = self.chatPage.get_top_name()
-            check.equal(chat_object_title, cardName, f'❌ 返回聊天页面后，聊天对象名称与预期不匹配 {chat_object_title}')
+            check.equal(chat_object_title, expected_chat_title, f'❌ 返回聊天页面后，聊天对象名称与预期不匹配 {chat_object_title}')
 
 
     @pytest.mark.p2
@@ -140,7 +148,8 @@ class TestContactCard:
             self.mainPage.go_to_main_page()
         with allure.step(f'3. 进入聊天并验证群聊名片信息'):
             self.chatListPage.enter_chat(strategy.name)
-            result, card_info = self.chatPage.verify_card_in_chat(group_card_name)
+            assert self.chatPage.wait_for_last_card_message_mounted(timeout=10), '❌ 群聊名片气泡在 10s 内未挂载至列表底部'
+            result, card_info = self.chatPage.verify_card_in_chat(group_card_name, require_last_item=True)
             check.is_true(result, f'❌ 聊天气泡中未发现群聊 {group_card_name} 的名片')
         with allure.step(f'4. 点击群聊名片进入群资料页面'):
             self.chatPage.click_last_card_message()

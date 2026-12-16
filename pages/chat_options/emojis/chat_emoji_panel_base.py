@@ -355,7 +355,14 @@ class ChatEmojiPanelBase(BasePage):
                 logger.info(f"{LogIcon.ACTION} 准备点击第 {actual_index + 1} 个底栏表情包图标...")
                 self.click_element(icons[actual_index], desc=f"底栏表情包图标 #{actual_index}")
                 time.sleep(0.5)
-                return self.get_attribute(ChatEmojiLocator.EMOJI_PACKAGE_TITLE, "text")
+                title = self.get_attribute(ChatEmojiLocator.EMOJI_PACKAGE_TITLE, "text", timeout=5)
+                if title:
+                    return title
+                if attempt < retry:
+                    logger.warning(f"{LogIcon.WARN} 点击index={click_index}后未读到表情包标题(第{attempt + 1}次)，重试中...")
+                    time.sleep(0.5)
+                    continue
+                return ""
             except FATAL_DRIVER_EXCEPTIONS:
                 raise
             except Exception as e:
