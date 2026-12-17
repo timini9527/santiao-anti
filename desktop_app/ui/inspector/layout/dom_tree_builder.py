@@ -51,8 +51,41 @@ def find_active_dialogs(node: Dict[str, Any]) -> bool:
     return False
 
 
+def _has_opaque_background(attrs: Dict[str, Any], opacity: float) -> bool:
+    """判断节点是否具备高不透明度实心背景色（支持 ArkUI #AARRGGBB 与 #RRGGBB）"""
+    if opacity < 0.9:
+        return False
+    bg = str(attrs.get("backgroundColor", "")).strip().lower()
+    if not bg.startswith("#"):
+        return False
+    hex_body = bg[1:]
+    if len(hex_body) == 8:
+        try:
+            return int(hex_body[:2], 16) >= 230
+        except ValueError:
+            return False
+    if len(hex_body) == 6:
+        try:
+            int(hex_body, 16)
+            return True
+        except ValueError:
+            return False
+    return False
+
+
+def _parse_z_index(attrs: Dict[str, Any]) -> int:
+    """安全解析 ArkUI 节点 zIndex，默认 0"""
+    raw_z = attrs.get("zIndex", 0)
+    if raw_z in ("", None):
+        return 0
+    try:
+        return int(float(raw_z))
+    except Exception:
+        return 0
+
+
 def _collect_solid_leaf_bounds(node: Dict[str, Any]) -> List[Tuple[int, int, int, int]]:
-    """收集节点子树中真正具有视觉/交互实体的叶子边界（穿透纯透明布局容器与 Blank）"""
+    """收集节点子树中真正具有视觉/交互实体的实心边界（穿透纯透明布局容器与 Blank，保留带不透明背景色的容器）"""
     res: List[Tuple[int, int, int, int]] = []
     attrs = node.get("attributes", {})
     n_type = attrs.get("type", "")
@@ -76,6 +109,7 @@ def _collect_solid_leaf_bounds(node: Dict[str, Any]) -> List[Tuple[int, int, int
     is_trans_container = (
         n_type in ("Row", "Column", "Stack", "Flex", "RelativeContainer", "__Common__", "List", "ListItem", "Scroll", "Grid")
         and len(c_list) > 0
+        and not _has_opaque_background(attrs, op)
     )
     if not is_trans_container:
         b_str = attrs.get("bounds", "")
@@ -490,10 +524,17 @@ def build_dom_tree_into_inspector(
 
     stack_covering_map: Dict[int, List[Tuple[int, int, int, int]]] = {}
     if c_type in ("Stack", "RelativeContainer") and len(children) > 1:
+        child_z_indices = [_parse_z_index(ch.get("attributes", {})) for ch in children]
+        child_solid_bounds = [_collect_solid_leaf_bounds(ch) for ch in children]
         for i in range(len(children)):
+            z_i = child_z_indices[i]
             accumulated_covers: List[Tuple[int, int, int, int]] = []
-            for k in range(i + 1, len(children)):
-                accumulated_covers.extend(_collect_solid_leaf_bounds(children[k]))
+            for k in range(len(children)):
+                if k == i:
+                    continue
+                z_k = child_z_indices[k]
+                if z_k > z_i or (z_k == z_i and k > i):
+                    accumulated_covers.extend(child_solid_bounds[k])
             if accumulated_covers:
                 stack_covering_map[i] = accumulated_covers
 
