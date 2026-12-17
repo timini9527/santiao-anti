@@ -3430,13 +3430,13 @@
         "tests": [
           {
             "name": "test_smoke_search_and_view_friend_external",
-            "display_name": "通过右上角加号菜单添加朋友 - 正常搜索跳转与按钮状态校验",
+            "display_name": "通过右上角加号菜单添加朋友 - 正常搜索跳转与按钮状态校验-状态：已完成",
             "params": [],
             "priority": "P1"
           },
           {
             "name": "test_smoke_view_friend_detail_local",
-            "display_name": "在好友列表中搜索并查看好友资料详情-状态：已完成",
+            "display_name": "在好友列表中查看好友资料详情-状态：已完成",
             "params": [],
             "priority": "P1"
           }
