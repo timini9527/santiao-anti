@@ -7,7 +7,6 @@ from pages.home.home_page import HomePage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from pages.friend.add_friend.new_friend_page import NewFriendPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
-from pages.common.contact_select_page import ContactSelectPage
 from pages.friend.profile.remark_setting_page import RemarkSettingPage
 from pages.chat.core.chat_page import ChatPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3
@@ -34,7 +33,6 @@ class TestContactDetailDouble:
         # S 端 (发送方 Sender / 操作方)
         self.mainPageS = MainPage(driver_sender)
         self.homePageS = HomePage(driver_sender)
-        self.contactSelectPageS = ContactSelectPage(driver_sender)
         self.contactDetailPageS = ContactDetailPage(driver_sender)
         self.remarkSettingPageS = RemarkSettingPage(driver_sender)
         self.chatPageS = ChatPage(driver_sender)
@@ -43,7 +41,6 @@ class TestContactDetailDouble:
         # R 端 (接收方 Receiver / 协同方)
         self.mainPageR = MainPage(driver_receiver)
         self.homePageR = HomePage(driver_receiver)
-        self.contactSelectPageR = ContactSelectPage(driver_receiver)
         self.contactDetailPageR = ContactDetailPage(driver_receiver)
         self.remarkSettingPageR = RemarkSettingPage(driver_receiver)
         self.chatPageR = ChatPage(driver_receiver)
@@ -65,27 +62,27 @@ class TestContactDetailDouble:
     def _get_pages(self, side='S'):
         """根据端别 (S/R) 获取对应的核心页面对象"""
         if side == 'S':
-            return self.mainPageS, self.homePageS, self.contactSelectPageS, self.contactDetailPageS
-        return self.mainPageR, self.homePageR, self.contactSelectPageR, self.contactDetailPageR
+            return self.mainPageS, self.homePageS, self.contactDetailPageS
+        return self.mainPageR, self.homePageR, self.contactDetailPageR
 
-    def _click_contact_by_name(self, name: str, side='S', raise_exception: bool = True, search: bool = False) -> bool:
-        """点击通讯录好友并等待详情页加载完成"""
-        _, _, contactSelect, contactDetail = self._get_pages(side)
-        click_ok = contactSelect.click_contact_by_name(name, raise_exception=raise_exception, search=search)
+    def _click_contact_by_name(self, name: str, side='S', raise_exception: bool = True) -> bool:
+        """在通讯录列表滚动查找并点击好友，随后等待详情页加载完成"""
+        _, homePage, contactDetail = self._get_pages(side)
+        click_ok = homePage.click_contact_by_name(name)
         if click_ok:
-            contactDetail.wait_for_detail_page_load(timeout=8)
+            contactDetail.wait_for_detail_page_load(timeout=8, raise_exception=raise_exception)
         return click_ok
 
     def _go_to_contact_detail_from_list(self, name: str, side='S', raise_exception: bool = True) -> bool:
         """导航辅助方法：在通讯录列表中查找并进入指定好友的资料详情页"""
-        mainPage, homePage, _, _ = self._get_pages(side)
-        
+        mainPage, homePage, _ = self._get_pages(side)
+
         mainPage.go_to_main_page()
         homePage.click_bottom_expand_button()
         homePage.click_friend()
         homePage.wait_for_friend_page_load()
-        
-        return self._click_contact_by_name(name, side=side, raise_exception=raise_exception, search=False)
+
+        return self._click_contact_by_name(name, side=side, raise_exception=raise_exception)
 
 
     def _ensure_are_friends(self):
@@ -143,12 +140,18 @@ class TestContactDetailDouble:
             
             # 非好友应该有“添加到通讯录/申请加好友”按钮，而不应该存在“发送消息”或“音视频通话”
             self.contactDetailPageS.wait_for_detail_page_load()
-            has_add_btn = self.contactDetailPageS.is_element_exist(ContactDetailPage.click_add_friend) 
+            has_add_btn = (
+                self.contactDetailPageS.has_add_friend_button()
+                or self.contactDetailPageS.is_add_friend_unfriend_visible(timeout=1, raise_exception=False)
+            )
             check.is_true(has_add_btn, "❌ A端删除B后，再次进入B的资料详情页未展示‘添加朋友/申请加好友’入口")
 
         with allure.step("3. 校验 R 端查看 A 的资料详情页自动转为非好友"):
             self._go_to_contact_detail_from_list(SENDER_NAME, side='R')
-            has_add_btn_r = self.contactDetailPageR.is_element_exist(ContactDetailPage.click_add_friend)
+            has_add_btn_r = (
+                self.contactDetailPageR.has_add_friend_button()
+                or self.contactDetailPageR.is_add_friend_unfriend_visible(timeout=1, raise_exception=False)
+            )
             check.is_true(has_add_btn_r, "❌ A端已删除B，B端查看A的资料页依然显示为好友状态（未解绑）")
 
         

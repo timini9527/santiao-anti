@@ -7,7 +7,6 @@ from pages.home.home_page import HomePage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from pages.friend.add_friend.new_friend_page import NewFriendPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
-from pages.common.contact_select_page import ContactSelectPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.setting.chat_setting_page import ChatSettingPage
 from pages.friend.profile.remark_setting_page import RemarkSettingPage
@@ -38,7 +37,6 @@ class TestFriendRelationship:
         self.addFriendPageS = AddFriendPage(driver_sender)
         self.newFriendPageS = NewFriendPage(driver_sender)
         self.contactDetailPageS = ContactDetailPage(driver_sender)
-        self.contactSelectPageS = ContactSelectPage(driver_sender)
         self.chatPageS = ChatPage(driver_sender)
         self.remarkSettingPageS = RemarkSettingPage(driver_sender)
         self.chatSettingPageS = ChatSettingPage(driver_sender)
@@ -47,7 +45,6 @@ class TestFriendRelationship:
         self.addFriendPageR = AddFriendPage(driver_receiver)
         self.newFriendPageR = NewFriendPage(driver_receiver)
         self.contactDetailPageR = ContactDetailPage(driver_receiver)
-        self.contactSelectPageR = ContactSelectPage(driver_receiver)
         self.chatPageR = ChatPage(driver_receiver)
         self.remarkSettingPageR = RemarkSettingPage(driver_receiver)
         self.chatSettingPageR = ChatSettingPage(driver_receiver)
@@ -81,11 +78,11 @@ class TestFriendRelationship:
         homePage.click_new_friend()
 
     def _go_to_contact_detail_from_list(self, name: str, side='R', raise_exception: bool=True, timeout: int=5, back: bool=True) -> bool:
-        """辅助方法：在好友通讯录列表中查找并进入指定好友的详情页"""
-        contactSelect = self.contactSelectPageR if side == 'R' else self.contactSelectPageS
+        """辅助方法：在好友通讯录列表中滚动查找并进入指定好友的详情页"""
+        homePage = self.homePageR if side == 'R' else self.homePageS
         contactDetail = self.contactDetailPageR if side == 'R' else self.contactDetailPageS
         self._ensure_on_friend_page(side=side, raise_exception=raise_exception, back=back)
-        click_ok = contactSelect.click_contact_by_name(name, raise_exception=raise_exception, search=False)
+        click_ok = homePage.click_contact_by_name(name)
         if click_ok:
             contactDetail.wait_for_detail_page_load(timeout=timeout, raise_exception=raise_exception)
         return click_ok

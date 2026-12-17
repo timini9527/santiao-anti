@@ -6,7 +6,6 @@ from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
-from pages.common.contact_select_page import ContactSelectPage
 from pages.friend.profile.remark_setting_page import RemarkSettingPage
 from pages.chat.core.chat_page import ChatPage
 from pages.friend.tag_group.contact_tag_group_page import ContactTagGroupPage
@@ -21,7 +20,6 @@ class BaseSmokeContactDetail:
     def setup_base(self, driver_sender):
         self.mainPage = MainPage(driver_sender)
         self.homePage = HomePage(driver_sender)
-        self.contactSelectPage = ContactSelectPage(driver_sender)
         self.contactDetailPage = ContactDetailPage(driver_sender)
         self.remarkSettingPage = RemarkSettingPage(driver_sender)
         self.chatPage = ChatPage(driver_sender)
@@ -46,11 +44,11 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
         self.homePage.click_friend()
         self.homePage.wait_for_friend_page_load()
 
-    def _click_contact_by_name(self, name: str, raise_exception: bool=True, search: bool=False) -> bool:
-        """在好友列表点击指定联系人并等待详情页加载"""
-        click_ok = self.contactSelectPage.click_contact_by_name(name, raise_exception=raise_exception, search=search)
+    def _click_contact_by_name(self, name: str, raise_exception: bool=True) -> bool:
+        """在好友列表滚动查找并点击指定联系人，随后等待详情页加载"""
+        click_ok = self.homePage.click_contact_by_name(name)
         if click_ok:
-            self.contactDetailPage.wait_for_detail_page_load(timeout=8)
+            self.contactDetailPage.wait_for_detail_page_load(timeout=8, raise_exception=raise_exception)
         return click_ok
 
     def _go_to_contact_detail_from_list(self, name: str, raise_exception: bool=False) -> bool:
@@ -128,6 +126,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
             self.contactDetailPage.click_iv_back()
             self.homePage.wait_for_friend_page_load()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -145,6 +144,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
             check.equal(main_name, RECEIVER_NAME, f'❌ 资料页主名称与预期不符，实际: {main_name}')
             check.is_true(len(st_id) > 0, '❌ 资料页显示的ID为空')
             check.is_true(len(location) > 0, '❌ 资料页显示的地区所在地为空')
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -173,7 +173,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
             with allure.step('3. 校验通讯录好友列表中同步为新备注名'):
                 self.contactDetailPage.click_iv_back()
                 self.homePage.wait_for_friend_page_load()
-                has_remark = self.contactSelectPage.click_contact_by_name(input_remark, search=True)
+                has_remark = self.homePage.click_contact_by_name(input_remark)
                 check.is_true(bool(has_remark), f'❌ 备注修改后，通讯录中找不到带有新备注名的联系人: {input_remark}')
 
         finally:
@@ -195,8 +195,9 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
                 check.is_false(bool(after_small_name), f'❌ 清空备注后，资料卡仍残留显示昵称小字：{after_small_name}')
                 self.contactDetailPage.click_iv_back()
                 self.homePage.wait_for_friend_page_load()
-                has_orig = self.contactSelectPage.click_contact_by_name(RECEIVER_NAME, search=True)
+                has_orig = self.homePage.click_contact_by_name(RECEIVER_NAME)
                 check.is_true(bool(has_orig), f'❌ 清空备注后通讯录未恢复展示好友原昵称: {RECEIVER_NAME}')
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
@@ -243,6 +244,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
             with allure.step('5. 校验资料卡电话行彻底清除'):
                 is_exist = self.contactDetailPage.is_row_profile_phone()
                 check.is_false(is_exist, '❌ 电话清空后，好友资料详情页依然残留显示了电话栏目')
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -299,6 +301,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
                     self.homePage.wait_for_friend_page_load()
                     self._clear_specific_tag(target_tag)
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
@@ -343,6 +346,7 @@ class TestSmokeContactDetail(BaseSmokeContactDetail):
             with allure.step('5. 校验资料卡备忘描述彻底清除'):
                 cleared_memo = self.remarkSettingPage.get_profile_memo_value(raise_exception=False)
                 check.is_false(bool(cleared_memo), f'❌ 备忘清空后，好友资料详情页依然残留展示了备忘描述: {cleared_memo}')
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)

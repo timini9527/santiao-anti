@@ -6,7 +6,6 @@ from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
-from pages.common.contact_select_page import ContactSelectPage
 from pages.friend.profile.remark_setting_page import RemarkSettingPage
 from pages.chat.core.chat_page import ChatPage
 from pages.friend.tag_group.contact_tag_group_page import ContactTagGroupPage
@@ -42,7 +41,6 @@ class TestContactDetailSingle:
         """用例级别前置与后置：初始化页面对象，后置确保停留在对应页面"""
         self.mainPageS = MainPage(driver_sender)
         self.homePageS = HomePage(driver_sender)
-        self.contactSelectPageS = ContactSelectPage(driver_sender)
         self.contactDetailPageS = ContactDetailPage(driver_sender)
         self.remarkSettingPageS = RemarkSettingPage(driver_sender)
         self.chatPageS = ChatPage(driver_sender)
@@ -62,11 +60,11 @@ class TestContactDetailSingle:
         except Exception as e:
             logger.error(f'{LogIcon.WARN} 页面状态恢复失败: {e}')
 
-    def _click_contact_by_name(self, name: str, raise_exception: bool=True, search: bool=False) -> bool:
-        """点击通讯录好友并等待详情页加载完成"""
-        click_ok = self.contactSelectPageS.click_contact_by_name(name, raise_exception=raise_exception, search=search)
+    def _click_contact_by_name(self, name: str, raise_exception: bool=True) -> bool:
+        """在通讯录列表滚动查找并点击好友，随后等待详情页加载完成"""
+        click_ok = self.homePageS.click_contact_by_name(name)
         if click_ok:
-            self.contactDetailPageS.wait_for_detail_page_load(timeout=8)
+            self.contactDetailPageS.wait_for_detail_page_load(timeout=8, raise_exception=raise_exception)
         return click_ok
 
     def _go_to_contact_detail_from_list(self, name: str, raise_exception: bool=False) -> bool:
@@ -192,7 +190,7 @@ class TestContactDetailSingle:
         with allure.step('3. 校验通讯录好友列表中同步为新备注名'):
             self.contactDetailPageS.click_iv_back()
             self.homePageS.wait_for_friend_page_load()
-            has_remark = self.contactSelectPageS.select_contact_by_name(expected_remark)
+            has_remark = self.homePageS.find_contact_by_name(expected_remark)
             check.is_true(bool(has_remark), f'❌ 备注修改后，通讯录中找不到带有新备注名的联系人: {expected_remark}')
         with allure.step('4. 清空备注名并保存，校验是否成功恢复为原名称显示'):
             self._go_to_remark_setting_page(name=expected_remark)
@@ -209,7 +207,7 @@ class TestContactDetailSingle:
             self.contactDetailPageS.click_iv_back()
             self.homePageS.wait_for_friend_page_load()
             time.sleep(0.5)
-            has_remark = self.contactSelectPageS.select_contact_by_name(RECEIVER_NAME)
+            has_remark = self.homePageS.find_contact_by_name(RECEIVER_NAME)
             check.is_true(bool(has_remark), f'❌ 清空备注后通讯录未恢复展示好友原昵称')
 
     @pytest.mark.p2
