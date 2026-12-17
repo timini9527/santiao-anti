@@ -210,6 +210,16 @@ class _HomeLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeStaticText' AND name CONTAINS '分组管理' AND visible == 1",
     )
+    # 好友列表容器
+    CONTACT_LIST = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]",
+    )
+    # 好友列表末尾可见条目文本（用于 iOS 滚动触底轻量指纹，避免遍历全表与 page_source）
+    CONTACT_LAST_VISIBLE_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/XCUIElementTypeStaticText[`visible == 1`][1]",
+    )
 
     # --------------------------------------------------------------------------
     # 4.1 群聊页面元素 (Group Tab Page，对照真机 XML 校准)
@@ -477,12 +487,13 @@ class _HomeLocatorIos(_CommonLocatorIos):
         )
 
     @classmethod
-    def get_contact_by_name(cls, name: str) -> Tuple[str, str]:
-        """好友页面按昵称定位可见好友条目"""
+    def get_contact_by_name(cls, name: str, visible_only: bool = True) -> Tuple[str, str]:
+        """好友页面按昵称定位好友条目（visible_only=False 时可探测 UITableView 已实例化但在视口外的节点）"""
         safe_name = name.replace("'", "\\'")
+        vis_clause = " AND visible == 1" if visible_only else ""
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}') AND visible == 1",
+            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}'){vis_clause}",
         )
 
     @classmethod

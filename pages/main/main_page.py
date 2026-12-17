@@ -92,10 +92,11 @@ class MainPage(BasePage):
                 return False
             # 鸿蒙左侧侧滑抽屉展开时底层主页节点仍留在组件树中，需排除抽屉展开态
             return not self.is_in_side_slip_drawer(timeout=0.1)
+        # 使用消息主页独有锚点（左上角抽屉菜单或底栏搜索框），避免将同样含 compose_bottom_bar 的好友/群聊/通话页误判为消息主页
         has_main_anchor = bool(
             self.find_elements(HomeLocator.LEFT_MENU, timeout=timeout, raise_exception=raise_exception, expect_missing=True)
         ) or bool(
-            self.find_elements(HomeLocator.BOTTOM, timeout=timeout, raise_exception=False, expect_missing=True)
+            self.find_elements(HomeLocator.SEARCH, timeout=timeout, raise_exception=False, expect_missing=True)
         )
         if not has_main_anchor:
             return False
@@ -293,7 +294,15 @@ class MainPage(BasePage):
                         else:
                             self.back(prefer_ui=False, timeout=0.2)
                 else:
-                    self.back(timeout=0.2)
+                    # 若当前停留在好友/群聊/通话等底栏展开页，优先点击右下角“聊天”按钮一步切回消息主页，避免系统 Back 误退后台
+                    collapse_btn = self.find_element(
+                        HomeLocator.COLLAPSE_MENU, timeout=0.15, raise_exception=False, expect_missing=True
+                    )
+                    if collapse_btn is not None:
+                        self.click_element(collapse_btn, desc="Android 底部返回聊天按钮")
+                        time.sleep(0.2)
+                    else:
+                        self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [StateHealer] 平滑第 {step + 1} 次退回已成功归位主页面 (零闪烁)")
                     return True

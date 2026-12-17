@@ -8,8 +8,14 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
     # 顶部左上角菜单
     LEFT_MENU = (AppiumBy.ID, f'{PACKAGE_ID}/iv_menu')
 
-    # 顶部中间标题
-    MIDDLE_TITLE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_state')
+    # 顶部中间标题（兼容消息主页 tv_state、好友页 tv_title、通话页 tv_all_calls 与群聊页 title_bar 内无 ID 标题）
+    MIDDLE_TITLE = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/tv_state"'
+        f' or @resource-id="{PACKAGE_ID}/tv_title"'
+        f' or @resource-id="{PACKAGE_ID}/tv_all_calls"]'
+        f' | //*[@resource-id="{PACKAGE_ID}/title_bar"]//android.widget.TextView',
+    )
 
     # 顶部右上角菜单 + 按钮
     RIGHT_MENU = (AppiumBy.ID, f'{PACKAGE_ID}/iv_plus')
@@ -23,8 +29,8 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
     # 底部
     BOTTOM_ID = f'{PACKAGE_ID}/compose_bottom_bar'
     BOTTOM = (AppiumBy.ID, BOTTOM_ID)
-    # 底部搜索
-    SEARCH = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("搜索")')
+    # 底部搜索入口（限定在 compose_bottom_bar 内，防止误点会话列表中同名文本）
+    SEARCH = (AppiumBy.XPATH, f'//*[@resource-id="{BOTTOM_ID}"]//android.widget.EditText')
     SEARCH_INPUT = (AppiumBy.CLASS_NAME, "android.widget.EditText")           # 搜索输入框
     # SEARCH_INPUT = (AppiumBy.XPATH, "//android.widget.EditText[.//android.widget.TextView[@text='搜索']]")
     SEARCH_CLEAR = (AppiumBy.ACCESSIBILITY_ID, "清除")                        # 搜索清除按钮（Compose 原生 content-desc）
@@ -38,23 +44,55 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
     SEARCH_RESULT_LIST = (AppiumBy.ID, SEARCH_RESULT_LIST_ID)                 # 搜索结果列表容器
 
 
-    # 底部展开聊天类型菜单
-    EXPAND_MENU = (AppiumBy.XPATH,
-                   f'//*[@resource-id="{BOTTOM_ID}"]/android.view.View/android.view.View[2]')
-    # 好友
-    FRIEND = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("好友")')
-    # 群聊
-    GROUP = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("群主")')
-    # 动态
-    DYNAMIC = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().description("动态")')
+    # 底部展开聊天类型菜单（优先匹配新版原生底部栏右侧可点击按钮，并兼容旧版 Compose 结构）
+    EXPAND_MENU = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{BOTTOM_ID}"]/android.widget.LinearLayout'
+        f'/android.widget.FrameLayout[not(.//android.widget.EditText)]'
+        f'/android.widget.FrameLayout[@clickable="true"]'
+        f' | //*[@resource-id="{BOTTOM_ID}"]/android.view.View/android.view.View[2]',
+    )
+    # 底部收起/返回聊天按钮（展开态右侧可点击容器，图标 content-desc="聊天"）
+    COLLAPSE_MENU = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{BOTTOM_ID}"]//android.widget.FrameLayout[@clickable="true" '
+        f'and .//android.widget.ImageView[@content-desc="聊天"]]',
+    )
+    # 好友（限定底栏内可点击 Tab 容器，并兼容旧版 Compose 结构）
+    FRIEND = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{BOTTOM_ID}"]//android.widget.LinearLayout[@clickable="true" '
+        f'and (.//android.widget.TextView[@text="好友"] or .//android.widget.ImageView[@content-desc="好友"])]'
+        f' | //*[@resource-id="{BOTTOM_ID}"]/android.view.View//*[@content-desc="好友"]',
+    )
+    # 群聊（新版文案为"群聊"，限定底栏内可点击 Tab 容器，并兼容旧版"群主"）
+    GROUP = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{BOTTOM_ID}"]//android.widget.LinearLayout[@clickable="true" '
+        f'and (.//android.widget.TextView[@text="群聊"] or .//android.widget.ImageView[@content-desc="群聊"])]'
+        f' | //*[@resource-id="{BOTTOM_ID}"]/android.view.View//*[@content-desc="群聊" or @content-desc="群主"]',
+    )
+    # 通话（新版底栏第 3 个页签，对齐 iOS TELL）
+    TELL = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{BOTTOM_ID}"]//android.widget.LinearLayout[@clickable="true" '
+        f'and (.//android.widget.TextView[@text="通话"] or .//android.widget.ImageView[@content-desc="通话"])]',
+    )
+    # 动态（新版已迁移至好友页顶部 ll_friend_moments，同时兼容旧版底栏 content-desc="动态"）
+    DYNAMIC = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/ll_friend_moments" or @content-desc="动态"]',
+    )
 
-    # 动态未读消息红点
+    # 动态未读消息红点（兼容旧版数字角标与新版好友页动态红点/最新动态头像）
     DYNAMIC_UNREAD_MSG = (AppiumBy.XPATH, f'//*[@content-desc="动态"]/following-sibling::android.view.View/android.widget.TextView')
+    DYNAMIC_NEW_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/iv_moment_latest_avatar')
+    MOMENTS_RED_DOT = (AppiumBy.ID, f'{PACKAGE_ID}/view_moments_red_dot')
 
 
     # 好友页面
-    LL_FRIEND_MOMENTS = (AppiumBy.ID, f'{PACKAGE_ID}/ll_friend_moments')    # 朋友圈
-    FRIEND_MOMENTS = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("好友动态")')
+    LL_FRIEND_MOMENTS = (AppiumBy.ID, f'{PACKAGE_ID}/ll_friend_moments')    # 朋友圈/好友动态可点击行容器
+    FRIEND_MOMENTS = LL_FRIEND_MOMENTS
     NEW_FRIEND = (AppiumBy.ID, f'{PACKAGE_ID}/ll_new_friends')              # 新的朋友容器
     NEW_FRIEND_IV = (AppiumBy.ID, f'{PACKAGE_ID}/new_friends_iv')           # 新的朋友图标
     NEW_FRIEND_TV = (AppiumBy.ID, f'{PACKAGE_ID}/new_friends_tv')           # 新的朋友文本
@@ -65,9 +103,83 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
     # 分组管理下的分类标签
     CATEGORY_MANAGER_ROOT_ID = f"{PACKAGE_ID}/ll_category"
     CATEGORY_MANAGER = (AppiumBy.ID, CATEGORY_MANAGER_ROOT_ID)                  # 分组管理容器
-    CATEGORY_MANAGER_IV = (AppiumBy.ID, f'{PACKAGE_ID}/category_manager_iv')    # 分组管理图标
+    CATEGORY_MANAGER_IV = (AppiumBy.XPATH, f'//*[@resource-id="{CATEGORY_MANAGER_ROOT_ID}"]/android.widget.ImageView')  # 分组管理图标
     # 分组管理名称
-    CATEGORY_MANAGER_TV = (AppiumBy.XPATH, f'//*[@resource-id="{CATEGORY_MANAGER_ROOT_ID}"]//android.widget.TextView')        # 分组管理文本
+    CATEGORY_MANAGER_TV = (AppiumBy.XPATH, f'//*[@resource-id="{CATEGORY_MANAGER_ROOT_ID}"]//android.widget.TextView')  # 分组管理文本
+    # 好友列表容器
+    CONTACT_LIST_ID = f"{PACKAGE_ID}/rv_contact"
+    CONTACT_LIST = (AppiumBy.ID, CONTACT_LIST_ID)
+
+    # 群聊页面元素 (Group Tab Page，对照 Android 真机 XML 校准并与 iOS/鸿蒙命名对齐)
+    GROUP_CREATE_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/group_new")                         # 右上角发起群聊图标按钮
+    GROUP_SEARCH_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/group_search_input")              # 群聊页搜索框（搜索群名称/群ID）
+    GROUP_TAB_LAYOUT_ID = f"{PACKAGE_ID}/group_tab_layout"
+    GROUP_TAB_CATEGORY = (                                                              # 分类页签：分组
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_TAB_LAYOUT_ID}"]/android.widget.TextView[starts-with(@text, "分组")]',
+    )
+    GROUP_TAB_CREATED = (                                                               # 分类页签：创建 / 我创建
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_TAB_LAYOUT_ID}"]/android.widget.TextView[contains(@text, "创建")]',
+    )
+    GROUP_TAB_MANAGED = (                                                               # 分类页签：管理 / 我管理
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_TAB_LAYOUT_ID}"]/android.widget.TextView[contains(@text, "管理")]',
+    )
+    GROUP_TAB_JOINED = (                                                                # 分类页签：加入 / 我加入
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_TAB_LAYOUT_ID}"]/android.widget.TextView[contains(@text, "加入")]',
+    )
+    GROUP_LIST_ID = f"{PACKAGE_ID}/rv_group"
+    GROUP_LIST = (AppiumBy.ID, GROUP_LIST_ID)                                           # 群聊列表容器
+    GROUP_ITEM = (                                                                      # 单个群聊可点击卡片
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_LIST_ID}"]/android.view.ViewGroup[@clickable="true"]',
+    )
+    GROUP_ITEM_NAME = (                                                                 # 群聊卡片名称
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/friend_name"]',
+    )
+    GROUP_ITEM_MEMBER_COUNT = (                                                         # 群聊卡片人数
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/tv_count"]',
+    )
+    GROUP_ITEM_ID = (                                                                   # 群聊卡片群ID
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{GROUP_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/tv_id"]',
+    )
+
+    # 通话页面元素 (Call Tab Page，对照 Android 真机 XML 校准并与 iOS 命名对齐)
+    CALL_TAB_ALL = (AppiumBy.ID, f"{PACKAGE_ID}/tv_all_calls")                          # 顶部页签：所有通话
+    CALL_TAB_MISSED = (AppiumBy.ID, f"{PACKAGE_ID}/tv_missed_calls")                    # 顶部页签：未接通话
+    CALL_ADD_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/btn_add_call")                          # 左上角发起通话按钮
+    CALL_CLEAR_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/btn_clear_calls")                     # 右上角清空通话记录按钮
+    CALL_SEARCH_ENTRY = (                                                               # 通话页顶部搜索框（限定容器避免与选人页冲突）
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/call_record_search_container"]//*[@resource-id="{PACKAGE_ID}/et_search"]',
+    )
+    CALL_LIST_ID = f"{PACKAGE_ID}/rv_call_records"
+    CALL_LIST = (AppiumBy.ID, CALL_LIST_ID)                                             # 通话记录列表容器
+    CALL_ITEM = (                                                                       # 单条通话记录可点击卡片
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{CALL_LIST_ID}"]/android.widget.FrameLayout[@clickable="true"]',
+    )
+    CALL_ITEM_NAME = (                                                                  # 通话记录联系人名称
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{CALL_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/tv_name"]',
+    )
+    CALL_ITEM_STATUS = (                                                                # 通话记录状态/时长描述
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{CALL_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/tv_description"]',
+    )
+    CALL_ITEM_TIME = (                                                                  # 通话记录时间
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{CALL_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/tv_time"]',
+    )
+    CALL_ITEM_DETAIL_BTN = (                                                            # 通话记录右侧详情按钮
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{CALL_LIST_ID}"]//*[@resource-id="{PACKAGE_ID}/iv_info"]',
+    )
     
 
 
@@ -156,7 +268,8 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
 
     # 会话封禁状态 - 待完善
     # 会话发送消息状态=发送中，待完善
-    # 会话发送消息状态=发送失败，待完善
+    # 会话发送消息状态=发送失败图标
+    CONVERSATION_SEND_FAILED = (AppiumBy.ID, f"{PACKAGE_ID}/iv_msg_send_failed")
 
 
     # 首次登录主页引导弹窗（选择你偏好的首页布局）
@@ -186,32 +299,48 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
                 f' and .//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]]'
                 f'//*[@resource-id="{cls.CONVERSATION_CONTENT_ID}"]')
 
-    # 通过会话名称获取它的会话的定位 反向定位 //*[@text="奥利奥利奥利奥"]/ancestor::*[@resource-id="com.santiaotalk.im:id/cl_item"]
+    # 通过会话名称精确获取对应的会话整行容器（限定 tv_name 及其子节点，兼容 VIP 昵称容器且避免误命中 tv_message）
     @classmethod
-    def get_session_by_name(cls, name: str):
-        return (AppiumBy.XPATH,
-                f'//*[@text="{name}"]/ancestor::*[@resource-id="{cls.CONVERSATION_ID}"]')
-    
+    def get_session_by_name(cls, name: str) -> tuple[str, str]:
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
+            f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]',
+        )
+
     # 精确获取某一个会话的停用状态
     @classmethod
-    def get_disable_by_name(cls, name: str):
-        return (AppiumBy.XPATH, 
-                f'//*[@resource-id="{cls.CONVERSATION_ID}" and .//*[@text="{name}"]]'
-                f'//*[@resource-id="{cls.PACKAGE_ID}/iv_deactivate"]')
+    def get_disable_by_name(cls, name: str) -> tuple[str, str]:
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
+            f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]'
+            f'//*[@resource-id="{cls.PACKAGE_ID}/iv_deactivate"]',
+        )
 
     # 精确获取某一个会话的未读消息数
     @classmethod
-    def get_unread_count_by_name(cls, name: str):
-        return (AppiumBy.XPATH, 
-                f'//*[@resource-id="{cls.CONVERSATION_ID}" and .//*[@text="{name}"]]'
-                f'//*[@resource-id="{cls.PACKAGE_ID}/fb_msg_unread_count"]/android.widget.TextView')
+    def get_unread_count_by_name(cls, name: str) -> tuple[str, str]:
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
+            f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]'
+            f'//*[@resource-id="{cls.PACKAGE_ID}/fb_msg_unread_count"]/android.widget.TextView',
+        )
 
     # 精确获取某一个会话的消息阅读状态 (未读/已读)
     @classmethod
-    def get_read_status_by_name(cls, name: str):
-        return (AppiumBy.XPATH, 
-                f'//*[@resource-id="{cls.CONVERSATION_ID}" and .//*[@text="{name}"]]'
-                f'//*[@resource-id="{cls.PACKAGE_ID}/tvIsRead"]')
+    def get_read_status_by_name(cls, name: str) -> tuple[str, str]:
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
+            f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]'
+            f'//*[@resource-id="{cls.PACKAGE_ID}/tvIsRead"]',
+        )
 
     # 获取某一个聊天密码输入框
     @classmethod
@@ -230,11 +359,39 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
                 f'//*[@resource-id="{cls.CONVERSATION_ID}" and .//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and contains(@text, "{name}")]]'
                 f'//*[@resource-id="{cls.CONVERSATION_USER_NAME_ID}"]')
 
-    # 好友页面：按好友昵称精确获取好友条目
+    # 好友页面：按好友昵称精确获取好友条目（限定在 rv_contact 内，兼容 VIP 昵称容器）
     @classmethod
     def get_contact_by_name(cls, name: str) -> tuple[str, str]:
         """好友页面按昵称定位好友条目"""
-        return (AppiumBy.XPATH, f'//*[@resource-id="{cls.PACKAGE_ID}/tv_name" and @text="{name}"]')
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONTACT_LIST_ID}"]'
+            f'//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' | //*[@resource-id="{cls.CONTACT_LIST_ID}"]'
+            f'//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"]',
+        )
+
+    # 好友页面：UiAutomator2 原生容器内滚动直达目标好友（单次驱动请求完成全表查找并自动触底停止）
+    @classmethod
+    def get_contact_scroll_locator(cls, name: str, max_swipes: int = 25) -> tuple[str, str]:
+        """好友页面通过 UiScrollable 在 rv_contact 容器内原生滚动定位指定昵称好友"""
+        safe_name = name.replace("\\", "\\\\").replace('"', '\\"')
+        return (
+            AppiumBy.ANDROID_UIAUTOMATOR,
+            f'new UiScrollable(new UiSelector().resourceId("{cls.CONTACT_LIST_ID}"))'
+            f'.setMaxSearchSwipes({max_swipes})'
+            f'.scrollIntoView(new UiSelector().text("{safe_name}"))',
+        )
+
+    # 群聊页面：按群名称精确获取群聊条目（限定在 rv_group 内，兼容 VIP/嵌套节点）
+    @classmethod
+    def get_group_by_name(cls, name: str) -> tuple[str, str]:
+        """群聊页面按群名称精准定位群聊条目"""
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.GROUP_LIST_ID}"]'
+            f'//*[@resource-id="{cls.PACKAGE_ID}/friend_name" and @text="{name}"]',
+        )
 
 
 # =========================================================================
@@ -245,7 +402,7 @@ from locators.home.home_locator_hos import _HomeLocatorHos
 from locators.home.home_locator_ios import _HomeLocatorIos
 
 
-class HomeLocator(_HomeLocatorAndroid, _HomeLocatorIos, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
+class HomeLocator(_HomeLocatorIos, _HomeLocatorAndroid, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端主页与会话列表定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _HomeLocatorAndroid

@@ -5,7 +5,6 @@ from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
-from pages.common.contact_select_page import ContactSelectPage
 from strategy.chat.chat_strategy import PRIVATE_USER1
 
 
@@ -23,7 +22,6 @@ class BaseSmokeContacts:
         self.homePage = HomePage(driver_sender)
         self.addFriendPage = AddFriendPage(driver_sender)
         self.contactDetailPage = ContactDetailPage(driver_sender)
-        self.contactSelectPage = ContactSelectPage(driver_sender)
         yield
         try:
             self.mainPage.go_to_main_page()
@@ -77,7 +75,7 @@ class TestSmokeContacts(BaseSmokeContacts):
             self.homePage.click_friend()
             assert self.homePage.wait_for_friend_page_load(timeout=8), '❌ 未能在 8s 内成功进入通讯录好友页面'
         with allure.step(f'2. 在好友列表中定位并点击指定好友: {friend_name}'):
-            click_res = self.contactSelectPage.click_contact_by_name(friend_name, search=False, raise_exception=False)
+            click_res = self.homePage.click_contact_by_name(friend_name)
             assert click_res, f'❌ 通讯录列表中未能找到并点击好友: {friend_name}'
         with allure.step('3. 验证进入好友资料详情页且基础信息完整展示'):
             assert self.contactDetailPage.wait_for_detail_page_load(timeout=8), '❌ 点击好友项后未能在 8s 内进入好友资料详情页'

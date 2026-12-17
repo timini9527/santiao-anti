@@ -846,25 +846,225 @@ class HomePage(BasePage):
         logger.info(f"{LogIcon.ACTION} 🆕 [Action - Home] 分组管理 - 点击分组管理")
         self.click(HomeLocator.CATEGORY_MANAGER_TV)
 
-    # 好友页面 - 根据好友姓名点击好友项进入资料详情
-    def click_contact_by_name(self, name: str) -> bool:
+    # 好友页面 - 确保目标好友条目处于安全可视区域（避开底部悬浮底栏与顶部标题栏遮挡）
+    def _ensure_contact_in_safe_viewport(
+        self,
+        elem: WebElement,
+        name: str,
+        locator: tuple[str, str],
+    ) -> WebElement:
+        """若目标好友被底部悬浮底栏或顶部导航栏遮挡，在列表安全中轴微调滑动并重新获取元素。"""
+        window_size = self.get_window_size_cached()
+        screen_w = int(window_size.get("width", 1080))
+        screen_h = int(window_size.get("height", 2000))
+        # 滑动 X 轴取屏幕 45% 处，远离右侧字母索引条 slider_index_bar 防误触
+        center_x = int(screen_w * 0.45)
+
+        bottom_bar = self.find_element(
+            HomeLocator.COLLAPSE_MENU, timeout=0.3, raise_exception=False, expect_missing=True
+        ) or self.find_element(
+            HomeLocator.BOTTOM, timeout=0.3, raise_exception=False, expect_missing=True
+        )
+        bottom_bar_y = self.get_element_rect(bottom_bar).get("y", 0) if bottom_bar else 0
+        safe_bottom_y = (bottom_bar_y - 24) if bottom_bar_y > 0 else int(screen_h * 0.80)
+
+        top_bar = self.find_element(
+            HomeLocator.MIDDLE_TITLE, timeout=0.3, raise_exception=False, expect_missing=True
+        )
+        if top_bar:
+            top_rect = self.get_element_rect(top_bar)
+            safe_top_y = int(top_rect.get("y", 0) + top_rect.get("height", 0) + 12)
+        else:
+            safe_top_y = int(screen_h * 0.12)
+
+        current_elem = elem
+        for _ in range(2):
+            rect = self.get_element_rect(current_elem)
+            elem_top = int(rect.get("y", 0))
+            elem_bottom = elem_top + int(rect.get("height", 0))
+            if elem_bottom <= safe_bottom_y and elem_top >= safe_top_y:
+                return current_elem
+
+            if elem_bottom > safe_bottom_y:
+                logger.info(
+                    f"{LogIcon.ACTION} 好友【{name}】靠近/被底部悬浮栏遮挡 "
+                    f"(Bottom: {elem_bottom} > Safe: {safe_bottom_y})，向上微调露出..."
+                )
+                self.swipe(center_x, int(screen_h * 0.68), center_x, int(screen_h * 0.38), duration=350)
+            else:
+                logger.info(
+                    f"{LogIcon.ACTION} 好友【{name}】靠近/被顶部导航栏遮挡 "
+                    f"(Top: {elem_top} < Safe: {safe_top_y})，向下微调露出..."
+                )
+                self.swipe(center_x, int(screen_h * 0.38), center_x, int(screen_h * 0.68), duration=350)
+
+            refreshed = self.find_element(locator, timeout=1.0, raise_exception=False, expect_missing=True)
+            if refreshed is None:
+                return current_elem
+            new_top = int(self.get_element_rect(refreshed).get("y", 0))
+            current_elem = refreshed
+            if new_top == elem_top:
+                # 列表已触底/触顶无法继续移动，直接停止微调
+                break
+
+        return current_elem
+
+    # 好友页面 - iOS 两段式 WDA 极速滚动查找（屏外已实例化节点一步直达 + 懒加载拖拽与末尾 Cell 轻量触底）
+    def _scroll_to_contact_ios(
+        self,
+        name: str,
+        visible_locator: tuple[str, str],
+        max_swipes: int = 20,
+    ) -> Optional[WebElement]:
         """
-        好友页面 - 根据好友姓名点击好友项进入资料详情
-        Args:
-            name: 好友姓名/昵称
-        Returns:
-            bool: 是否操作成功
+        iOS 好友列表两段式极速滚动查找：
+        1. 第 1 段：探测已被 UITableView 实例化但在视口外的节点，命中则调用 WDA mobile: scrollToElement 一步直达；
+        2. 第 2 段：真懒加载未创建时，在 CONTACT_LIST 区域内用 mobile: dragFromToForDuration（无惯性）滚动，
+           每轮仅做 1 次零轮询快查与末尾可见 Cell 轻量触底指纹比对，避免遍历全表与 page_source。
+        """
+        # 第 1 段：屏外已实例化节点直达
+        any_vis_locator = HomeLocator.get_contact_by_name(name, visible_only=False)
+        present_elems = self.find_elements(
+            any_vis_locator,
+            condition="presence",
+            timeout=0.1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if present_elems:
+            try:
+                logger.info(f"{LogIcon.ACTION} [iOS] 命中屏外已实例化好友节点【{name}】，调用 mobile: scrollToElement 一步直达...")
+                self.driver.execute_script("mobile: scrollToElement", {"elementId": present_elems[0].id})
+                time.sleep(0.15)
+                visible_elems = self.find_elements(
+                    visible_locator, timeout=0.3, raise_exception=False, expect_missing=True
+                )
+                if visible_elems:
+                    return visible_elems[0]
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
+            except Exception as err:
+                logger.debug(f"{LogIcon.WARN} [iOS] mobile: scrollToElement 未直接生效，降级容器拖拽查找: {err}")
+
+        # 第 2 段：懒加载长列表原生拖拽查找
+        logger.info(f"{LogIcon.ACTION} [iOS] 启动两段式容器拖拽查找好友【{name}】(最多 {max_swipes} 次)...")
+        window_size = self.get_window_size_cached()
+        screen_w = float(window_size.get("width", 390))
+        screen_h = float(window_size.get("height", 844))
+
+        container = self.find_element(
+            HomeLocator.CONTACT_LIST, timeout=0.5, raise_exception=False, expect_missing=True
+        )
+        if container is not None:
+            rect = self.get_element_rect(container)
+            x = float(rect.get("x", 0))
+            y = float(rect.get("y", 0))
+            w = float(rect.get("width", screen_w))
+            h = float(rect.get("height", screen_h))
+            drag_x = round(x + w * 0.45, 1)
+            # 起点上限收口在 75% 屏高以内，避开底部悬浮 TabBar；终点保留顶栏安全边距
+            from_y = round(min(y + h * 0.72, screen_h * 0.75), 1)
+            to_y = round(max(y + h * 0.25, screen_h * 0.18), 1)
+        else:
+            drag_x = round(screen_w * 0.45, 1)
+            from_y = round(screen_h * 0.72, 1)
+            to_y = round(screen_h * 0.25, 1)
+
+        last_tail_sig: tuple[str, int] | None = None
+        for step in range(max_swipes):
+            tail_elems = self.find_elements(
+                HomeLocator.CONTACT_LAST_VISIBLE_ITEM,
+                timeout=0.1,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            current_tail_sig: tuple[str, int] | None = None
+            if tail_elems:
+                tail_text = self.read_element_attr(tail_elems[0], "text").strip()
+                tail_y_bucket = int(self.get_element_rect(tail_elems[0]).get("y", 0)) // 20
+                if tail_text:
+                    current_tail_sig = (tail_text, tail_y_bucket)
+            if step > 0 and current_tail_sig is not None and current_tail_sig == last_tail_sig:
+                logger.info(f"{LogIcon.WARN} [iOS] 好友列表末尾项无变化 ({current_tail_sig[0]})，已触底提前终止查找: {name}")
+                break
+            last_tail_sig = current_tail_sig
+
+            self.driver.execute_script(
+                "mobile: dragFromToForDuration",
+                {
+                    "fromX": drag_x,
+                    "fromY": from_y,
+                    "toX": drag_x,
+                    "toY": to_y,
+                    "duration": 0.35,
+                },
+            )
+            time.sleep(0.15)
+
+            matched = self.find_elements(
+                visible_locator, timeout=0.1, raise_exception=False, expect_missing=True
+            )
+            if matched:
+                logger.info(f"{LogIcon.SUCCESS} [iOS] 拖拽第 {step + 1} 次找到好友: {name}")
+                return matched[0]
+
+        return None
+
+    # 好友页面 - 根据好友姓名滚动查找并点击进入资料详情
+    def click_contact_by_name(self, name: str, max_swipes: int = 20, timeout: float = 1.0) -> bool:
+        """
+        好友页面 - 根据好友姓名查找并点击进入资料详情（支持超首屏好友自动滚动与底栏防遮挡）：
+        1. 优先瞬时快查当前首屏；
+        2. 未命中时：Android 走 UiScrollable 容器内单次原生滚动直达，iOS 走两段式 WDA 极速滚法，鸿蒙走容器内滚动 + 触底即停；
+        3. 点击前校验底部悬浮栏/顶栏遮挡并自动微调至安全可视区。
         """
         logger.info(f"{LogIcon.FIND} 👤 [Action - Home] 好友页面 - 准备查找并点击好友: {name}")
         locator = HomeLocator.get_contact_by_name(name)
         try:
-            self.click(locator, timeout=5)
+            elem = self.find_element(locator, timeout=timeout, raise_exception=False, expect_missing=True)
+
+            if elem is None:
+                if self._platform_name == "android":
+                    logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，触发 Android UiScrollable 原生滚动查找...")
+                    scroll_locator = HomeLocator.get_contact_scroll_locator(name, max_swipes=max_swipes)
+                    elem = self.find_element(
+                        scroll_locator, timeout=1.0, raise_exception=False, expect_missing=True
+                    )
+                elif self._platform_name == "ios":
+                    elem = self._scroll_to_contact_ios(name, locator, max_swipes=max_swipes)
+                else:
+                    logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，启动容器内滚动查找 (最多 {max_swipes} 次)...")
+                    container = self.find_element(
+                        HomeLocator.CONTACT_LIST, timeout=1.0, raise_exception=False, expect_missing=True
+                    )
+                    last_sig = ""
+                    for step in range(max_swipes):
+                        is_changed, last_sig = self.is_element_source_changed(HomeLocator.CONTACT_LIST, last_sig)
+                        if step > 0 and not is_changed:
+                            logger.info(f"{LogIcon.WARN} 好友列表已触底，提前终止查找: {name}")
+                            break
+                        if container is not None:
+                            self.swipe_on_element(container, slid_type="up", duration=350)
+                        else:
+                            self.swipe_page(slid_type="up", duration=350, times=1)
+                        time.sleep(0.2)
+                        elem = self.find_element(locator, timeout=0.5, raise_exception=False, expect_missing=True)
+                        if elem is not None:
+                            logger.info(f"{LogIcon.SUCCESS} 滑动第 {step + 1} 次找到好友: {name}")
+                            break
+
+            if elem is None:
+                logger.error(f"{LogIcon.FAIL} 好友页面 - 滚动查找后仍未找到好友项: {name}")
+                return False
+
+            safe_elem = self._ensure_contact_in_safe_viewport(elem, name, locator)
+            self.click_element(safe_elem, desc=f"好友 {name}")
             logger.info(f"{LogIcon.SUCCESS} 👤 [Action - Home] 好友页面 - 找到并点击好友成功: {name}")
             return True
         except FATAL_DRIVER_EXCEPTIONS:
             raise
         except Exception as e:
-            logger.error(f"{LogIcon.FAIL} 好友页面 - 未找到好友项: {name}, 错误: {e}")
+            logger.error(f"{LogIcon.FAIL} 好友页面 - 查找或点击好友项失败: {name}, 错误: {e}")
             return False
 
     

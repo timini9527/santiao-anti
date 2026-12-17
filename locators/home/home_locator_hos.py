@@ -130,6 +130,7 @@ class _HomeLocatorHos(_CommonLocatorHos):
     CATEGORY_MANAGER = (AppiumBy.XPATH, "//NavDestinationContent//Row[@clickable='true' and Text[@text='分组管理']]")  # 分组管理整行容器
     CATEGORY_MANAGER_IV = (AppiumBy.XPATH, "//NavDestinationContent//Row[Text[@text='分组管理']]/Image[1]")            # 分组管理左侧图标
     CATEGORY_MANAGER_TV = HosBy.type_text("Text", "分组管理")                                                          # 分组管理文本
+    CONTACT_LIST = HosBy.type_only("List")                                                                             # 好友列表容器
 
     # --------------------------------------------------------------------------
     # 3.6 群聊页面元素 (Group Tab Page，对照真机 XML 校准)
