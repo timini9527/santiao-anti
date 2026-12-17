@@ -6,12 +6,7 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     """Android 平台通用好友/群聊选择组件定位器"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 顶部导航栏
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                     # 返回按钮
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                           # 页面标题 (如: 选择好友)
-    TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN                 # 确定按钮
-    
-    # 搜索框
+    # 搜索框 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 _CommonLoactroAndroid)
     SEARCH_EDIT = (AppiumBy.ID, f"{PACKAGE_ID}/et_search")          # 搜索输入框
     SEARCH_CLEAR = (AppiumBy.ID, f"{PACKAGE_ID}/iv_clear_search")   # 搜索清除按钮
     SEARCH_ICON = (AppiumBy.ID, f"{PACKAGE_ID}/iv_search_icon")     # 搜索图标
@@ -27,14 +22,8 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     CONTACT_NAME_ID = f"{PACKAGE_ID}/tv_name"
     CONTACT_NAME = (AppiumBy.ID, CONTACT_NAME_ID)                   # 好友姓名/群名称
 
-    # 右侧索引栏
+    # 右侧索引栏 (二次弹窗容器/标题/确认/取消直接继承 _CommonLoactroAndroid.DIALOG_*)
     INDEX_BAR = (AppiumBy.ID, f"{PACKAGE_ID}/slider_index_bar")     # 字母索引栏 (A-Z)
-
-    # 二次弹窗容器
-    SECOND_DIALOG_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/content")            # 二次弹窗容器
-    SECOND_DIALOG_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_dialog_title")        # 二次弹窗标题
-    SECOND_DIALOG_CANCEL_BUTTON = _CommonLoactroAndroid.DIALOG_CANCEL_BTN       # 二次弹窗取消按钮
-    SECOND_DIALOG_CONFIRM_BUTTON = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN     # 二次弹窗确认按钮
 
     
     # 转发页面
@@ -91,8 +80,8 @@ from locators.common.contact_select_locator_ios import _ContactSelectLocatorIos
 
 
 class ContactSelectLocator(
-    _ContactSelectLocatorIos,
     _ContactSelectLocatorAndroid,
+    _ContactSelectLocatorIos,
     _ContactSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

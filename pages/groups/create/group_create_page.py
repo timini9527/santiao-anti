@@ -17,7 +17,7 @@ class GroupCreatePage(GroupSettingPage):
     def click_edit_to_next(self) -> None:
         """点击进入好友选择页-下一步"""
         logger.info(f"{LogIcon.ACTION} GroupCreatePage 群详情页 - 点击【进入好友选择页-下一步】")
-        self.click(_GroupCreateLocator.EDIT_TO_IV)
+        self.click(_GroupCreateLocator.TOP_IV_ACTION_BTN)
         time.sleep(0.5)
     
     # 获取未勾选的好友

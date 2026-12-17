@@ -3,24 +3,17 @@ from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 """ 个人详情信息页面 """
-class _PersonalLocator:
+class _PersonalLocator(CommonLocator):
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 公用编辑框、清空和完成按钮
-    # EDIT = (AppiumBy.ID, f'{PACKAGE_ID}/edit_email')   # 编辑
+    # 公用清空按钮 (TOP_IV_ACTION_BTN / TOP_IV_BACK_BTN / TV_CONFIRM_BTN 直接继承 CommonLocator)
     CLEAR = (AppiumBy.ID, f'{PACKAGE_ID}/btn_clear')   # 清空
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN   # 完成按钮
 
     # 个人详情页的列表容器
     RECYCLER_DETAIL_VIEW = (AppiumBy.ID, f'{PACKAGE_ID}/recycler_detail_view')
     # 详情页背景图片
     DETAIL_IV_BG = (AppiumBy.ID, f'{PACKAGE_ID}/detail_iv_bg')
-    
-
-    # 返回按钮
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN
-    ACTION_DETAIL_BACK = (AppiumBy.ID, f'{PACKAGE_ID}/action_detail_back')
 
     # 头像
     ME_INFO = (AppiumBy.ID, f'{PACKAGE_ID}/detail_iv_avatar')
@@ -43,7 +36,6 @@ class _PersonalLocator:
     # 三条ID
     ME_ST_ID_TEXT = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("三条ID")')
     ME_ST_ID = (AppiumBy.ID, f'{PACKAGE_ID}/my_id')
-    ME_ST_ID_CONFIRM = CommonLocator.TV_CONFIRM_BTN
 
 
     # 我的二维码

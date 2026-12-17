@@ -15,19 +15,7 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
 
     # 顶部导航栏与二次弹窗公共映射
-    TOP_IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE
-    TOP_IV_ACTION_BTN = _CommonLocatorIos.TOP_IV_ACTION_BTN
-    IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN
-    TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE
-    TV_FB_ACTION = _CommonLocatorIos.TOP_IV_CONFIRM_BTN
-
-    SECOND_DIALOG_CONTAINER = _CommonLocatorIos.DIALOG_CONTAINER
-    SECOND_DIALOG_TITLE = _CommonLocatorIos.DIALOG_CONFIRM_TITLE
-    SECOND_DIALOG_CANCEL_BUTTON = _CommonLocatorIos.DIALOG_CANCEL_BTN
-    SECOND_DIALOG_CONFIRM_BUTTON = _CommonLocatorIos.DIALOG_CONFIRM_BTN
-
-    # 创建新的会话入口
+    # 创建新的会话入口 (顶栏与二次弹窗容器/标题/确认/取消直接继承 _CommonLocatorIos)
     CREATE_NEW_CONVERSATION = (AppiumBy.ACCESSIBILITY_ID, "创建新的会话")
 
     # 搜索框
@@ -51,33 +39,33 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
     )
     RECYCLER_VIEW = CONTACT_LIST_RV
 
-    # 好友条目元素
+    # 好友条目元素 (限定 visible == 1 过滤屏外缓存 Cell)
     CONTACT_FIRST_CHAR = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable/XCUIElementTypeOther/XCUIElementTypeStaticText",
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeOther[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`]",
     )
     CONTACT_CHECK = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCell/XCUIElementTypeButton",
+        "**/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeButton[`visible == 1`]",
     )
     CONTACT_AVATAR = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCell/XCUIElementTypeImage",
+        "**/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeImage[`visible == 1`]",
     )
     CONTACT_ITEM_ROW = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable/XCUIElementTypeCell",
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
     )
     CONTACT_NAME_ID = "tv_name"
     CONTACT_NAME = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable/XCUIElementTypeCell/XCUIElementTypeStaticText",
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`]",
     )
 
-    # 右侧字母索引栏
+    # 右侧字母索引栏 (真机为包含字母 Button A~# 的 Other 容器)
     INDEX_BAR = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeOther' AND (name CONTAINS '索引' OR name CONTAINS 'index')",
+        AppiumBy.XPATH,
+        "//XCUIElementTypeOther[XCUIElementTypeButton[@name='#']]",
     )
 
     # 会话与转发页面
@@ -105,11 +93,11 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
 
     @classmethod
     def get_contact_by_name(cls, name: str) -> Tuple[str, str]:
-        """通过好友名称精确获取 iOS 好友条目定位器。"""
+        """通过好友名称精确获取 iOS 可见好友条目定位器。"""
         safe_name = str(name).replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (label == '{safe_name}' OR name == '{safe_name}')",
+            f"type == 'XCUIElementTypeStaticText' AND (label == '{safe_name}' OR name == '{safe_name}') AND visible == 1",
         )
 
     @classmethod

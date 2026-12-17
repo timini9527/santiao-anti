@@ -17,8 +17,7 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeButton' AND (name == 'BackButton' OR name BEGINSWITH 'navi back') AND visible == 1",
     )
-    TOP_IV_ACTION_BTN = _CommonLocatorIos.TOP_IV_ACTION_BTN                              # 右上角完成按钮
-    TOP_TV_TITLE = (                                                                     # 中间相册标题 (如“最近项目”)
+    TOP_TV_TITLE = (                                                                     # 中间相册标题 (如“最近项目”，TOP_IV_ACTION_BTN 直接继承 _CommonLocatorIos)
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeNavigationBar[`visible == 1`]/XCUIElementTypeStaticText[1]",
     )
@@ -26,7 +25,6 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeButton' AND name == '取消' AND visible == 1",
     )
-    TOP_TITLE_TEXT = TOP_TV_TITLE                                                        # 标题文本
     TOP_CATEGORY_FIRST_IMAGE = (                                                         # 分类列表首张缩略图
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeTable/XCUIElementTypeCell[1]/XCUIElementTypeImage[1]",
@@ -94,7 +92,6 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeScrollView[`visible == 1`]/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1`][1]",
     )
     TV_CONTENT = _CommonLocatorIos.DIALOG_CONFIRM_TITLE                                  # 超限弹窗内容
-    BTN_OK = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                        # 超限弹窗确认按钮
 
     # 定向过滤媒体定位器 (排除条件须用 XPath 并显式排除无 Button 的拍照格；正向匹配升级原生 Class Chain)
     _MEDIA_CELL_PREFIX = (

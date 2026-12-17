@@ -11,17 +11,7 @@ class _ContactSelectLocatorHos(_CommonLocatorHos):
     全面覆盖顶部导航、搜索过滤、联系人与群组列表流、勾选复选框、右侧字母索引及二次转发确认弹窗。
     """
 
-    # 顶部导航栏与二次弹窗公共映射
-    IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN          # 返回按钮
-    TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                # 标题
-    TV_FB_ACTION = _CommonLocatorHos.TOP_IV_CONFIRM_BTN      # 确定按钮
-    TOP_IV_ACTION_BTN = _CommonLocatorHos.TOP_IV_ACTION_BTN  # 右上角确定/操作按钮
-    SECOND_DIALOG_CONTAINER = _CommonLocatorHos.DIALOG_CONTAINER
-    SECOND_DIALOG_TITLE = _CommonLocatorHos.DIALOG_CONFIRM_TITLE
-    SECOND_DIALOG_CANCEL_BUTTON = _CommonLocatorHos.DIALOG_CANCEL_BTN
-    SECOND_DIALOG_CONFIRM_BUTTON = _CommonLocatorHos.DIALOG_CONFIRM_BTN
-
-    # 创建新的会话按钮 (原生 HypiumBy 文本直查)
+    # 创建新的会话按钮 (顶栏与二次弹窗容器/标题/确认/取消直接继承 _CommonLocatorHos)
     CREATE_NEW_CONVERSATION = HosBy.type_text("Text", "创建新的会话")
 
     # 创建会话-搜索框 (原生 TextInput 类型直查)
@@ -32,26 +22,30 @@ class _ContactSelectLocatorHos(_CommonLocatorHos):
     # 列表容器 List 列表 (原生 List 类型直查)
     CONTACT_LIST_RV = HosBy.type_only("List")
 
-    # 创建会话-好友条目元素（转发图片页面）
-    RECYCLER_VIEW = CONTACT_LIST_RV                                                                 # List 列表
-    CONTACT_FIRST_CHAR = (AppiumBy.XPATH, "//ListItemGroup/Text")                                   # 首字母排序字符
-    CONTACT_CHECK = (AppiumBy.XPATH, "//ListItem/Column/Row/Image")                                 # 勾选框
-    CONTACT_AVATAR = (AppiumBy.XPATH, "//ListItem/Column/Row//__Common__/Image")                    # 头像
-    CONTACT_ITEM_ROW = (AppiumBy.XPATH, "//ListItem/Column/Row")                                    # 单个好友行容器
+    # 创建会话-好友条目元素（兼容通讯录好友页 ListItem/Column/Row/Row/Text 与选择页 ListItem/Column/Row/Column/Row/Text，限定 NavDestinationContent 隔离软键盘）
+    RECYCLER_VIEW = CONTACT_LIST_RV                                                                                         # List 列表
+    CONTACT_FIRST_CHAR = (AppiumBy.XPATH, "//NavDestinationContent//ListItemGroup/Text")                                    # 首字母排序字符
+    CONTACT_CHECK = (AppiumBy.XPATH, "//NavDestinationContent//ListItem/Column/Row/Image")                                  # 勾选框
+    CONTACT_AVATAR = (AppiumBy.XPATH, "//NavDestinationContent//ListItem/Column/Row//__Common__/Image")                     # 头像
+    CONTACT_ITEM_ROW = (AppiumBy.XPATH, "//NavDestinationContent//ListItem/Column/Row")                                     # 单个好友行容器
     CONTACT_NAME_ID = "__ContactName__"
-    CONTACT_NAME = (AppiumBy.XPATH, "//ListItem/Column/Row/Column/Row/Text")                        # 好友姓名/群名称
+    CONTACT_NAME = (                                                                                                        # 好友姓名/群名称
+        AppiumBy.XPATH,
+        "//NavDestinationContent//ListItem/Column/Row/Column/Row/Text"
+        " | //NavDestinationContent//ListItem/Column/Row/Row/Text",
+    )
 
-    # 创建会话-右侧索引栏
-    INDEX_BAR = (AppiumBy.XPATH, "//NavDestinationContent/Stack/Column/Text")                       # 字母索引栏 (A-Z)
+    # 右侧字母索引栏 (锚定与 List 同级的 Stack/Column，兼容通讯录好友页与选择页)
+    INDEX_BAR = (AppiumBy.XPATH, "//NavDestinationContent//Stack[List]/Column/Text[@clickable='true']")                     # 字母索引栏 (A-Z / #)
 
     # 会话页面
-    CONVERSATION_NAME = (AppiumBy.XPATH, "//ListItem/Column/Row/Row/Text")                          # 会话名称
+    CONVERSATION_NAME = (AppiumBy.XPATH, "//NavDestinationContent//ListItem/Column/Row/Row/Text")                           # 会话名称
     # 转发页面
-    CREATE_GROUP = CONTACT_LIST_RV                                                                  # 创建群聊
+    CREATE_GROUP = CONTACT_LIST_RV                                                                                          # 创建群聊
     FRIEND_RV_ID = "__FriendRv__"
-    FRIEND_RV = CONTACT_LIST_RV                                                                     # 好友列表
+    FRIEND_RV = CONTACT_LIST_RV                                                                                             # 好友列表
     FRIEND_NAME_ID = "__FriendName__"
-    FRIEND_NAME = (AppiumBy.XPATH, "//ListItem/Column/Row/Column/Row/Text")                         # 好友名字
+    FRIEND_NAME = CONTACT_NAME                                                                                              # 好友名字
     RV_FRIENDS_ID = "__RvFriends__"
     RV_FRIENDS = CONTACT_LIST_RV                                                                    # 好友列表
 
@@ -111,5 +105,5 @@ class _ContactSelectLocatorHos(_CommonLocatorHos):
         """
         return (
             AppiumBy.XPATH,
-            f"//ListItem/Column/Row/Column/Row/Text[@text='{name}']/ancestor::Row/Image",
+            f"//NavDestinationContent//ListItem/Column/Row/Column/Row/Text[@text='{name}']/ancestor::Row/Image",
         )

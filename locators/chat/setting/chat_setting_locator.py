@@ -117,10 +117,7 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
         'new UiSelector().text("清空聊天记录")',
     )
 
-    TWO_CONFIRM = _CommonLoactroAndroid.TV_CONFIRM_BTN                                  # 二次确认弹窗-确认
-    TWO_CANCEL = _CommonLoactroAndroid.TV_CANCEL_BTN                                    # 二次确认弹窗-取消
-
-    # 未设置聊天密码提示弹窗
+    # 未设置聊天密码提示弹窗 (二次确认弹窗确定/取消直接继承 _CommonLoactroAndroid.DIALOG_*)
     CHAT_PWD_UNSET_DIALOG_TITLE = (                                                     # 弹窗标题 ("还未设置聊天密码")
         AppiumBy.ANDROID_UIAUTOMATOR,
         'new UiSelector().text("还未设置聊天密码")',
@@ -135,8 +132,8 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatSettingLocator(
-    _ChatSettingLocatorIos,
     _ChatSettingLocatorAndroid,
+    _ChatSettingLocatorIos,
     _ChatSettingLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

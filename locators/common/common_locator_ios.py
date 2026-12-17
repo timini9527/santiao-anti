@@ -46,7 +46,7 @@ class _CommonLocatorIos:
     # 主页顶部中间标题 (应用名 "三条" 或会话状态)
     TOP_MIDDLE_TITLE_HOME = (
         AppiumBy.XPATH,
-        "//NavigationBar/StaticText",
+        "//XCUIElementTypeNavigationBar/XCUIElementTypeStaticText",
     )
     # 主页中间标题消息总条数
     TOP_MESSAGE_COUNT_TEXT = (

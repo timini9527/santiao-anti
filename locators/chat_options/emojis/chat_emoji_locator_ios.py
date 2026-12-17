@@ -116,7 +116,6 @@ class _ChatEmojiLocatorIos(_ChatLocatorIos):
         "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]"
         "/XCUIElementTypeOther/XCUIElementTypeStaticText[`visible == 1`][1]",
     )
-    ADD_SUCCESS_TOAST = _CommonLocatorIos.TOAST_MSG                                      # 添加成功提示
     MY_EMOJI = (                                                                         # 我的表情标题 (限定 StaticText，避免与 NavigationBar 同名歧义)
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeStaticText' AND name == '我的表情' AND visible == 1",
@@ -171,8 +170,6 @@ class _ChatEmojiLocatorIos(_ChatLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeButton' AND visible == 1 AND name BEGINSWITH '删除'",
     )
-    COLLECT_DEL_CONFIRM_BTN = _CommonLocatorIos.DIALOG_CONFIRM_BTN                       # 二次删除确认
-    COLLECT_DEL_CANCEL_BTN = _CommonLocatorIos.DIALOG_CANCEL_BTN                         # 二次删除取消
 
     # 基础小表情 (Tab 2: ic_emoticons；内容网格为 ScrollView -> CollectionView -> Cell -> Other -> Image)
     EMOJI_BTN_ID = (AppiumBy.ACCESSIBILITY_ID, "ic_emoticons")                           # 基础小表情 Tab

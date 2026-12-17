@@ -275,7 +275,7 @@ class CommonAlbumPage(BasePage):
             msg = self.read_element_attr(content_elem, "text")
             logger.warning(f"{LogIcon.WARN} [CommonAlbumPage] 检测到限额弹窗警告: '{msg}'")
             logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 点击限额弹窗确认按钮")
-            self.click(CommonAlbumLocator.BTN_OK)
+            self.click(CommonAlbumLocator.DIALOG_CONFIRM_BTN)
             return True, msg
         return False, ""
 

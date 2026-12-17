@@ -93,7 +93,7 @@ class GroupAvatarPage(GroupSettingPage):
     def click_group_avatar_cancel(self) -> None:
         """   群头像-点击取消   """
         logger.info(f"{LogIcon.FAIL} 点击取消")
-        self.click(_GroupAvatarLocator.ACTION_CANCEL)
+        self.click(_GroupAvatarLocator.DIALOG_CANCEL_BTN)
 
     # 群头像-等待相册选择面板加载完成
     def wait_album_panel_load(self, timeout: int = 5) -> bool:

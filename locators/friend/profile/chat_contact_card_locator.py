@@ -38,8 +38,8 @@ from locators.friend.profile.chat_contact_card_locator_ios import _ChatContactCa
 
 
 class ChatContactCardLocator(
-    _ChatContactCardLocatorIos,
     _ChatContactCardLocatorAndroid,
+    _ChatContactCardLocatorIos,
     _ChatContactCardLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

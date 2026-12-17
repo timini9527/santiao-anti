@@ -13,11 +13,13 @@ class _CommonLoactroAndroid:
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用返回键 (全量自愈定位)
     # --------------------------------------------------------------------------
-    # 顶部左上角全局返回按钮 (兼顾 ActionBar、iv_back、back、back_bnt、ps_iv_left_back 等多页面返回组件)
+    # 顶部左上角全局返回按钮 (兼顾新版 iv_title_back / scan_back 及旧版 ActionBar、iv_back、back 等多页面返回组件)
     LEFT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
-            f"//*[@resource-id='{PACKAGE_ID}/action_back'"
+            f"//*[@resource-id='{PACKAGE_ID}/iv_title_back'"
+            f" or @resource-id='{PACKAGE_ID}/scan_back'"
+            f" or @resource-id='{PACKAGE_ID}/action_back'"
             f" or @resource-id='{PACKAGE_ID}/iv_back'"
             f" or @resource-id='{PACKAGE_ID}/back'"
             f" or @resource-id='{PACKAGE_ID}/back_bnt'"
@@ -39,6 +41,7 @@ class _CommonLoactroAndroid:
         AppiumBy.XPATH,
         (
             f"//*[@resource-id='{PACKAGE_ID}/tv_title'"
+            f" or @resource-id='{PACKAGE_ID}/scan_title'"
             f" or @resource-id='{PACKAGE_ID}/title_tv'"
             f" or @resource-id='{PACKAGE_ID}/title'"
             f" or @resource-id='{PACKAGE_ID}/set_name'"
@@ -70,6 +73,8 @@ class _CommonLoactroAndroid:
     # --------------------------------------------------------------------------
     # 通用弹窗根容器与标题 (兼容自定义确认框 tv_dialog_title / tv_main 与系统 AlertDialog alertTitle)
     DIALOG_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/content")
+    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f"{PACKAGE_ID}/design_bottom_sheet")
+    IV_CLOSE = (AppiumBy.ID, f"{PACKAGE_ID}/iv_close")
     DIALOG_CONFIRM_TITLE = (
         AppiumBy.XPATH,
         (
@@ -79,7 +84,7 @@ class _CommonLoactroAndroid:
         ),
     )
 
-    # 弹窗确认/积极按钮 (btn_positive / tv_confirm / btn_confirm)
+    # 弹窗确认/积极按钮 (兼容自定义弹窗及系统 AlertDialog button1)
     DIALOG_OVERLAY = (AppiumBy.XPATH, "//*[@resource-id='android:id/alertTitle' or @resource-id='android:id/custom']")
     MODAL_OVERLAY = (AppiumBy.XPATH, "//*[@resource-id='com.android.systemui:id/modal_container']")
     DIALOG_CONFIRM_BTN = (
@@ -87,20 +92,29 @@ class _CommonLoactroAndroid:
         (
             f"//*[@resource-id='{PACKAGE_ID}/btn_positive'"
             f" or @resource-id='{PACKAGE_ID}/tv_confirm'"
-            f" or @resource-id='{PACKAGE_ID}/btn_confirm']"
+            f" or @resource-id='{PACKAGE_ID}/btn_confirm'"
+            f" or @resource-id='{PACKAGE_ID}/positiveButton'"
+            f" or @resource-id='{PACKAGE_ID}/btnOk'"
+            f" or @resource-id='{PACKAGE_ID}/tv_sure'"
+            f" or @resource-id='android:id/button1']"
         ),
     )
     BTN_CONFIRM = DIALOG_CONFIRM_BTN
     TV_CONFIRM_BTN = DIALOG_CONFIRM_BTN
 
-    # 弹窗取消/消极按钮 (cancel / btn_negative / tv_cancel / btn_cancel)
+    # 弹窗取消/消极按钮 (兼容自定义弹窗、相册选择器 ps_tv_cancel 及系统 AlertDialog button2)
     DIALOG_CANCEL_BTN = (
         AppiumBy.XPATH,
         (
             f"//*[@resource-id='{PACKAGE_ID}/cancel'"
             f" or @resource-id='{PACKAGE_ID}/btn_negative'"
             f" or @resource-id='{PACKAGE_ID}/tv_cancel'"
-            f" or @resource-id='{PACKAGE_ID}/btn_cancel']"
+            f" or @resource-id='{PACKAGE_ID}/btn_cancel'"
+            f" or @resource-id='{PACKAGE_ID}/negativeButton'"
+            f" or @resource-id='{PACKAGE_ID}/action_cancel'"
+            f" or @resource-id='{PACKAGE_ID}/fb_cancel'"
+            f" or @resource-id='{PACKAGE_ID}/ps_tv_cancel'"
+            f" or @resource-id='android:id/button2']"
         ),
     )
     CANCEL_BUTTON_ID = DIALOG_CANCEL_BTN
@@ -132,7 +146,7 @@ from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class CommonLocator(_CommonLocatorIos, _CommonLoactroAndroid, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
+class CommonLocator(_CommonLoactroAndroid, _CommonLocatorIos, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端公共定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _CommonLoactroAndroid

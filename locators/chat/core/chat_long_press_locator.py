@@ -44,23 +44,20 @@ class _ChatLongPressLocatorAndroid(_CommonLoactroAndroid):
     }
 
     # =========================================================================
-    # 3. 二次确认弹窗按钮
+    # 3. 动态菜单项定位 (二次确认弹窗 BTN_CONFIRM / BTN_CANCEL 直接继承 _CommonLoactroAndroid)
     # =========================================================================
-    BTN_CONFIRM = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN                              # 确定
-    BTN_CANCEL = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                                # 取消
-
     @classmethod
     def get_menu_item_by_name(cls, name: str) -> Tuple[str, str]:
         """根据菜单名称动态生成 Android 长按菜单项定位器"""
-        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{name}")')
+        return cls.get_element_by_text(name)
 
 
 # =========================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatLongPressLocator(
-    _ChatLongPressLocatorIos,
     _ChatLongPressLocatorAndroid,
+    _ChatLongPressLocatorIos,
     _ChatLongPressLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

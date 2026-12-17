@@ -68,12 +68,8 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     ADD_FRIEND_TV_ADD_FRIEND = WHITE_UNFRIEND
     ADD_FRIEND_TV_ADD_FRIEND_XPATH = WHITE_UNFRIEND
 
-    # 好友详情页顶部（真机顶部导航 Row 直接位于 NavDestinationContent/Stack 下）
+    # 好友详情页顶部（真机顶部导航 Row 直接位于 NavDestinationContent/Stack 下；通用顶栏与二次弹窗直接继承 _CommonLocatorHos）
     IV_RIGHT = (AppiumBy.XPATH, "(//NavDestinationContent/Stack/Row/Image)[last()]")                 # 右上角更多 “...” 图标
-    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN
-    CONFIRM_TWO_BTN = _CommonLocatorHos.DIALOG_CONFIRM_BTN
-    CANCEL_TWO_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN
-    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE
 
     # 好友详情页面 - 资料卡电话号码（TODO: 需对照真机 DOM 复核）
     ROW_PROFILE_PHONE = (AppiumBy.XPATH, "//Row[.//Text[@text='电话']]")
@@ -92,7 +88,6 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     TV_NUMBER = TV_PHONE
     TV_CALL = IV_CALL
     TV_COPY = IV_COPY
-    TV_CANCEL = _CommonLocatorHos.TV_CANCEL_BTN
     CONTENT_LAYOUT = DESIGN_BOTTOM_SHEET
     CALL_TEXT = HosBy.type_text("Text", "呼叫")
     CANCEL_TEXT = HosBy.type_text("Text", "取消")

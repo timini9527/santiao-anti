@@ -694,25 +694,25 @@ class GroupManagerPage(BasePage):
     def click_unmute_dialog_confirm(self) -> None:
         """禁言-点击移除禁言后的二次弹窗确认按钮"""
         logger.info(f"{LogIcon.SETUP} 禁言-点击移除禁言后的二次弹窗确认按钮")
-        self.click(_GroupManagerLocator.POSITIVE_BUTTON)
+        self.click(_GroupManagerLocator.DIALOG_CONFIRM_BTN)
     
     # 禁言-点击移除禁言后的二次弹窗取消按钮
     def click_unmute_dialog_cancel(self) -> None:
         """禁言-点击移除禁言后的二次弹窗取消按钮"""
         logger.info(f"{LogIcon.SETUP} 禁言-点击移除禁言后的二次弹窗取消按钮")
-        self.click(_GroupManagerLocator.NEGATIVE_BUTTON)
+        self.click(_GroupManagerLocator.DIALOG_CANCEL_BTN)
     
     # 禁言-点击移除禁言后的二次弹窗确认按钮
     def click_mute_confirm_btn(self) -> None:
         """禁言-点击移除禁言后的二次弹窗确认按钮"""
         logger.info(f"{LogIcon.SETUP} 禁言-点击确认禁言按钮")
-        self.click(_GroupManagerLocator.MUTE_CONFIRM_BTN)
+        self.click(_GroupManagerLocator.DIALOG_CONFIRM_BTN)
     
     # 禁言-点击移除禁言后的二次弹窗取消按钮
     def click_mute_cancel_btn(self) -> None:
         """禁言-点击移除禁言后的二次弹窗取消按钮"""
         logger.info(f"{LogIcon.SETUP} 禁言-点击取消禁言按钮")
-        self.click(_GroupManagerLocator.MUTE_CANCEL_BTN)
+        self.click(_GroupManagerLocator.DIALOG_CANCEL_BTN)
 
     # 指定禁言-永久禁言
     def click_cb_1(self) -> None:
@@ -747,7 +747,7 @@ class GroupManagerPage(BasePage):
     def click_select_time(self) -> None:
         """指定禁言-临时禁言-点击确定选择时间"""
         logger.info(f"{LogIcon.SETUP} 禁言-点击确定选择时间")
-        self.click(_GroupManagerLocator.TV_SURE)
+        self.click(_GroupManagerLocator.DIALOG_CONFIRM_BTN)
 
     # 指定禁言-临时禁言-选择时长，并且支持切换禁言时长选项
     def click_set_mute_duration(self, rule_time: str, old_summary: str = "10分钟") -> bool:
@@ -883,14 +883,14 @@ class GroupManagerPage(BasePage):
     def click_black_remove_member_confirm(self) -> None:
         """群黑名单-二次确认-点击确认按钮"""
         logger.info(f"{LogIcon.SETUP} 群黑名单-二次确认-点击确认按钮")
-        self.click(_GroupManagerLocator.TEXT_CONFIRM_BTN)
+        self.click(_GroupManagerLocator.DIALOG_CONFIRM_BTN)
         time.sleep(0.5)
     
     # 群黑名单-二次确认-点击取消按钮
     def click_black_remove_member_cancel(self) -> None:
         """群黑名单-二次确认-点击取消按钮"""
         logger.info(f"{LogIcon.SETUP} 群黑名单-二次确认-点击取消按钮")
-        self.click(_GroupManagerLocator.TEXT_CANCEL_BTN)
+        self.click(_GroupManagerLocator.DIALOG_CANCEL_BTN)
         time.sleep(0.5)
 
 

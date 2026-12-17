@@ -1,8 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
+from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.hos_by import HosBy
 
 
-class _HomeLocatorHos:
+class _HomeLocatorHos(_CommonLocatorHos):
     """
     鸿蒙 NEXT 平台主页元素定位器 (HarmonyOS ArkUI 专享架构)
     底层原生支持 ArkUI 控件标签 (Text, Button, Image, Search, TextInput, List, ListItem, Stack, Row, Column 等)
@@ -16,8 +17,12 @@ class _HomeLocatorHos:
     # 顶部左上角抽屉菜单/个人中心头像入口 (基于列表前驱结构定位，稳定度 100%)
     LEFT_MENU = (AppiumBy.XPATH, "(//NavDestinationContent//Stack/__Common__//Row[2]/Column/Row/Stack/Image)[1]")
 
-    # 顶部中间标题 (应用名 "三条" 或 消息连接状态)
-    MIDDLE_TITLE = HosBy.text_contains("三条", "Text")
+    # 顶部中间标题 (主页为 "三条" / 消息状态，切至好友/群聊/动态等 Tab 页时为带 id='title' 的页顶标题，隔离底栏同名 Tab)
+    MIDDLE_TITLE = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Text[@id='title'] | //NavDestinationContent//Text[contains(@text, '三条')]",
+    )
+    TOP_TV_TITLE = HosBy.type_id("Text", "title")
 
     # 顶部右上角添加 "+" 功能菜单按钮 (完全脱离页面标题)
     RIGHT_MENU = (AppiumBy.XPATH, "(//NavDestinationContent//Stack/__Common__//Row[2]/Column/Image)[1]")
@@ -74,26 +79,85 @@ class _HomeLocatorHos:
     # 底部展开分类菜单按钮 (未展开时跟在 Search 后的 Stack 节点)
     EXPAND_MENU = (
         AppiumBy.XPATH,
-        "//Stack[Search]/following-sibling::Stack | //Row/Row/following-sibling::Stack[Image]"
+        "//Stack[Search]/following-sibling::Stack"
+        " | //NavDestinationContent//Row/Row[.//Text[@text='好友'] or .//Text[@text='群聊']]/following-sibling::Stack[@clickable='true' and Image]",
     )
 
-    # 底部收起/折叠分类菜单按钮 (展开后跟在分类页签后的 Stack 节点)
+    # 底部收起/折叠分类菜单按钮 (展开后跟在分类页签后的圆形 × Stack 节点，避免误中搜索结果行右箭头)
     COLLAPSE_MENU = (
         AppiumBy.XPATH,
-        "//Row/Row/following-sibling::Stack[Image] | //Stack[Search]/following-sibling::Stack"
+        "//NavDestinationContent//Row/Row[.//Text[@text='好友'] or .//Text[@text='群聊']]/following-sibling::Stack[@clickable='true' and Image]"
+        " | //Stack[Search]/following-sibling::Stack",
     )
 
-    # 分类页签 - 好友
-    FRIEND = HosBy.type_text("Text", "好友")
+    # 分类页签 - 好友 (限定底栏悬浮导航容器，避免与好友页顶栏标题 Text[@id='title' and @text='好友'] 冲突)
+    FRIEND = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[following-sibling::Stack[@clickable='true' and Image]]//Column[@clickable='true' and Text[@text='好友']]",
+    )
 
-    # 分类页签 - 群聊
-    GROUP = HosBy.type_text("Text", "群聊")
+    # 分类页签 - 群聊 (限定底栏悬浮导航容器)
+    GROUP = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[following-sibling::Stack[@clickable='true' and Image]]//Column[@clickable='true' and Text[@text='群聊']]",
+    )
 
-    # 分类页签 - 动态
-    DYNAMIC = HosBy.type_text("Text", "动态")
+    # 分类页签 - 动态 (限定底栏悬浮导航容器)
+    DYNAMIC = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[following-sibling::Stack[@clickable='true' and Image]]//Column[@clickable='true' and Text[@text='动态']]",
+    )
 
-    # 动态未读消息红点/数量徽标
-    DYNAMIC_UNREAD_MSG = (AppiumBy.XPATH, "//Row/Badge/Text")
+    # 动态未读消息红点/数量徽标 (精准锚定底栏动态 Badge，避免误读好友 Badge)
+    DYNAMIC_UNREAD_MSG = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[following-sibling::Stack[@clickable='true' and Image]]/Badge[Column/Text[@text='动态']]/Text",
+    )
+
+    # --------------------------------------------------------------------------
+    # 3.5 好友/通讯录页面功能入口 (Contacts Tab Page，对照真机 XML 校准)
+    # --------------------------------------------------------------------------
+    LL_FRIEND_MOMENTS = DYNAMIC                                                                                     # 好友动态入口 (新版收口至底栏动态 Tab)
+    FRIEND_MOMENTS = DYNAMIC                                                                                        # 好友动态入口
+    NEW_FRIEND = (AppiumBy.XPATH, "//NavDestinationContent//Row[@clickable='true' and Text[@text='新的朋友']]")     # 新的朋友整行容器
+    NEW_FRIEND_IV = (AppiumBy.XPATH, "//NavDestinationContent//Row[Text[@text='新的朋友']]/Image[1]")               # 新的朋友左侧图标
+    NEW_FRIEND_TV = HosBy.type_text("Text", "新的朋友")                                                             # 新的朋友文本
+    NEW_FRIEND_FB_BADGE_COUNT = (                                                                                   # 新的朋友未读数红点文本
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Row[Text[@text='新的朋友']]//Text[@text!='新的朋友' and @text!='']",
+    )
+    NEW_FRIEND_FB_BADGE_COUNT_XPATH = NEW_FRIEND_FB_BADGE_COUNT
+    CATEGORY_MANAGER = (AppiumBy.XPATH, "//NavDestinationContent//Row[@clickable='true' and Text[@text='分组管理']]")  # 分组管理整行容器
+    CATEGORY_MANAGER_IV = (AppiumBy.XPATH, "//NavDestinationContent//Row[Text[@text='分组管理']]/Image[1]")            # 分组管理左侧图标
+    CATEGORY_MANAGER_TV = HosBy.type_text("Text", "分组管理")                                                          # 分组管理文本
+
+    # --------------------------------------------------------------------------
+    # 3.6 群聊页面元素 (Group Tab Page，对照真机 XML 校准)
+    # --------------------------------------------------------------------------
+    # 顶部右上角发起群聊图标按钮 (锚定带 id='title' 的顶栏右侧可点击按钮)
+    GROUP_CREATE_BTN = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//Stack[RelativeContainer/Text[@id='title']]/Row/Column[last()]/Row[@clickable='true']",
+    )
+    # 群聊页搜索框 (占位文案: "搜索群名称/群ID"，原生 hint 直查)
+    GROUP_SEARCH_INPUT = HosBy.hint("搜索群名称/群ID", comp_type="TextInput")
+    # 群聊分类页签 (兼容带「我」前缀与动态数字后缀，如 "我创建 21" / "我管理 0" / "我加入 90")
+    GROUP_TAB_CATEGORY = HosBy.text_regex(r"^分组", comp_type="Text")
+    GROUP_TAB_CREATED = HosBy.text_regex(r"^我?创建", comp_type="Text")
+    GROUP_TAB_MANAGED = HosBy.text_regex(r"^我?管理", comp_type="Text")
+    GROUP_TAB_JOINED = HosBy.text_regex(r"^我?加入", comp_type="Text")
+    # 群聊列表容器、群条目卡片及名称/人数/群ID (限定 ListItemGroup 内，排除顶部搜索框 ListItem 与系统软键盘 List)
+    GROUP_LIST = (AppiumBy.XPATH, "//NavDestinationContent//List[ListItemGroup]")
+    GROUP_ITEM = (AppiumBy.XPATH, "//NavDestinationContent//ListItemGroup/ListItem/Column[@clickable='true']")
+    GROUP_ITEM_NAME = (AppiumBy.XPATH, "//NavDestinationContent//ListItemGroup/ListItem/Column/Row/Column/Row[1]/Text")
+    GROUP_ITEM_MEMBER_COUNT = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//ListItemGroup/ListItem/Column/Row/Column/Row[2]/Row[1]/Text",
+    )
+    GROUP_ITEM_ID = (
+        AppiumBy.XPATH,
+        "//NavDestinationContent//ListItemGroup/ListItem/Column/Row/Column/Row[2]/Row[2]/Text",
+    )
 
 
 
@@ -245,6 +309,11 @@ class _HomeLocatorHos:
     @classmethod
     def get_contact_by_name(cls, name: str) -> tuple[str, str]:
         """好友页面按昵称精准定位好友条目（原生 HypiumBy 直查）"""
+        return HosBy.type_text("Text", name)
+
+    @classmethod
+    def get_group_by_name(cls, name: str) -> tuple[str, str]:
+        """群聊页面按群名称精准定位群聊条目（原生 HypiumBy 直查）"""
         return HosBy.type_text("Text", name)
 
     @classmethod

@@ -2,20 +2,12 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
-class _AccountSecurityLocator:
+class _AccountSecurityLocator(CommonLocator):
     """
-    账号安全页面元素定位器
+    账号安全页面元素定位器 (TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN 等通用导航栏元素直接继承 CommonLocator)
     入口路径：首页侧边栏 -> 账号安全
     """
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
-
-    # ==========================================
-    # 顶部导航栏 (view_title / top_bar)
-    # ==========================================
-    # 左上角返回按钮
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN  # iv_back
-    # 右上角操作按钮（当前无具体功能）
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN  # fb_action
 
     # ==========================================
     # 上部区域 (top) — 实名认证 & 解除账号限制

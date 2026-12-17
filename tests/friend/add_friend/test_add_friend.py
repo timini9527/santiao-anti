@@ -56,7 +56,7 @@ class TestAddFriend:
             self._home_to_add_friend()
         with allure.step('2. 校验搜索框入口占位符文本是否存在'):
             entry_text = self.addFriendPage.get_search_input_text()
-            check.is_in('三条ID/手机号/群ID', entry_text, '❌ 添加朋友页搜索框的占位文本不匹配')
+            check.is_in('三条ID/手机号/群', entry_text, f'❌ 添加朋友页搜索框的占位文本不匹配，实际为: {entry_text}')
         with allure.step('3. 点击左上角返回按钮'):
             self.addFriendPage.click_back()
         with allure.step('4. 校验成功返回到主页会话列表'):

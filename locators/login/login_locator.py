@@ -1,6 +1,6 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from core.locator_manager import DynamicLocatorMeta
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 from locators.login.login_locator_hos import _LoginLocatorHos
 from locators.login.login_locator_ios import _LoginLocatorIos
 
@@ -18,7 +18,7 @@ class _LoginLocatorAndroid(_CommonLoactroAndroid):
     # --------------------------------------------------------------------------
 
     # 应用logo
-    APPLICATION_LOGO = (AppiumBy.XPATH, f"//*[@resource-id='com.santiaotalk.im:id/iv_logo']")
+    APPLICATION_LOGO = (AppiumBy.ID, f"{PACKAGE_ID}/iv_logo")
 
     # 手机号登录入口按钮
     LOGIN_ENTRANCE = (AppiumBy.ID, f"{PACKAGE_ID}/fb_phone_login")
@@ -109,22 +109,20 @@ class _LoginLocatorAndroid(_CommonLoactroAndroid):
     AGREE_AND_LOGIN_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/cb_agree_privacy")
     # 登录页底部用户协议与隐私政策说明文本
     AGREE_AND_LOGIN_TEXT = (AppiumBy.ID, f"{PACKAGE_ID}/tv_agree_privacy")
-    # 未勾选协议点击登录后弹出的底部弹窗容器
-    AGREEMENT_BOTTOM_SHEET = (AppiumBy.ID, f"{PACKAGE_ID}/design_bottom_sheet")
-    # 协议拦截弹窗 - 标题文本（Android 底部弹窗独立 Window，沿用通用标题定位）
-    AGREEMENT_POPUP_TITLE = CommonLocator.TOP_TV_TITLE
+    # 未勾选协议点击登录后弹出的底部弹窗容器 (iOS/鸿蒙各自特化，Android 侧复用通用 DESIGN_BOTTOM_SHEET)
+    AGREEMENT_BOTTOM_SHEET = _CommonLoactroAndroid.DESIGN_BOTTOM_SHEET
+    # 协议拦截弹窗 - 标题文本（鸿蒙端特化，Android 侧复用通用标题定位）
+    AGREEMENT_POPUP_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE
     # 协议拦截弹窗 - 同意并继续按钮
     AGREE_AND_CONTINUE_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/fb_agree_continue")
-    # 协议拦截弹窗 - 右上角关闭按钮
-    CLOSE_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/iv_close")
+    # 协议拦截弹窗 - 右上角关闭按钮 (复用通用 IV_CLOSE，保留字段名兼容三端)
+    CLOSE_BTN = _CommonLoactroAndroid.IV_CLOSE
     # 协议拦截弹窗 - 协议正文描述文本
     USER_AGREEMENT_DESC = (AppiumBy.ID, f"{PACKAGE_ID}/tv_desc")
 
     # --------------------------------------------------------------------------
-    # 6. 业务 Toast 提示与系统级密码填充弹窗
+    # 6. 业务 Toast 提示与系统级密码填充弹窗 (通用 TOAST_MSG 直接继承 _CommonLoactroAndroid)
     # --------------------------------------------------------------------------
-    # 通用 Toast 提示 (复用 CommonLocator)
-    TOAST_MSG = CommonLocator.TOAST_MSG
     # 短信验证码流控提示（覆盖触发天级流控 / 触发小时级流控）
     RATE_LIMIT_TOAST = (
         AppiumBy.XPATH,
@@ -159,7 +157,7 @@ class _LoginLocatorAndroid(_CommonLoactroAndroid):
 # ==============================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # ==============================================================================
-class LoginLocator(_LoginLocatorIos, _LoginLocatorAndroid, _LoginLocatorHos, metaclass=DynamicLocatorMeta):
+class LoginLocator(_LoginLocatorAndroid, _LoginLocatorIos, _LoginLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端登录页面定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _LoginLocatorAndroid

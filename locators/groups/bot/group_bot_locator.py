@@ -1,8 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
-class _GroupBotLocator:
-    """群助手功能定位器"""
+
+
+class _GroupBotLocator(CommonLocator):
+    """群助手功能定位器 (顶部导航栏、确认/取消按钮与底部弹窗容器直接继承 CommonLocator)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
 
@@ -25,13 +27,7 @@ class _GroupBotLocator:
 
     TV_SETTING = (AppiumBy.ID, f'{PACKAGE_ID}/tv_setting')      # 每个功能的右侧的开关状态
     
-    # 共同/主页面元素
-    TV_TITLE_ID = _CommonLoactroAndroid.TOP_TV_TITLE_ID                 # 页面标题ID
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                       # 页面标题
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回按钮
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                  # 右上角保存按钮
-    CONFIRM_BTN = CommonLocator.TV_CONFIRM_BTN                  # 确认按钮
-    CANCEL_BTN = CommonLocator.TV_CANCEL_BTN                    # 取消按钮
+    # 共同/主页面元素 (TOP_TV_TITLE / TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / DIALOG_* 直接继承 CommonLocator)
     SWITCH_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/switch_enable')   # 功能的开启和关闭状态的开关
 
     
@@ -72,15 +68,10 @@ class _GroupBotLocator:
     DELETE_KEYWORD_ICON = (AppiumBy.ID, f'{PACKAGE_ID}/iv_delete')                          # 删除关键词图标
     TV_SAVE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_save')                                        # 保存按钮
     
-    # 删除关键词二次确认框
+    # 删除关键词二次确认框 (弹窗标题、确认/取消及底部弹窗 DESIGN_BOTTOM_SHEET 直接继承 CommonLocator)
     MESSAGE_BOX = (AppiumBy.ID, f'{PACKAGE_ID}/message')                                # 二次确认框
-    TITLE = TOP_TV_TITLE                                                                # 确认/取消对话框的标题
-    NEGATIVE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/negativeButton')                     # 确认按钮
-    POSITIVE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/positiveButton')                     # 取消按钮
 
-    
     # 关键词处理方式
-    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f'{PACKAGE_ID}/design_bottom_sheet')                # bottomSheet 警告语布局
     RULE_REVOKE = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("仅撤回")')          # 仅撤回
     RULE_WARN = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("撤回+公开警告")')     # 撤回+公开警告
     
@@ -94,9 +85,7 @@ class _GroupBotLocator:
     TV_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_content')                                  # 警告语默认内容
     TV_CUSTOM = (AppiumBy.ID, f'{PACKAGE_ID}/tv_custom')                                    # 自定义
     TV_EDIT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_edit')                                        # 编辑按钮
-    ET_WARNING_MSG = (AppiumBy.ID, f'{PACKAGE_ID}/et_warning')                              # 警告语输入框
-    BTN_CONFIRM = (AppiumBy.ID, f'{PACKAGE_ID}/btn_confirm')                                # 确认按钮
-    BTN_CANCEL = (AppiumBy.ID, f'{PACKAGE_ID}/btn_cancel')                                  # 取消按钮
+    ET_WARNING_MSG = (AppiumBy.ID, f'{PACKAGE_ID}/et_warning')                              # 警告语输入框 (确认/取消按钮直接继承 CommonLocator)
     
     # 禁言时长配置
     MUTE_DURATION_ROW = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("禁言时长")')

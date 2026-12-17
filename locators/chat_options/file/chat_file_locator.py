@@ -174,7 +174,7 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
     @classmethod
     def get_recently_page_top_nav_bar(cls, title: str = '图片'):
         """ 最近页面-顶部导航栏 """
-        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{title}")')
+        return cls.get_element_by_text(title)
 
     # ==================== 搜索功能 ====================
     # 搜索输入框（自适应 AOSP / Google / OPPO ColorOS / 厂商定制 / EditText）
@@ -206,8 +206,8 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatFileLocator(
-    _ChatFileLocatorIos,
     _ChatFileLocatorAndroid,
+    _ChatFileLocatorIos,
     _ChatFileLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

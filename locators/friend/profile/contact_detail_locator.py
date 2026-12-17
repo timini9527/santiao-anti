@@ -62,12 +62,8 @@ class _ContactDetailLocatorAndroid(_CommonLoactroAndroid):
     ADD_FRIEND_TV_ADD_FRIEND = (AppiumBy.ID, f'{PACKAGE_ID}/add_friend')
     ADD_FRIEND_TV_ADD_FRIEND_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{PACKAGE_ID}/add_friend"]//android.widget.TextView')
 
-    # 好友详情页顶部
+    # 好友详情页顶部 (TOP_IV_BACK_BTN / TOP_TV_TITLE 及弹窗确认/取消直接继承 _CommonLoactroAndroid)
     IV_RIGHT = (AppiumBy.ID, f"{PACKAGE_ID}/iv_right")                      # 右上角更多图标
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                 # 返回按钮
-    CONFIRM_TWO_BTN = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN              # 二次确认按钮
-    CANCEL_TWO_BTN = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                # 二次取消按钮
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                       # 页面标题
 
 
 
@@ -76,22 +72,19 @@ class _ContactDetailLocatorAndroid(_CommonLoactroAndroid):
     TV_PROFILE_PHONE_LABEL = (AppiumBy.ID, f'{PACKAGE_ID}/tv_profile_phone_label')  # 电话标签
     TV_PROFILE_PHONE_VALUE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_profile_phone_value')  # 电话号码
     
-    # 电话资料卡详情页面
-    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f'{PACKAGE_ID}/design_bottom_sheet')        # 电话资料卡详情页
-    IV_CLOSE = (AppiumBy.ID, f'{PACKAGE_ID}/iv_close')                              # 关闭按钮
+    # 电话资料卡详情页面 (DESIGN_BOTTOM_SHEET / IV_CLOSE 直接继承 _CommonLoactroAndroid，iOS/鸿蒙在各自子类覆盖)
     RV_LIST = (AppiumBy.ID, f'{PACKAGE_ID}/rv_list')                                # 电话列表
     TV_PHONE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_phone')                              # 电话号码
     IV_COPY = (AppiumBy.ID, f'{PACKAGE_ID}/iv_copy')                                # 复制按钮
     IV_CALL = (AppiumBy.ID, f'{PACKAGE_ID}/iv_call')                                # 拨号按钮
-    # 呼叫页面1
+    # 呼叫页面1 (取消按钮直接继承 _CommonLoactroAndroid.TV_CANCEL_BTN)
     TV_NUMBER = (AppiumBy.ID, f'{PACKAGE_ID}/tv_number')                            # 电话号码
     TV_CALL = (AppiumBy.ID, f'{PACKAGE_ID}/tv_call')                                # 拨号
     TV_COPY = (AppiumBy.ID, f'{PACKAGE_ID}/tv_copy')                                # 复制
-    TV_CANCEL = _CommonLoactroAndroid.TV_CANCEL_BTN                                 # 取消
     # 呼叫页面2
     CONTENT_LAYOUT = (AppiumBy.ID, f'{PACKAGE_ID}/content_layout')                  # 布局容器
     CALL_TEXT = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("呼叫")')     # 呼叫
-    CANCEL_TEXT = (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("取消")')   # 取消
+    CANCEL_TEXT = _CommonLoactroAndroid.get_element_by_text("取消")                  # 取消
 
 
 
@@ -194,8 +187,8 @@ from locators.friend.profile.contact_detail_locator_ios import _ContactDetailLoc
 
 
 class ContactDetailLocator(
-    _ContactDetailLocatorIos,
     _ContactDetailLocatorAndroid,
+    _ContactDetailLocatorIos,
     _ContactDetailLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

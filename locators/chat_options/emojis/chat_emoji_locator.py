@@ -33,10 +33,7 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
     EMOJI_SEARCH_INPUT = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_input')       # 表情搜索输入框
     EMOJI_SEARCH_STORE_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_store')   # 右侧表情商店入口按钮
     EMOJI_SEARCH_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_search_content')   # 表情搜索结果内容区
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN           # 左上角返回按钮
-    TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN       # 右上角设置
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                 # 表情包商店名称
-    # 热门排行
+    # 热门排行 (TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)
     RANK_HOT = (AppiumBy.ID, f'{PACKAGE_ID}/rank_hot')
     EMOJI_PACKAGE_ID = f'{PACKAGE_ID}/emoji_img'         # 表情包图片
     EMOJI_PACKAGE_IMG = (AppiumBy.ID, EMOJI_PACKAGE_ID)
@@ -56,9 +53,7 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
     EMOJI_PACKAGE_DETAIL_IMG = (AppiumBy.ID, EMOJI_PACKAGE_DETAIL_IMG_ID)
     EMOJI_PACKAGE_DETAIL_NAME_ID = f'{PACKAGE_ID}/emoji_detail_name'                # 表情包详情页名字
     EMOJI_PACKAGE_DETAIL_NAME = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_detail_name')
-    # 添加成功弹窗
-    ADD_SUCCESS_TOAST = _CommonLoactroAndroid.TOAST_MSG
-    # 我的表情页面
+    # 我的表情页面 (Toast 提示直接继承 _CommonLoactroAndroid.TOAST_MSG)
     MY_EMOJI = (AppiumBy.ID, f'{PACKAGE_ID}/my_emoji')
 
     # =======================================================
@@ -73,9 +68,7 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
     COLLECT_LIST_CONTAINER = (AppiumBy.ID, f'{PACKAGE_ID}/collect_list')                # 收藏表情包列表容器
     COLLECT_RIGHT_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/right_text')                       # 右上角整理和取消
     COLLECT_MOVE_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_move')                           # 移动按钮
-    COLLECT_DEL_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_delete')                          # 删除按钮
-    COLLECT_DEL_CONFIRM_BTN = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN                  # 二次删除确认按钮
-    COLLECT_DEL_CANCEL_BTN = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                    # 二次删除取消按钮
+    COLLECT_DEL_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_delete')                          # 删除按钮 (二次删除确认/取消直接复用 CommonLocator)
 
 
     # =======================================================
@@ -123,7 +116,7 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
     # =======================================================
     EMOJI_PANEL_OUT_FRAME = (AppiumBy.XPATH, f'//*[@resource-id="{EMOJI_ALL_ID}"]/android.widget.FrameLayout') # 外部框
 
-    EMOJI_DEL_BTN = (AppiumBy.ANDROID_UIAUTOMATOR, f'{PACKAGE_ID}/delImage')        # 删除表情按钮
+    EMOJI_DEL_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/delImage')                        # 删除表情按钮
 
     # 商店添加的表情包1 3 - new UiSelector().resourceId(f"{EMOJI_TOP_MENU_ITEM_ID}").instance(3)
     # 添加的表情包2 4 - new UiSelector().resourceId(f"{EMOJI_TOP_MENU_ITEM_ID}").instance(4)
@@ -155,8 +148,8 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatEmojiLocator(
-    _ChatEmojiLocatorIos,
     _ChatEmojiLocatorAndroid,
+    _ChatEmojiLocatorIos,
     _ChatEmojiLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

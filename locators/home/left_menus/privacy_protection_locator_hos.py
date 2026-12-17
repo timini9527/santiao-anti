@@ -14,13 +14,7 @@ class _PrivacyProtectionLocatorHos(_CommonLocatorHos):
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (复用全局通用定位)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN                               # 左上角返回按钮
-    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                                     # 页面顶部标题 ("隐私防护")
-
-    # =========================================================================
-    # 2. 开关控制项 (ArkUI Toggle 原生 isAfter 锚定)
+    # 1. 开关控制项 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLocatorHos)
     # =========================================================================
     # 允许手机号码搜索
     SWITCH_PHONE_SEARCH_TEXT = HosBy.type_text("Text", "允许手机号码搜索")            # 允许手机号码搜索文本

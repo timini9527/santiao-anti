@@ -3,8 +3,6 @@ from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _ReportLocator(CommonLocator):
-    PACKAGE_ID = 'com.santiaotalk.im:id'
-
     TV_REPORT_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and @text="投诉"]')
 
     # 动态获取具体投诉项（如：“色情”、“赌博”、“违法犯罪及违禁品”等），统一委托三端文本定位

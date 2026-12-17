@@ -2,14 +2,13 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
-class _MomentsLocator:
+class _MomentsLocator(CommonLocator):
+    """朋友圈/动态页面定位器 (顶部导航栏与通用弹窗确认/取消按钮直接继承 CommonLocator)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 顶部元素
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                     # 返回图标
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                     # 动态标题
+    # 顶部元素 (TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 CommonLocator)
     TV_MOMENTS_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and @text="朋友圈"]')
-    IV_CAMERA = (AppiumBy.ID, f'{PACKAGE_ID}/iv_camera')        # 发布朋友圈按钮 (相机图标)        # 发布朋友圈按钮 (相机图标)
+    IV_CAMERA = (AppiumBy.ID, f'{PACKAGE_ID}/iv_camera')        # 发布朋友圈按钮 (相机图标)
 
     IV_BG = (AppiumBy.ID, f'{PACKAGE_ID}/iv_bg')                # 背景图片
     TV_NOT_BG = (AppiumBy.ID, f'{PACKAGE_ID}/tv_not_bg')        # 轻触更换封面按钮
@@ -35,8 +34,6 @@ class _MomentsLocator:
     IV_SINGLE_PIC = (AppiumBy.ID, f'{PACKAGE_ID}/iv_single_pic')        # 朋友圈单个视频/图片
     TV_TIME = (AppiumBy.ID, f'{PACKAGE_ID}/tv_time')                    # 朋友圈时间
     TV_DELETE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_delete')                # 删除
-    DIALOG_CONFIRM_BTN = CommonLocator.DIALOG_CONFIRM_BTN               # 确认按钮
-    DIALOG_CANCEL_BTN = CommonLocator.DIALOG_CANCEL_BTN                 # 取消按钮
     BOTTOM_TEXT = (AppiumBy.XPATH, '//*[contains(@text, "没有更多") or contains(@text, "到底了") or contains(@text, "已加载全部")]')
     
     # 图片和视频区域
@@ -47,11 +44,6 @@ class _MomentsLocator:
 
     IV_VIDEO = (AppiumBy.ID, f'{PACKAGE_ID}/iv_video')                  # 朋友圈视频
     IV_PLAY = (AppiumBy.ID, f'{PACKAGE_ID}/iv_play')                    # 朋友圈播放按钮
-
-
-
-    # 弹窗确认按钮
-    DIALOG_OK_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/btnOk')               # 弹窗确认按钮
 
     TV_EXPEND_ID = f'{PACKAGE_ID}/tv_expand'
     TV_EXPAND = (AppiumBy.ID, TV_EXPEND_ID)                             # 全文展开按钮
@@ -88,12 +80,10 @@ class _MomentsLocator:
     
 
     
-    # 发布页面元素
+    # 发布页面元素 (取消按钮 fb_cancel 与发布按钮 TOP_IV_ACTION_BTN 直接继承 CommonLocator)
     # 弹窗选择
     CL_SHOOTING = (AppiumBy.ID, f'{PACKAGE_ID}/cl_shooting')            # 拍照选项
     TV_GALLERY = (AppiumBy.ID, f'{PACKAGE_ID}/tv_gallery')              # 从相册选择选项
-    FB_CANCEL = (AppiumBy.ID, f'{PACKAGE_ID}/fb_cancel')                # 取消按钮
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                         # 发布按钮
 
     # 朋友圈发布
     ET_TEXT = (AppiumBy.ID, f'{PACKAGE_ID}/et_text')                    # 文字输入框

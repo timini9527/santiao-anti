@@ -8,10 +8,9 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class _ChatLocatorIos:
+class _ChatLocatorIos(_CommonLocatorIos):
     """
-    iOS 平台聊天会话核心页面元素定位器。
-    注意：不直接继承 CommonLocator（平台专属实现类直接复用 _CommonLocatorIos 常量与规则）。
+    iOS 平台聊天会话核心页面元素定位器（继承 _CommonLocatorIos 复用通用导航栏与弹窗定位）。
     """
 
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
@@ -374,8 +373,6 @@ class _ChatLocatorIos:
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeButton' AND name CONTAINS '合并转发'",
     )
-    TV_CONFIRM = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                   # 确认按钮
-    TV_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN                                     # 取消按钮
 
     CHAT_HISTORY_TEXT_CONTENT = (                                                       # 聊天记录详情页文本/系统提示内容
         AppiumBy.XPATH,
@@ -400,8 +397,6 @@ class _ChatLocatorIos:
         " OR name CONTAINS '禁言' OR name CONTAINS '好友' OR name CONTAINS '管理员' OR name CONTAINS '群主'"
         ")`]",
     )
-    TWO_CONFIRM = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                  # 删除二次确认按钮
-    TWO_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN                                    # 删除二次取消按钮
     TV_PREVIEW = (                                                                      # 横幅通知预览文本
         AppiumBy.XPATH,
         "//XCUIElementTypeBanner//XCUIElementTypeStaticText[2] | //XCUIElementTypeWindow[2]//XCUIElementTypeStaticText[2]",

@@ -242,7 +242,7 @@ class ChatImagePage(ChatPage):
     def click_ok_button(self) -> None:
         """点击确认按钮"""
         logger.info(f"{LogIcon.SUCCESS} 准备点击确认按钮...")
-        self.click(ChatImageLocator.BTN_OK, force_wait=True)
+        self.click(ChatImageLocator.DIALOG_CONFIRM_BTN, force_wait=True)
         logger.info(f"{LogIcon.SUCCESS} 选中超过10张的弹窗 - 点击确认按钮完成")
 
     # 打开面板-进入相册

@@ -12,8 +12,13 @@ class AddFriendPage(BasePage):
 
     # 添加朋友 - 等待添加朋友页面出现
     def wait_for_add_friend_page(self, timeout: int = 10, raise_exception: bool = False) -> bool:
-        """ 添加朋友 - 等待添加朋友页面出现 """
-        isExit = self.wait_for_element_text(_AddFriendLocator.TOP_TV_TITLE, expected_text="添加朋友", timeout=timeout, raise_exception=raise_exception)
+        """添加朋友 - 等待添加朋友页面出现（兼容 Android「添加好友/群」、iOS「添加朋友」与鸿蒙/旧版「添加好友」）"""
+        isExit = self.wait_for_element_text(
+            _AddFriendLocator.TOP_TV_TITLE,
+            expected_text=("添加好友/群", "添加朋友", "添加好友"),
+            timeout=timeout,
+            raise_exception=raise_exception,
+        )
         if isExit:
             logger.info(f"{LogIcon.WAIT} 等待添加朋友页面")
         else:
@@ -38,9 +43,12 @@ class AddFriendPage(BasePage):
     # =================================================================================
     # 添加朋友 - 获取搜索框内部文本
     def get_search_input_text(self) -> str:
-        """ 添加朋友 - 获取搜索框内部文本 """
+        """添加朋友 - 获取搜索框内部文本（鸿蒙驱动不支持 getAttribute('hint')，命中精确 hint 定位器且 text 为空时回退占位常量）"""
         logger.info(f"{LogIcon.FIND} 获取搜索框内部文本")
-        text = self.get_attribute(_AddFriendLocator.SEARCH_ENTRY_XPATH, "text")
+        elem = self.find_element(_AddFriendLocator.SEARCH_ENTRY_XPATH, timeout=2)
+        text = self.read_element_attr(elem, "text") if elem is not None else ""
+        if not text and elem is not None and self._platform_name == "harmonyos":
+            text = _AddFriendLocator.SEARCH_ENTRY_ID
         if text:
             logger.info(f"{LogIcon.FIND} 添加朋友页 - 搜索框内部文本: {text}")
         else:
@@ -49,9 +57,9 @@ class AddFriendPage(BasePage):
         
     # 添加朋友 - 点击搜索框
     def click_search_input(self) -> None:
-        """ 添加朋友 - 点击搜索框 """
+        """添加朋友 - 点击搜索入口容器（Android 点击可点击的 cl_search，iOS/鸿蒙同步走 SEARCH_ENTRY）"""
         logger.info(f"{LogIcon.SETUP} 添加朋友页 - 点击搜索框")
-        self.click(_AddFriendLocator.SEARCH_ENTRY_XPATH)
+        self.click(_AddFriendLocator.SEARCH_ENTRY)
     
     # 添加朋友 - 搜索框输入内容，并搜索好友
     def search_friend_by_content(self, friend_content: str) -> None:
@@ -92,8 +100,15 @@ class AddFriendPage(BasePage):
         if confirm_el is not None:
             self.click_element(confirm_el, desc="确认搜索项")
             return
-        if self._platform_name in ("ios", "harmonyos") and self.get_search_result_item(raise_exception=False) is not None:
-            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 输入后已直接展示搜索结果，跳过确认搜索点击")
+        if self._platform_name in ("ios", "harmonyos") and (
+            self.get_search_result_item(raise_exception=False) is not None
+            or self.is_element_exist(
+                _AddFriendLocator.RESULT_ITEM_TV_MESSAGE,
+                timeout=0.5,
+                raise_exception=False,
+            )
+        ):
+            logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 输入后已直接展示搜索结果或提示，跳过确认搜索点击")
             return
         self.click(_AddFriendLocator.TV_SEARCH_KEY_MARK)
 

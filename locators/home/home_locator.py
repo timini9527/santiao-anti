@@ -1,8 +1,8 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
-class _HomeLocatorAndroid:
+class _HomeLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # 顶部左上角菜单
@@ -50,9 +50,6 @@ class _HomeLocatorAndroid:
 
     # 动态未读消息红点
     DYNAMIC_UNREAD_MSG = (AppiumBy.XPATH, f'//*[@content-desc="动态"]/following-sibling::android.view.View/android.widget.TextView')
-
-
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE
 
 
     # 好友页面
@@ -137,8 +134,8 @@ class _HomeLocatorAndroid:
     CONVERSATION_DELETE_DIALOG_CLEAR_CHAT_RECORD = (AppiumBy.ID, f"{PACKAGE_ID}/tv_clear_history_and_hide")
     # 会话删除弹窗 确认删除
     CONVERSATION_DELETE_DIALOG_CONFIRM = (AppiumBy.ID, f"{PACKAGE_ID}/tv_delete")
-    # 会话删除弹窗 取消
-    CONVERSATION_DELETE_DIALOG_CANCEL = (AppiumBy.ID, f"{PACKAGE_ID}/fb_cancel")
+    # 会话删除弹窗 取消 (iOS/鸿蒙特化，Android 侧复用通用弹窗取消按钮)
+    CONVERSATION_DELETE_DIALOG_CANCEL = _CommonLoactroAndroid.DIALOG_CANCEL_BTN
 
     # 置顶折叠入口 图标
     CONVERSATION_FOLD_ENTRY = (AppiumBy.ID, f"{PACKAGE_ID}/iv_fold")
@@ -167,14 +164,12 @@ class _HomeLocatorAndroid:
         AppiumBy.ANDROID_UIAUTOMATOR,
         'new UiSelector().text("选择你偏好的首页布局")',
     )
-    # 限定与弹窗标题同属一个 FrameLayout 容器，避免误点其他复用 iv_close 的弹窗关闭按钮
-    HOME_LAYOUT_GUIDE_CLOSE = (
-        AppiumBy.ID, f'{PACKAGE_ID}/iv_close',
-    )
+    # 首次登录主页引导弹窗关闭按钮 (Android 侧复用通用 IV_CLOSE，保留字段名兼容三端)
+    HOME_LAYOUT_GUIDE_CLOSE = _CommonLoactroAndroid.IV_CLOSE
 
     # 聊天密码
-    # 输入聊天密码弹窗
-    CHAT_PASSWORD_DIALOG_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_dialog_title")             # 请输入密码标题
+    # 输入聊天密码弹窗 (iOS/鸿蒙按文案特化，Android 侧复用通用弹窗标题)
+    CHAT_PASSWORD_DIALOG_TITLE = _CommonLoactroAndroid.DIALOG_CONFIRM_TITLE                 # 请输入密码标题
     CHAT_PASSWORD_DIALOG_CONTENT = (AppiumBy.ID, f"{PACKAGE_ID}/tv_dialog_content")         # 聊天密码
     CHAT_PASSWORD_TV_FORGOT_PASSWORD = (AppiumBy.ID, f"{PACKAGE_ID}/tv_forgot_password")    # 忘记密码
     # 输入6位数字聊天密码框
@@ -250,7 +245,7 @@ from locators.home.home_locator_hos import _HomeLocatorHos
 from locators.home.home_locator_ios import _HomeLocatorIos
 
 
-class HomeLocator(_HomeLocatorIos, _HomeLocatorAndroid, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
+class HomeLocator(_HomeLocatorAndroid, _HomeLocatorIos, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端主页与会话列表定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _HomeLocatorAndroid

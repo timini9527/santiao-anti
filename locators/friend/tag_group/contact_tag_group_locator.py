@@ -1,14 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
-class _ContactTagGroupLocator:
-    """通讯录好友分组/标签页面定位器"""
+class _ContactTagGroupLocator(CommonLocator):
+    """通讯录好友分组/标签页面定位器 (顶部导航栏与弹窗确认/取消直接继承 CommonLocator)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
-
-    # 1. 顶部导航栏
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                 # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                   # 页面标题 ("标签" / "通讯录分组")
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                      # 右上角保存/完成按钮
 
     # 首页
     ADD_SUBGROUP = (AppiumBy.ID, f"{PACKAGE_ID}/add_subGroup")              # 添加分组
@@ -50,7 +45,3 @@ class _ContactTagGroupLocator:
     FRIEND_NAME = f"{PACKAGE_ID}/friend_name"                               # 好友名称
     FRIEND_NAME_XPATH = (AppiumBy.XPATH, f"//*[@resource-id='{FRIEND_NAME}']/android.widget.TextView")
     FB_DELETE = (AppiumBy.ID, f"{PACKAGE_ID}/fb_delete")                    # 删除好友按钮
-
-    # 5. 确认弹窗
-    DIALOG_CONFIRM_BTN = CommonLocator.DIALOG_CONFIRM_BTN                   # 弹窗确认按钮
-    DIALOG_CANCEL_BTN = CommonLocator.DIALOG_CANCEL_BTN                     # 弹窗取消按钮

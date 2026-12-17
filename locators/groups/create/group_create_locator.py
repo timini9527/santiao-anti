@@ -9,11 +9,8 @@ class _GroupCreateLocator(CommonLocator):
     FRIEND_HEADER = (AppiumBy.ID, f"{PACKAGE_ID}/friend_header")                                        # 群聊页面 群成员头像
 
     # =======================================================
-    # 群聊 + 进入好友选择页面
+    # 群聊 + 进入好友选择页面 (右上角 edit_to 按钮直接继承 CommonLocator.TOP_IV_ACTION_BTN)
     # =======================================================
-    EDIT_TO_IV_ID = f"{PACKAGE_ID}/edit_to"
-    EDIT_TO_IV = (AppiumBy.ID, EDIT_TO_IV_ID)                                           # 进入好友选择页面
-    
     MEMBER_LIST_RV_ID = f"{PACKAGE_ID}/member_list_rv"
     MEMBER_LIST_RV = (AppiumBy.ID, MEMBER_LIST_RV_ID)                                    # 好友列表
     CHECK_MEMBER_ID = f"{PACKAGE_ID}/check_member"

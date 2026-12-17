@@ -4,6 +4,7 @@ from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from selenium.webdriver.remote.webelement import WebElement
 from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
+from locators.common.common_locator import CommonLocator
 from pages.chat_options.emojis.chat_emoji_panel_base import ChatEmojiPanelBase
 
 
@@ -43,14 +44,14 @@ class ChatEmojiManagePage(ChatEmojiPanelBase):
     def click_del_confirm_btn(self) -> None:
         """ 点击二次删除确认按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击二次删除确认按钮...")
-        self.click(ChatEmojiLocator.COLLECT_DEL_CONFIRM_BTN)
+        self.click(CommonLocator.DIALOG_CONFIRM_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击二次删除确认按钮完成")
     
     # 点击二次删除取消按钮
     def click_del_cancel_btn(self) -> None:
         """ 点击二次删除取消按钮 """
         logger.info(f"{LogIcon.ACTION} 【Action】manage - 准备点击二次删除取消按钮...")
-        self.click(ChatEmojiLocator.COLLECT_DEL_CANCEL_BTN)
+        self.click(CommonLocator.DIALOG_CANCEL_BTN)
         logger.info(f"{LogIcon.SUCCESS} 【Action】manage - 点击二次删除取消按钮完成")
 
     # 【内部方法】 获取管理页面所有已添加的表情包数量

@@ -1,8 +1,8 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
-class _ChatLocatorAndroid:
+class _ChatLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # ==================================================================================================================
@@ -113,21 +113,16 @@ class _ChatLocatorAndroid:
 
 
     # ==================================================================================================================
-    # 聊天页面顶部元素定位
+    # 聊天页面顶部元素定位 (TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)
     # ==================================================================================================================
     TOP_BACK_UNREAD_BG = (AppiumBy.ID, f'{PACKAGE_ID}/back_unread_background')          # 返回未读背景
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN
-    TOP_BACK_BUTTON = CommonLocator.TOP_IV_BACK_BTN                                     # 返回按钮
     TOP_BACK_UNREAD_BADGE = (AppiumBy.ID, f'{PACKAGE_ID}/back_unread_badge')            # 返回按钮未读数角标
     TOP_USER_NAME_ID = f'{PACKAGE_ID}/title'
     TOP_USER_NAME = (AppiumBy.ID, TOP_USER_NAME_ID)                                     # 聊天对象昵称/群名称
-    TOP_TITLE = TOP_USER_NAME                                                           # 顶部会话标题
     TOP_USER_NAME_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{TOP_USER_NAME_ID}"]')   # 聊天对象昵称 XPath
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE
     TOP_SHORT_NUMBER = (AppiumBy.ID, f'{PACKAGE_ID}/tv_short_no')                       # 群聊ID
     GROUP_NUMBER_COUNT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_group_number_count')           # 群聊人数
-    TOP_MORE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/more')                               # 更多按钮                               # 更多按钮
-    TOP_BACK_BNT = CommonLocator.TOP_IV_BACK_BTN                              # 返回按钮
+    TOP_MORE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/more')                               # 更多按钮
 
     # ==================================================================================================================
     # 聊天页面底部元素定位
@@ -164,11 +159,9 @@ class _ChatLocatorAndroid:
     IV_SHARE = (AppiumBy.ID, f'{PACKAGE_ID}/multi_select_share')                        # 转发按钮
     IV_DELETE = (AppiumBy.ID, f'{PACKAGE_ID}/multi_select_delete')                      # 删除按钮
 
-    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f'{PACKAGE_ID}/design_bottom_sheet')            # 转发弹窗
+    # 转发弹窗 (DESIGN_BOTTOM_SHEET 直接继承 _CommonLoactroAndroid，iOS/鸿蒙在各自子类覆盖)
     TV_FORWARD_ONE_BY_ONE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_forward_one_by_one')        # 逐条转发
     TV_FORWARD_COMBINE = (AppiumBy.ID, f'{PACKAGE_ID}/tv_forward_combine')              # 合并转发
-    TV_CONFIRM = CommonLocator.TV_CONFIRM_BTN                                           # 确定按钮
-    TV_CANCEL = CommonLocator.TV_CANCEL_BTN                                             # 取消按钮
 
     # ==================================================================================================================
     # 聊天页面【聊天记录（合并转发）详情页】内部元素定位
@@ -214,15 +207,7 @@ class _ChatLocatorAndroid:
         f'//*[@resource-id="{MESSAGES_LIST_ID}"]/*[not(.//*[@resource-id="{AVATAR_ID}"])]//*[@resource-id="{MESSAGE_CONTENT_ID}"]'
     )
 
-    # 删除操作二次确认和取消
-    TWO_CONFIRM = CommonLocator.DIALOG_CONFIRM_BTN
-    TWO_CANCEL = CommonLocator.DIALOG_CANCEL_BTN
-
-    ALERT_TITLE = (AppiumBy.ID, "android:id/alertTitle")
-    BUTTON2 = (AppiumBy.ID, "android:id/button2")
-    BUTTON1 = (AppiumBy.ID, "android:id/button1")
-
-    # 横幅通知消息定位器
+    # 横幅通知消息定位器 (弹窗确认/取消与标题直接复用 CommonLocator)
     TV_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_name")                                    # 横幅通知发送者名称
     TV_PREVIEW = (AppiumBy.ID, f"{PACKAGE_ID}/tv_preview")                              # 横幅通知文本
 
@@ -236,7 +221,7 @@ class _ChatLocatorAndroid:
     @classmethod
     def get_message_item_by_text(cls, text: str):
         """通过传入的文本内容精确定位消息气泡"""
-        return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().text("{text}")')
+        return cls.get_element_by_text(text)
 
 
 # =========================================================================
@@ -247,7 +232,7 @@ from locators.chat.core.chat_locator_hos import _ChatLocatorHos
 from locators.chat.core.chat_locator_ios import _ChatLocatorIos
 
 
-class ChatLocator(_ChatLocatorIos, _ChatLocatorAndroid, _ChatLocatorHos, metaclass=DynamicLocatorMeta):
+class ChatLocator(_ChatLocatorAndroid, _ChatLocatorIos, _ChatLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端聊天核心定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _ChatLocatorAndroid

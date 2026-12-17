@@ -275,14 +275,14 @@ class ChatSettingPage(ChatPage):
     def click_two_confirm(self) -> None:
         """点击【确认】按钮"""
         logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 准备点击【确认】...")
-        self.click(ChatSettingLocator.TWO_CONFIRM)
+        self.click(ChatSettingLocator.DIALOG_CONFIRM_BTN)
         logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 点击【确认】已完成")
 
     # 点击【取消】按钮
     def click_two_cancel(self) -> None:
         """点击【取消】按钮"""
         logger.info(f"{LogIcon.FAIL} ChatSettingPage - 准备点击【取消】...")
-        self.click(ChatSettingLocator.TWO_CANCEL)
+        self.click(ChatSettingLocator.DIALOG_CANCEL_BTN)
         logger.info(f"{LogIcon.FAIL} ChatSettingPage - 点击【取消】已完成")
 
     # ==========================
@@ -316,11 +316,11 @@ class ChatSettingPage(ChatPage):
     def confirm_chat_pwd_unset_dialog(self) -> None:
         """点击【还未设置聊天密码】弹窗的【确定】按钮。"""
         logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 准备点击未设置聊天密码弹窗【确定】...")
-        self.click(ChatSettingLocator.TWO_CONFIRM)
+        self.click(ChatSettingLocator.DIALOG_CONFIRM_BTN)
         logger.info(f"{LogIcon.SUCCESS} ChatSettingPage - 点击未设置聊天密码弹窗【确定】已完成")
 
     def cancel_chat_pwd_unset_dialog(self) -> None:
         """点击【还未设置聊天密码】弹窗的【取消】按钮。"""
         logger.info(f"{LogIcon.ACTION} ChatSettingPage - 准备点击未设置聊天密码弹窗【取消】...")
-        self.click(ChatSettingLocator.TWO_CANCEL)
+        self.click(ChatSettingLocator.DIALOG_CANCEL_BTN)
         logger.info(f"{LogIcon.ACTION} ChatSettingPage - 点击未设置聊天密码弹窗【取消】已完成")

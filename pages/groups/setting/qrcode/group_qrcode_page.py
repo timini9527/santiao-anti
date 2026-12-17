@@ -98,7 +98,7 @@ class GroupQrCodePage(BasePage):
         logger.info(f"{LogIcon.ACTION} 📆 [Action] GroupQrCodePage - 选择二维码有效期选项: {option}")
         option_locator = _GroupQrCodeLocator.validity_option_by_text(option)
         self.click(option_locator)
-        self.click(_GroupQrCodeLocator.TV_SURE)
+        self.click(_GroupQrCodeLocator.DIALOG_CONFIRM_BTN)
 
     # 点击返回按钮
     def click_back_button(self) -> None:

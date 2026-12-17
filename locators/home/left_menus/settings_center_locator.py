@@ -18,13 +18,7 @@ class _SettingsCenterLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (Top Bar)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                         # 左上角返回按钮
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                               # 页面顶部标题 ("设置中心")
-
-    # =========================================================================
-    # 2. 主内容滚动容器 (Main Scroll Content)
+    # 1. 主内容滚动容器 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)
     # =========================================================================
     CONTENT_SCROLL = (AppiumBy.ID, f'{PACKAGE_ID}/content_scroll')                  # 滚动内容容器 (ScrollView)
 
@@ -53,16 +47,14 @@ class _SettingsCenterLocatorAndroid(_CommonLoactroAndroid):
     SWITCH_ACCOUNT_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/switch_account')                 # 【切换账号】按钮 (TextView)
     LOGOUT_BTN = (AppiumBy.ID, f'{PACKAGE_ID}/logout')                                 # 【退出登录】按钮 (TextView)
 
-    # 退出登录二次确认弹窗
+    # 退出登录二次确认弹窗 (鸿蒙端 LOGOUT_CONFIRM_BTN 特化为 "确认退出"，保留字段名；Toast/取消按钮直接继承父类)
     LOGOUT_CONFIRM_BTN = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN                      # 确认退出按钮
-    LOGOUT_CANCEL_BTN = _CommonLoactroAndroid.DIALOG_CANCEL_BTN                        # 取消退出按钮
-    LOGOUT_SUCCESS_MSG = _CommonLoactroAndroid.TOAST_MSG                               # 退出成功 Toast 消息
 
 
 # =========================================================================
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
-class SettingsCenterLocator(_SettingsCenterLocatorIos, _SettingsCenterLocatorAndroid, _SettingsCenterLocatorHos, metaclass=DynamicLocatorMeta):
+class SettingsCenterLocator(_SettingsCenterLocatorAndroid, _SettingsCenterLocatorIos, _SettingsCenterLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端设置中心页面定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _SettingsCenterLocatorAndroid

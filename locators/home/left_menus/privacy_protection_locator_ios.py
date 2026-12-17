@@ -14,13 +14,7 @@ class _PrivacyProtectionLocatorIos(_CommonLocatorIos):
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (复用全局通用定位)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN                               # 左上角返回按钮
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE                                     # 页面顶部标题 ("隐私防护")
-
-    # =========================================================================
-    # 2. 开关控制项 (兼容原生 XCUIElementTypeSwitch 与自定义开关 ic switch c)
+    # 1. 开关控制项 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLocatorIos)
     # =========================================================================
     @staticmethod
     def _get_switch_by_label(label: str) -> tuple[str, str]:

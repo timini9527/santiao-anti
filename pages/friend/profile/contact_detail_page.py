@@ -268,14 +268,14 @@ class ContactDetailPage(CommonPage):
     def confirm_two_btn_comment(self) -> None:
         """ 好友资料 - 确认操作 """
         logger.info(f"{LogIcon.SETUP} 好友资料 - 点击确认操作按钮")
-        self.click(ContactDetailLocator.CONFIRM_TWO_BTN)
+        self.click(ContactDetailLocator.DIALOG_CONFIRM_BTN)
     
     # 好友资料 - 取消操作
     def cancel_two_btn_comment(self) -> None:
         """ 好友资料 - 取消操作 """
         logger.info(f"{LogIcon.SETUP} 好友资料 - 尝试执行取消操作")
         cancel_btn = self.find_element(
-            ContactDetailLocator.CANCEL_TWO_BTN,
+            ContactDetailLocator.DIALOG_CANCEL_BTN,
             timeout=1,
             raise_exception=False,
             expect_missing=True,
@@ -466,7 +466,7 @@ class ContactDetailPage(CommonPage):
     def click_call_popup1_cancel(self) -> None:
         """ 呼叫弹窗1 - 点击取消 """
         logger.info(f"{LogIcon.SETUP} 呼叫弹窗1 - 点击取消")
-        self.click(ContactDetailLocator.TV_CANCEL)
+        self.click(ContactDetailLocator.TV_CANCEL_BTN)
 
     # 呼叫弹窗2 - 点击呼叫
     def click_call_popup2_call(self) -> None:
@@ -513,7 +513,7 @@ class ContactDetailPage(CommonPage):
             if is_checked != enable:
                 logger.info(f"{LogIcon.SETUP} 好友资料 - 切换黑名单开关为 {enable}")
                 self.click(ContactDetailLocator.SWITCH_BLACKLIST)
-                if self.is_element_exist(ContactDetailLocator.CONFIRM_TWO_BTN, timeout=1, expect_missing=True):
+                if self.is_element_exist(ContactDetailLocator.DIALOG_CONFIRM_BTN, timeout=1, expect_missing=True):
                     self.confirm_two_btn_comment()
             self.click_iv_back()
             logger.info(f"{LogIcon.SETUP} 好友资料 - 成功将好友{action_name}黑名单")
@@ -534,7 +534,7 @@ class ContactDetailPage(CommonPage):
             return False
         logger.info(f"{LogIcon.SETUP} 好友资料 - 点击移出黑名单区域")
         self.click(ContactDetailLocator.BLACK_CANCEL_LAYOUT)
-        if self.is_element_exist(ContactDetailLocator.CONFIRM_TWO_BTN, timeout=1, expect_missing=True):
+        if self.is_element_exist(ContactDetailLocator.DIALOG_CONFIRM_BTN, timeout=1, expect_missing=True):
             self.confirm_two_btn_comment()
             logger.info(f"{LogIcon.SETUP} 好友资料 - 成功将好友移出黑名单")
             return True

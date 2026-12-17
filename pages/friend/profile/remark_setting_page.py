@@ -30,7 +30,7 @@ class RemarkSettingPage(BasePage):
     def click_tv_cancel(self) -> None:
         """ 资料页 - 点击取消按钮 """
         logger.info(f"{LogIcon.SETUP} 资料详情页 - 点击取消按钮")
-        self.click(ContactDetailLocator.TV_CANCEL)
+        self.click(ContactDetailLocator.TV_CANCEL_BTN)
 
     # 好友资料页- 点击备注名
     def click_remark_name(self) -> None:

@@ -111,7 +111,7 @@ class SettingsCenterPage(CommonPage):
         last_text = ""
         while time.time() < end_time:
             elem = self.find_element(
-                SettingsCenterLocator.LOGOUT_SUCCESS_MSG,
+                SettingsCenterLocator.TOAST_MSG,
                 condition="presence",
                 timeout=0.5,
                 expect_missing=True,

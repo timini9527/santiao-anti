@@ -1,23 +1,15 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 from locators.friend.profile.contact_detail_locator import _ContactDetailLocatorAndroid
 
 
 
 class _NewFriendLocator(_ContactDetailLocatorAndroid):
-    """新的朋友申请列表页面定位器 (基于 0.4 添加好友模块 - 申请列表 UI)"""
+    """新的朋友申请列表页面定位器 (顶栏与弹窗确认/取消直接继承 _CommonLoactroAndroid)"""
     
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 1. 顶部标题栏元素
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                               # 页面标题 "新的朋友"
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                         # 右上角清空（垃圾桶）按钮
-
-    CONFIRM_BTN = CommonLocator.DIALOG_CONFIRM_BTN                      # 确认清空按钮
-    CANCEL_BTN = CommonLocator.DIALOG_CANCEL_BTN                        # 取消清空按钮
-
-    # 2. 搜索框
+    # 1. 搜索框
     FB_SEARCH_ID = f"{PACKAGE_ID}/fb_search"
     FB_SEARCH = (AppiumBy.ID, FB_SEARCH_ID)                             # 搜索框
     ET_SEARCH = (AppiumBy.XPATH, f'//*[@resource-id="{FB_SEARCH_ID}"]/android.widget.TextView')  

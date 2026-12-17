@@ -15,13 +15,8 @@ class _ChatMentionLocator(CommonLocator):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏与通用控制
+    # 1. 搜索框 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 CommonLocator)
     # =========================================================================
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                            # 顶部返回/取消按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                                # 顶部标题 (如 "选择提醒的人")
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                                      # 右上角确认/完成按钮 (若有多选)
-
-    # 搜索框
     SEARCH_EDIT_ID = f"{PACKAGE_ID}/search_edit_text"
     SEARCH_EDIT = (AppiumBy.ID, SEARCH_EDIT_ID)                                          # 搜索成员输入框
     SEARCH_CLEAR = (AppiumBy.ID, f"{PACKAGE_ID}/iv_clear_search")                        # 清除搜索按钮

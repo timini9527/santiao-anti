@@ -5,12 +5,8 @@ class _SessionSelectLocator(CommonLocator):
     """通用会话选择组件定位器 (常用于转发、分享群名片等场景)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 顶部导航栏
-    # 导航条
+    # 顶部导航栏 (TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 CommonLocator)
     BAR_CONTAINER = (AppiumBy.ID, f"{PACKAGE_ID}/top_bar")                      # 导航条容器
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                   # 页面标题
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                         # 确定按钮
     
     # 列表容器
     SHARE_RV = (AppiumBy.ID, f"{PACKAGE_ID}/share_rv")                          # RecyclerView 列表 (通常复用主页 ID)
@@ -25,7 +21,6 @@ class _SessionSelectLocator(CommonLocator):
     CONTACT_NAME = (AppiumBy.ID, CONTACT_NAME_ID)                               # 好友姓名/群名称
 
     # 分享/转发确认弹层
-    TV_TITLE = CommonLocator.TOP_TV_TITLE                                       # 弹层标题(发送给)
     CLOSE = (AppiumBy.ID, f'{PACKAGE_ID}/close')                                # 关闭/取消按钮
     COMMENT_INPUT = (AppiumBy.ID, f'{PACKAGE_ID}/comment_input')                # 留言输入框(带句话~)
     EMOJI_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/emoji_button')                  # 表情按钮

@@ -19,13 +19,7 @@ class _PrivacyProtectionLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (复用全局通用定位)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN                           # 左上角返回按钮 (iv_back)
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                                 # 页面顶部标题 ("隐私防护")
-
-    # =========================================================================
-    # 2. 开关控件 (基于业务文本锚点严格定位紧邻的首个 Switch，规避同名 switchWidget 冲突)
+    # 1. 开关控件 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)
     # =========================================================================
     @staticmethod
     def _get_switch_text(text: str) -> tuple[str, str]:
@@ -83,10 +77,7 @@ class _PrivacyProtectionLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.XPATH,
         "//android.widget.EditText[@hint='再次输入6位数字聊天密码' or @text='再次输入6位数字聊天密码']",
     )
-    CHAT_PWD_SUBMIT_BTN = (                                                           # 底部确定提交按钮
-        AppiumBy.ANDROID_UIAUTOMATOR,
-        'new UiSelector().text("确定")',
-    )
+    CHAT_PWD_SUBMIT_BTN = _CommonLoactroAndroid.get_element_by_text("确定")           # 底部确定提交按钮
 
 
 
@@ -94,8 +85,8 @@ class _PrivacyProtectionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class PrivacyProtectionLocator(
-    _PrivacyProtectionLocatorIos,
     _PrivacyProtectionLocatorAndroid,
+    _PrivacyProtectionLocatorIos,
     _PrivacyProtectionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

@@ -52,7 +52,6 @@ class _CollectionLocatorHos(_CommonLocatorHos):
     EMPTY_LAYOUT = HosBy.text_contains("暂无", comp_type="Text")                         # 空状态提示容器
     EMPTY_LAYOUT_TEXT = EMPTY_LAYOUT                                                    # 空状态提示文本
 
-    CONTENT = _CommonLocatorHos.DIALOG_CONTAINER                                        # 发送确认弹层容器
     CONTENT_AVATAR = _ChatLocatorHos.AVATAR_ITEM                                        # 弹层目标头像
     CONTENT_NICKNAME = (AppiumBy.XPATH, "//Dialog//Text[1]")                            # 弹层目标昵称
     CONTENT_NICKNAME_ITEM = CONTENT_NICKNAME                                            # 弹层目标昵称文本

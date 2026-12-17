@@ -67,7 +67,7 @@ class MomentsPage(BasePage):
     def click_cancel(self) -> None:
         """ 动态 - 点击取消 """
         logger.info(f"{LogIcon.ACTION} 点击取消")
-        self.click(_MomentsLocator.FB_CANCEL)
+        self.click(_MomentsLocator.DIALOG_CANCEL_BTN)
 
     # 动态 - 输入朋友圈文字内容
     def input_moments_content(self, text: str) -> None:
@@ -290,7 +290,7 @@ class MomentsPage(BasePage):
     def click_ok_dialog(self) -> None:
         """ 动态 - 确认对话框的确认按钮 """
         logger.info(f"{LogIcon.ACTION} 点击了确认对话框的确认按钮")
-        self.click(_MomentsLocator.DIALOG_OK_BTN)
+        self.click(_MomentsLocator.DIALOG_CONFIRM_BTN)
 
     # ============================================================================
     # 图片动态 - 发送图片相关

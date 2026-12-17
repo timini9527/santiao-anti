@@ -465,13 +465,13 @@ class GroupSettingPage(BasePage):
     def click_tv_confirm_button(self) -> None:
         """点击弹窗【确认】按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击弹窗【确认】")
-        self.click(_GroupSettingLocator.TV_CONFIRM)
+        self.click(_GroupSettingLocator.DIALOG_CONFIRM_BTN)
 
     # 通用弹窗-点击弹窗【取消】按钮
     def click_tv_cancel_button(self) -> None:
         """点击弹窗【取消】按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击弹窗【取消】")
-        self.click(_GroupSettingLocator.TV_CANCEL)
+        self.click(_GroupSettingLocator.DIALOG_CANCEL_BTN)
 
     # =========================================================================
     # 9. 群头像弹窗交互
@@ -506,7 +506,7 @@ class GroupSettingPage(BasePage):
     def click_group_avatar_cancel(self) -> None:
         """群头像弹窗 - 点击取消"""
         logger.info(f"{LogIcon.SUCCESS} 群头像弹窗 - 点击【取消】")
-        self.click(_GroupSettingLocator.ACTION_CANCEL)
+        self.click(_GroupSettingLocator.DIALOG_CANCEL_BTN)
 
     # =========================================================================
     # 10. 群公告编辑与提示
@@ -547,7 +547,7 @@ class GroupSettingPage(BasePage):
     def wait_for_remark_dialog_load(self, nva_text: str = "群备注") -> bool:
         """等待群备注/修改名称输入弹窗加载"""
         logger.info(f"{LogIcon.WAIT} 等待群备注/修改名称输入弹窗加载: '{nva_text}'")
-        title = self.get_attribute(_GroupSettingLocator.REMARK_DIALOG_TITLE, 'text', timeout=2, raise_exception=False)
+        title = self.get_attribute(_GroupSettingLocator.DIALOG_CONFIRM_TITLE, 'text', timeout=2, raise_exception=False)
         res = (nva_text in title) if title else False
         logger.info(f"{LogIcon.SUCCESS} 弹窗加载状态: {res}, 当前标题: '{title}'")
         return res

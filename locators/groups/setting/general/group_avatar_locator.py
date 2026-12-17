@@ -1,37 +1,15 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
 from locators.common.album_locator import _CommonAlbumLocatorAndroid
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 class _GroupAvatarLocator(_GroupSettingLocator, _CommonAlbumLocatorAndroid):
-    """群头像设置页面定位器"""
+    """群头像设置页面定位器 (顶栏、底部弹窗 DESIGN_BOTTOM_SHEET 及取消按钮直接继承通用基类)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
-    
-    # 顶部及弹窗通用
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                             # 左上角返回按钮
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                         # 右上角完成按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                  # 中间标题
-    PS_IV_LEFT_BACK = CommonLocator.TOP_IV_BACK_BTN    # 相册内部左上角返回按钮
 
-    # 群头像
-    GROUP_HEADER = (AppiumBy.ID, f"{PACKAGE_ID}/group_header")  
-        
-    
-    # 选择面板弹窗
-    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f"{PACKAGE_ID}/design_bottom_sheet")
-    
-    # 拍照
-    ACTION_TAKE_PHOTO = (AppiumBy.ID, f"{PACKAGE_ID}/action_take_photo")
-
-    # 从相册选择
-    ACTION_PICK_GALLERY = (AppiumBy.ID, f"{PACKAGE_ID}/action_pick_gallery")
-
-    # 保存图片
-    ACTION_SAVE_IMAGE = (AppiumBy.ID, f"{PACKAGE_ID}/action_save_image")
-
-    # 取消
-    ACTION_CANCEL = (AppiumBy.ID, f"{PACKAGE_ID}/action_cancel")
+    # 群头像 (ACTION_TAKE_PHOTO / ACTION_PICK_GALLERY / ACTION_SAVE_IMAGE 直接继承 _GroupSettingLocator)
+    GROUP_HEADER = (AppiumBy.ID, f"{PACKAGE_ID}/group_header")
 
 
     # 选择相册页面

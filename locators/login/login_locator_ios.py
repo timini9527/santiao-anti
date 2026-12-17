@@ -25,16 +25,7 @@ class _LoginLocatorIos(_CommonLocatorIos):
 
     
     # --------------------------------------------------------------------------
-    # 0. 通用导航
-    # --------------------------------------------------------------------------
-    # 顶部导航返回按钮 (使用原生 Class Chain 精确定位导航栏首个按钮，替代原错误的 Predicate XPath 写法)
-    TOP_IV_BACK_BTN = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]",
-    )
-
-    # --------------------------------------------------------------------------
-    # 1. 启动页与登录方式入口
+    # 1. 启动页与登录方式入口 (TOP_IV_BACK_BTN 直接继承 _CommonLocatorIos)
     # --------------------------------------------------------------------------
     # 应用 logo (iOS 图片 name 为资源名，按 logo 关键字匹配)
     APPLICATION_LOGO = (AppiumBy.ACCESSIBILITY_ID, "launch_icon_santiao_text")

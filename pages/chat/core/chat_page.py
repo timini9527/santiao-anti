@@ -7,6 +7,7 @@ from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.chat.core.chat_locator import ChatLocator
 from locators.chat_options.emojis.chat_emoji_locator import ChatEmojiLocator
+from locators.common.common_locator import CommonLocator
 from utils.cv_recognition.screenshot_utils import ScreenshotUtils, ImageComparator
 from selenium.webdriver.remote.webelement import WebElement
 
@@ -2280,7 +2281,7 @@ class ChatPage(BasePage):
     def click_cancel_button(self) -> None:
         """多选操作-点击取消多选编辑状态"""
         logger.info(f"{LogIcon.SUCCESS} 点击多选转发取消按钮")
-        self.click(ChatLocator.TV_CANCEL, force_wait=True)
+        self.click(CommonLocator.DIALOG_CANCEL_BTN, force_wait=True)
 
     # 多选操作-在聊天记录选择页中点击取消发送
     def click_cancel_send_button(self) -> None:
@@ -2532,7 +2533,7 @@ class ChatPage(BasePage):
     # 消息删除-等待删除确认弹窗显示
     def wait_for_del_dialog(self, timeout: int = 2) -> bool:
         """消息删除-等待删除确认弹窗显示"""
-        del_dialog = self.is_element_exist(ChatLocator.TV_CONFIRM, timeout=timeout)
+        del_dialog = self.is_element_exist(CommonLocator.DIALOG_CONFIRM_BTN, timeout=timeout)
         if not del_dialog:
             logger.error(f"{LogIcon.FAIL} 未找到删除弹窗")
             return False
@@ -2543,27 +2544,27 @@ class ChatPage(BasePage):
     def click_del_confirm(self) -> None:
         """消息删除-点击弹窗中的二次确认删除按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击二次确认删除按钮")
-        self.click(ChatLocator.TV_CONFIRM, force_wait=True)
+        self.click(CommonLocator.DIALOG_CONFIRM_BTN, force_wait=True)
         time.sleep(1)
 
     # 消息删除-点击弹窗中的取消删除按钮
     def click_del_cancel(self) -> None:
         """消息删除-点击弹窗中的取消删除按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击取消删除按钮")
-        self.click(ChatLocator.TV_CANCEL, force_wait=True)
+        self.click(CommonLocator.DIALOG_CANCEL_BTN, force_wait=True)
 
     # 消息弹窗-点击弹窗中的二次确认按钮
     def click_two_confirm(self) -> None:
         """消息弹窗-点击弹窗中的二次确认按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击弹窗二次确认按钮")
-        self.click(ChatLocator.TWO_CONFIRM, force_wait=True)
+        self.click(CommonLocator.DIALOG_CONFIRM_BTN, force_wait=True)
         time.sleep(1)
 
     # 消息弹窗-点击弹窗中的二次取消按钮
     def click_two_cancel(self) -> None:
         """消息弹窗-点击弹窗中的二次取消按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击弹窗二次取消按钮")
-        self.click(ChatLocator.TWO_CANCEL, force_wait=True)
+        self.click(CommonLocator.DIALOG_CANCEL_BTN, force_wait=True)
 
 
     # ==============================================================================

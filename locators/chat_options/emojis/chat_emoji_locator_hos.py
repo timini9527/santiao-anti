@@ -19,11 +19,8 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
     EMOJI_TOP_MENU_ITEM_ID = "__EmojiTabItem__"
     EMOJI_TOP_MENU_ITEM = (AppiumBy.XPATH, "//NavDestination//Scroll/Row/Column[@clickable='true']") # 顶部全部 Tab 项列表
 
-    # 表情包商店 (Tab 0)
+    # 表情包商店 (Tab 0，TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / TOP_TV_TITLE 直接继承 _CommonLocatorHos)
     EMOJI_STORE = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row/Column[@clickable='true'])[1]")   # 表情商店入口
-    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN                                  # 左上角返回按钮
-    TOP_IV_ACTION_BTN = _CommonLocatorHos.TOP_IV_ACTION_BTN                              # 右上角设置按钮
-    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                                        # 表情包商店标题
     RANK_HOT = HosBy.text_contains("热门", comp_type="Text")                             # 热门排行
     EMOJI_PACKAGE_ID = "__EmojiPkgImg__"
     EMOJI_PACKAGE_IMG = (AppiumBy.XPATH, "//List/ListItem//Image[1]")                    # 表情包封面图
@@ -41,7 +38,6 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
     EMOJI_PACKAGE_DETAIL_IMG = (AppiumBy.XPATH, "//Grid/GridItem//Image")                # 详情页贴图
     EMOJI_PACKAGE_DETAIL_NAME_ID = "__EmojiDetailName__"
     EMOJI_PACKAGE_DETAIL_NAME = (AppiumBy.XPATH, "//NavDestination//Column/Text[1]")     # 详情页名称
-    ADD_SUCCESS_TOAST = _CommonLocatorHos.TOAST_MSG                                      # 添加成功提示
     MY_EMOJI = HosBy.type_text("Text", "我的表情")                                       # 我的表情入口
 
     # 收藏表情包管理 (Tab 1)
@@ -53,8 +49,6 @@ class _ChatEmojiLocatorHos(_ChatLocatorHos):
     COLLECT_RIGHT_BTN = HosBy.text_regex("^(整理|完成|取消)$", comp_type="Text")          # 右上角整理/取消
     COLLECT_MOVE_BTN = HosBy.text_contains("移到", comp_type="Text")                     # 移到最前按钮
     COLLECT_DEL_BTN = HosBy.text_starts_with("删除", comp_type="Text")                   # 删除按钮
-    COLLECT_DEL_CONFIRM_BTN = _CommonLocatorHos.DIALOG_CONFIRM_BTN                       # 二次删除确认
-    COLLECT_DEL_CANCEL_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN                         # 二次删除取消
 
     # 基础小表情 (Tab 2)
     EMOJI_BTN_ID = (AppiumBy.XPATH, "(//NavDestination//Scroll/Row/Column[@clickable='true'])[3]")  # 基础小表情 Tab

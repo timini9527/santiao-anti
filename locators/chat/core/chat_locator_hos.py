@@ -3,7 +3,7 @@ from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.hos_by import HosBy
 
 
-class _ChatLocatorHos:
+class _ChatLocatorHos(_CommonLocatorHos):
     """
     鸿蒙 NEXT 平台聊天会话核心页面定位器 (HarmonyOS ArkUI 专享架构)
     底层原生支持 ArkUI 控件标签 (Text, Button, Image, List, ListItem, TextInput, TextArea, Row, Column, Stack, Flex, NavDestination 等)
@@ -11,9 +11,6 @@ class _ChatLocatorHos:
     """
 
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
-    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN
-    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE
-    TOP_TITLE = _CommonLocatorHos.TOP_TV_TITLE
 
     # ==================================================================================================================
     # 1. 聊天页面基础列表与行容器 (Message List & Item Rows)
@@ -173,13 +170,6 @@ class _ChatLocatorHos:
     # ==================================================================================================================
     # 3. 聊天页面顶部全局导航栏 (Top Navigation Bar)
     # ==================================================================================================================
-    # 顶部左侧返回按钮 (NavDestination 标题栏首个图标)
-    TOP_BACK_BUTTON = (
-        AppiumBy.XPATH,
-        "//NavDestination//Stack/Stack/__Common__//Row//Row/Image"
-    )
-    TOP_BACK_BNT = TOP_BACK_BUTTON
-
     # 顶部返回按钮未读数背景与角标文本
     TOP_BACK_UNREAD_BG = (AppiumBy.XPATH, "//NavDestinationTitleBar//Badge | //Row[1]//Badge")
     TOP_BACK_UNREAD_BADGE = (AppiumBy.XPATH, "//NavDestination//Stack/Stack/__Common__//Row//Row/Text")
@@ -287,8 +277,6 @@ class _ChatLocatorHos:
     DESIGN_BOTTOM_SHEET = HosBy.type_only("Dialog")
     TV_FORWARD_ONE_BY_ONE = HosBy.type_text("Text", "逐条转发")
     TV_FORWARD_COMBINE = HosBy.type_text("Text", "合并转发")
-    TV_CONFIRM = _CommonLocatorHos.TV_CONFIRM_BTN
-    TV_CANCEL = _CommonLocatorHos.TV_CANCEL_BTN
 
     # ==================================================================================================================
     # 6. 聊天记录（合并转发）详情页内部结构 (Chat History Detail Page)
@@ -342,15 +330,7 @@ class _ChatLocatorHos:
         match_pattern=HosBy.MATCH_REGEXP,
     )
 
-    # 二次确认弹窗按钮 (复用 CommonLocator 公共弹窗定位器，保持三端一致)
-    TWO_CONFIRM = _CommonLocatorHos.DIALOG_CONFIRM_BTN
-    TWO_CANCEL = _CommonLocatorHos.DIALOG_CANCEL_BTN
-
-    ALERT_TITLE = _CommonLocatorHos.DIALOG_CONFIRM_TITLE
-    BUTTON1 = TWO_CONFIRM
-    BUTTON2 = TWO_CANCEL
-
-    # 横幅系统通知
+    # 横幅系统通知 (二次确认弹窗按钮与标题直接继承 _CommonLocatorHos)
     TV_NAME = (AppiumBy.XPATH, "//Row[contains(@id, 'banner')]//Text[1]")
     TV_PREVIEW = (AppiumBy.XPATH, "//Row[contains(@id, 'banner')]//Text[2]")
 

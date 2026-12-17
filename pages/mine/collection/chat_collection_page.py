@@ -157,7 +157,7 @@ class ChatCollectionPage(ChatPage):
     # 聊天收藏-获取发送收藏面板
     def get_send_collection_panel(self) -> WebElement:
         """ 聊天收藏-获取发送收藏面板 """
-        panel = self.find_element(CollectionLocator.CONTENT)
+        panel = self.find_element(CollectionLocator.DIALOG_CONTAINER)
         if not panel:
             logger.warning(f"{LogIcon.WARN} 未找到发送收藏面板容器")
             return None

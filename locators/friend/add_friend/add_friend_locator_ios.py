@@ -19,11 +19,10 @@ class _AddFriendLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeNavigationBar[`visible == 1`]/XCUIElementTypeButton[`visible == 1`][1]",
     )
-    TOP_TV_TITLE = (                                                                    # 页面标题 ("添加朋友")
+    TOP_TV_TITLE = (                                                                    # 页面标题 ("添加朋友"，TOP_IV_ACTION_BTN 直接继承 _CommonLocatorIos)
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeNavigationBar[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][1]",
     )
-    TOP_IV_ACTION_BTN = _CommonLocatorIos.TOP_IV_ACTION_BTN                             # 右上角动作按钮
     IV_TITLE_QRCODE = (AppiumBy.ACCESSIBILITY_ID, "我的二维码")                         # 顶部我的二维码图标
     IV_TITLE_SCAN = (AppiumBy.ACCESSIBILITY_ID, "扫描二维码")                           # 顶部扫一扫图标
 
@@ -70,31 +69,7 @@ class _AddFriendLocatorIos(_CommonLocatorIos):
     )
 
     # =========================================================================
-    # 3. 扫一扫 / 我的二维码入口 (兼容页顶图标)
-    # =========================================================================
-    SCAN_CL = IV_TITLE_SCAN
-    IV_SCAN = IV_TITLE_SCAN
-    TV_SCAN = IV_TITLE_SCAN
-    TV_SCAN_FRIEND = IV_TITLE_SCAN
-
-    QRCODE_CL = IV_TITLE_QRCODE
-    IV_QRCODE_ICON = IV_TITLE_QRCODE
-    TV_QRCODE = IV_TITLE_QRCODE
-    TV_QRCODE_FRIEND = IV_TITLE_QRCODE
-
-    MY_QRCODE_LAYOUT = IV_TITLE_QRCODE
-    IV_QRCODE = IV_TITLE_QRCODE
-    MY_NAME = (
-        AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeStaticText[`visible == 1`][1]",
-    )
-    MY_ID = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS 'ID' OR label CONTAINS 'ID') AND visible == 1",
-    )
-
-    # =========================================================================
-    # 4. 好友申请验证页
+    # 3. 好友申请验证页
     # =========================================================================
     INPUT_REMARK = (                                                                    # 验证备注输入框
         AppiumBy.IOS_PREDICATE,

@@ -16,13 +16,7 @@ class _SettingsCenterLocatorHos(_CommonLocatorHos):
     PACKAGE_ID = _CommonLocatorHos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (Top Bar)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLocatorHos.TOP_IV_BACK_BTN                              # 左上角返回按钮
-    TOP_TV_TITLE = _CommonLocatorHos.TOP_TV_TITLE                                    # 页面顶部标题 ("设置中心")
-
-    # =========================================================================
-    # 2. 主内容滚动容器 (Main Scroll Content)
+    # 1. 主内容滚动容器 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLocatorHos)
     # =========================================================================
     CONTENT_SCROLL = HosBy.type_only("Scroll")                                        # 滚动内容容器 (原生 type 直查)
 
@@ -57,7 +51,5 @@ class _SettingsCenterLocatorHos(_CommonLocatorHos):
     SWITCH_ACCOUNT_BTN = HosBy.text("切换账号")                                       # 【切换账号】按钮
     LOGOUT_BTN = HosBy.text("退出登录")                                               # 【退出登录】按钮 (原生 text 直查)
 
-    # 退出登录二次确认弹窗 (独立使用原生 Text 直查，兼容非 Dialog 承载的底部退出面板)
+    # 退出登录二次确认弹窗 (独立使用原生 Text 直查，兼容非 Dialog 承载的底部退出面板；取消与 Toast 直接继承 _CommonLocatorHos)
     LOGOUT_CONFIRM_BTN = HosBy.type_text("Text", "确认退出")                           # 确认退出按钮
-    LOGOUT_CANCEL_BTN = _CommonLocatorHos.DIALOG_CANCEL_BTN                          # 取消退出按钮
-    LOGOUT_SUCCESS_MSG = _CommonLocatorHos.TOAST_MSG                                 # 退出成功 Toast 消息

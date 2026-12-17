@@ -10,7 +10,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class _HomeLocatorIos:
+class _HomeLocatorIos(_CommonLocatorIos):
     """
     iOS 平台主页与会话列表元素定位器 (XCUITest / WebDriverAgent 原生架构)
 
@@ -19,17 +19,10 @@ class _HomeLocatorIos:
     2. IOS_PREDICATE：NSPredicate 原生谓词，组合 XCUIElementType 与 name 过滤，不依赖视图层级；
     3. IOS_CLASS_CHAIN：原生层级链，用于精准父子/后代遍历 (如导航栏首尾按钮、搜索输入框内部清除按钮)；
     4. XPATH：规范使用 XCUIElementType* 前缀，仅用于复杂祖先/跨分支反向锚定场景。
-
-    注意：本类不直接继承 CommonLocator，平台专属实现类直接复用 _CommonLocatorIos 常量与规则。
     """
 
     # iOS 应用 Bundle ID (与 config/devices.yaml 中 appium:bundleId 保持一致)
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
-
-    # 静态文本类控件类型集合
-    _TEXT_TYPES = "{'XCUIElementTypeStaticText', 'XCUIElementTypeTextView'}"
-    # 可点击类控件类型集合
-    _BUTTON_TYPES = "{'XCUIElementTypeButton'}"
 
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用菜单 (Top Navigation Bar & Menus)
@@ -40,10 +33,10 @@ class _HomeLocatorIos:
         "ic home left drawer close",
     )
 
-    # 顶部中间标题 (应用名 "三条" 或 消息连接状态)
+    # 顶部中间标题 (主页为 "三条(xxx)"，切到好友/群聊/通话页签时对应 "好友"/"群聊"/"所有通话")
     MIDDLE_TITLE = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS '三条')",
+        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS '三条' OR name IN {'好友', '群聊', '通话', '所有通话'}) AND visible == 1",
     )
 
     # 顶部右上角添加 "+" 功能菜单按钮 (导航栏右侧按钮)
@@ -70,28 +63,31 @@ class _HomeLocatorIos:
         "type == 'XCUIElementTypeStaticText' AND name == '扫一扫' AND visible == 1",
     )
 
-    # 顶部统一标题 (与 _CommonLocatorIos 对齐)
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE
-
     # --------------------------------------------------------------------------
-    # 2. 全局搜索交互体系 (Search Bar & Overlay)
+    # 2. 全局搜索交互体系 (Search Bar & Overlay，TOP_TV_TITLE 直接继承 _CommonLocatorIos)
     # --------------------------------------------------------------------------
-    # 底部主导航栏容器标识
+    # 底部主导航栏容器标识 (使用主页独有的右下角菜单图标 st_tabbar_main，避免与搜索页复用的 st_tabbar_search 撞名)
     BOTTOM_ID = "compose_bottom_bar"
     BOTTOM = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search'",
+        AppiumBy.ACCESSIBILITY_ID,
+        "st_tabbar_main",
     )
-    # 主页双特征合并锚点（单次原生谓词同时探测左上角菜单与底部导航栏，避免非主页时串行两次超时）
+    # 主页双特征合并锚点（单次原生谓词同时探测左上角抽屉与底栏菜单，避免搜索页复用 st_tabbar_search 误判主页）
     MAIN_PAGE_ANCHOR = (
         AppiumBy.IOS_PREDICATE,
-        "name == 'ic home left drawer close' OR (type == 'XCUIElementTypeImage' AND name == 'st_tabbar_search')",
+        "name IN {'ic home left drawer close', 'st_tabbar_main'} AND visible == 1",
     )
 
     # 主页全局搜索栏入口 (底部或列表顶部的搜索栏)
-    SEARCH = (
+    SEARCH_BAR = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search']]",
+        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search']]"
+    )
+    
+    # 主页全局搜索栏入口 (底部搜索图标，原生 Accessibility ID 直达)
+    SEARCH = (
+        AppiumBy.ACCESSIBILITY_ID,
+        "st_tabbar_search",
     )
 
     # 搜索输入框（兼容点击前的"搜索"入口文本与点击后展开的 TextField 编辑框）
@@ -106,40 +102,43 @@ class _HomeLocatorIos:
         "清除文本",
     )
 
-    # 搜索取消/退出按钮 (关闭搜索覆盖层回到主会话列表)
+    # 搜索取消/退出按钮 (兼容主页搜索覆盖层关闭图标与添加朋友等搜索页右上角“取消”按钮)
     SEARCH_CANCEL = (
-        AppiumBy.ACCESSIBILITY_ID,
-        "st_tabbar_search_close",
+        AppiumBy.IOS_PREDICATE,
+        "(name == 'st_tabbar_search_close' OR (type == 'XCUIElementTypeButton' AND name == '取消')) AND visible == 1",
     )
 
     # --------------------------------------------------------------------------
     # 3. 底部主导航栏与分类页签 (Bottom Navigation Tabs)
     # --------------------------------------------------------------------------
-    # 底部展开分类菜单按钮
+    # 底部展开/收起分类菜单按钮 (主页收起态为 st_tabbar_main，展开 TabBar 后右下角为 Button name='关闭')
     EXPAND_MENU = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeOther[XCUIElementTypeImage[@name='st_tabbar_search_close']]",
+        AppiumBy.IOS_PREDICATE,
+        "((type == 'XCUIElementTypeImage' AND name == 'st_tabbar_main') OR (type == 'XCUIElementTypeButton' AND name == '关闭')) AND visible == 1",
     )
 
-    # 底部收起/折叠分类菜单按钮
-    COLLAPSE_MENU = EXPAND_MENU
+    # 底部收起/折叠分类菜单按钮 (TabBar 右下角圆形关闭按钮)
+    COLLAPSE_MENU = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name == '关闭' AND visible == 1",
+    )
 
     # 分类页签 - 好友
     FRIEND = (
         AppiumBy.IOS_PREDICATE,
-        'type == "XCUIElementTypeButton" AND name == "好友"',
+        "type == 'XCUIElementTypeButton' AND name == '好友' AND visible == 1",
     )
 
     # 分类页签 - 群聊
     GROUP = (
         AppiumBy.IOS_PREDICATE,
-        'type == "XCUIElementTypeButton" AND name == "群聊"',
+        "type == 'XCUIElementTypeButton' AND name == '群聊' AND visible == 1",
     )
 
     # 分类页签 - 通话
     TELL = (
         AppiumBy.IOS_PREDICATE,
-        'type == "XCUIElementTypeButton" AND name == "通话"'
+        "type == 'XCUIElementTypeButton' AND name == '通话' AND visible == 1",
     )
 
 
@@ -159,7 +158,7 @@ class _HomeLocatorIos:
     # 好友动态文本与点击入口
     DYNAMIC = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name == '好友动态'",
+        "type == 'XCUIElementTypeStaticText' AND name == '好友动态' AND visible == 1",
     )
     FRIEND_MOMENTS = DYNAMIC
 
@@ -187,7 +186,7 @@ class _HomeLocatorIos:
     # 新的朋友文本
     NEW_FRIEND_TV = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '新的朋友'"
+        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '新的朋友' AND visible == 1",
     )
     # 新的朋友未读消息数
     NEW_FRIEND_FB_BADGE_COUNT = (
@@ -204,12 +203,99 @@ class _HomeLocatorIos:
     # 分组管理图标
     CATEGORY_MANAGER_IV = (
         AppiumBy.ACCESSIBILITY_ID,
-        'ic_friend_new_friends',
+        "ic_friends_category_manage",
     )
     # 分组管理文本
     CATEGORY_MANAGER_TV = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '分组管理'",
+        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '分组管理' AND visible == 1",
+    )
+
+    # --------------------------------------------------------------------------
+    # 4.1 群聊页面元素 (Group Tab Page，对照真机 XML 校准)
+    # --------------------------------------------------------------------------
+    # 顶部右上角发起群聊图标按钮
+    GROUP_CREATE_BTN = (
+        AppiumBy.ACCESSIBILITY_ID,
+        "ic_group_new",
+    )
+    # 群聊页搜索框 (占位文案: "搜索群名称/群ID")
+    GROUP_SEARCH_INPUT = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeTextField' AND visible == 1",
+    )
+    # 群聊分类页签 (分组 / 创建 / 管理 / 加入，名称后缀带动态数量)
+    GROUP_TAB_CATEGORY = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name BEGINSWITH '分组' AND visible == 1",
+    )
+    GROUP_TAB_CREATED = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name BEGINSWITH '创建' AND visible == 1",
+    )
+    GROUP_TAB_MANAGED = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name BEGINSWITH '管理' AND visible == 1",
+    )
+    GROUP_TAB_JOINED = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name BEGINSWITH '加入' AND visible == 1",
+    )
+    # 群聊列表容器、可见条目与群名称 (每条 Cell 内第 2 个 StaticText 恒为群名称，其余两项为群 ID 与人数)
+    GROUP_LIST = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]",
+    )
+    GROUP_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
+    )
+    GROUP_ITEM_NAME = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][2]",
+    )
+
+    # --------------------------------------------------------------------------
+    # 4.2 通话页面元素 (Call Tab Page，对照真机 XML 校准)
+    # --------------------------------------------------------------------------
+    # 顶部切换页签 (所有通话 / 未接来电)
+    CALL_TAB_ALL = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name == '所有通话' AND visible == 1",
+    )
+    CALL_TAB_MISSED = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name == '未接来电' AND visible == 1",
+    )
+    # 通话页顶部搜索入口
+    CALL_SEARCH_ENTRY = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name == '搜索' AND visible == 1",
+    )
+    # 通话记录列表、条目、状态/时间/昵称及右侧详情按钮 (Cell 内 StaticText 顺序: [1]通话状态 [2]时间 [3]联系人名称)
+    CALL_LIST = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]",
+    )
+    CALL_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
+    )
+    CALL_ITEM_STATUS = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][1]",
+    )
+    CALL_ITEM_TIME = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][2]",
+    )
+    CALL_ITEM_NAME = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][3]",
+    )
+    CALL_ITEM_DETAIL_BTN = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name == 'ic call detail alert' AND visible == 1",
     )
 
     # --------------------------------------------------------------------------
@@ -218,37 +304,37 @@ class _HomeLocatorIos:
     # 会话列表外层可滚动大容器
     CONVERSATION_LIST = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeOther",
+        "**/XCUIElementTypeTable[`visible == 1`][1]",
     )
 
-    # 单个会话卡片条目根容器
+    # 单个会话卡片条目根容器 (仅匹配当前可见会话，过滤屏外缓存 Cell)
     CONVERSATION_ITEM = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeCell'",
+        "type == 'XCUIElementTypeCell' AND visible == 1",
     )
 
     # 会话标题/联系人或群聊名称
     CONVERSATION_NAME = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[1]",
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[1]",
     )
 
     # 会话最后更新时间标签
     CONVERSATION_TIME = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '昨天') or contains(@name, '前天') or contains(@name, '月') or contains(@name, '日')]",
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '昨天') or contains(@name, '前天') or contains(@name, '星期') or contains(@name, '月') or contains(@name, '日')]",
     )
 
     # 会话最新消息预览内容
     CONVERSATION_CONTENT = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[2]",
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[2]",
     )
 
     # 会话未读消息数量气泡/红点
     CONVERSATION_UNREAD_COUNT = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[number(@name) > 0 or @name='99+']",
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[@visible='true' and (number(@name) > 0 or @name='99+')]",
     )
     CONVERSATION_UNREAD_COUNT_INNER = CONVERSATION_UNREAD_COUNT
 
@@ -294,11 +380,8 @@ class _HomeLocatorIos:
         "type == 'XCUIElementTypeButton' AND name IN {'删除', '确认删除', '确定'}",
     )
 
-    # 会话删除确认弹窗 - 取消
-    CONVERSATION_DELETE_DIALOG_CANCEL = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name == '取消'",
-    )
+    # 会话删除确认弹窗 - 取消 (复用通用弹窗取消按钮，自带 visible == 1 防误点)
+    CONVERSATION_DELETE_DIALOG_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN
 
     # 置顶折叠入口与折叠数量
     CONVERSATION_FOLD_ENTRY = (
@@ -317,10 +400,10 @@ class _HomeLocatorIos:
         "type == 'XCUIElementTypeStaticText' AND name CONTAINS '草稿'",
     )
 
-    # 会话停用/免打扰状态 (静音图标)
+    # 会话停用/免打扰状态 (普通会话也有隐藏节点，必须限定 @visible='true')
     CONVERSATION_DISABLE = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeImage[contains(@name, 'mute') or contains(@name, 'deactivate') or contains(@name, '静音')]",
+        "//XCUIElementTypeCell[@visible='true']//XCUIElementTypeImage[@name='ic_do_not_disturb' and @visible='true']",
     )
 
     # 会话未读/已读状态
@@ -395,11 +478,20 @@ class _HomeLocatorIos:
 
     @classmethod
     def get_contact_by_name(cls, name: str) -> Tuple[str, str]:
-        """好友页面按昵称定位好友条目"""
+        """好友页面按昵称定位可见好友条目"""
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}')",
+            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}') AND visible == 1",
+        )
+
+    @classmethod
+    def get_group_by_name(cls, name: str) -> Tuple[str, str]:
+        """群聊页面按群名称定位可见群聊条目"""
+        safe_name = name.replace("'", "\\'")
+        return (
+            AppiumBy.IOS_PREDICATE,
+            f"type == 'XCUIElementTypeStaticText' AND (name == '{safe_name}' OR label == '{safe_name}') AND visible == 1",
         )
 
     @classmethod
@@ -435,7 +527,7 @@ class _HomeLocatorIos:
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeImage[contains(@name, 'mute') or contains(@name, 'deactivate') or contains(@name, '静音')]",
+            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeImage[@name='ic_do_not_disturb' and @visible='true']",
         )
 
     @classmethod

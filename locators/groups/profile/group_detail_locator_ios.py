@@ -60,7 +60,7 @@ class _GroupDetailLocatorIos(_CommonLocatorIos):
     )
     GROUP_TAG_ITEMS = (                                                                 # 群标签文本集合
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]//XCUIElementTypeStaticText[`visible == 1`]",
+        "**/XCUIElementTypeCollectionView[`visible == 1`]/**/XCUIElementTypeStaticText[`visible == 1`]",
     )
 
     # =========================================================================

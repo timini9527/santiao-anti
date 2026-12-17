@@ -78,10 +78,7 @@ class _ChatSettingLocatorHos(_CommonLocatorHos):
     SETTING_CHAT_CLEAR = HosBy.type_text("Text", "清空聊天记录")                      # 清空聊天记录条目
     SETTING_CHAT_CLEAR_TEXT = SETTING_CHAT_CLEAR                                      # 清空聊天记录文本
 
-    TWO_CONFIRM = _CommonLocatorHos.TV_CONFIRM_BTN                                    # 二次确认弹窗-确认
-    TWO_CANCEL = _CommonLocatorHos.TV_CANCEL_BTN                                      # 二次确认弹窗-取消
-
-    # 未设置聊天密码提示弹窗（基于 ArkUI Dialog 作用域原生直查）
+    # 未设置聊天密码提示弹窗（基于 ArkUI Dialog 作用域原生直查；二次确认按钮直接继承 _CommonLocatorHos）
     CHAT_PWD_UNSET_DIALOG_TITLE = HosBy.in_dialog_text(                               # 弹窗标题 ("还未设置聊天密码")
         "还未设置聊天密码",
         target_type="Text",

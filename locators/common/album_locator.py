@@ -15,16 +15,10 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 顶部及弹窗通用
-    TOP_IV_BACK_BTN = _CommonLoactroAndroid.TOP_IV_BACK_BTN             # 左上角返回按钮
-    TOP_IV_ACTION_BTN = _CommonLoactroAndroid.TOP_IV_ACTION_BTN         # 右上角完成按钮
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                   # 中间标题
-
     # ==================================================================================================================
-    # 顶部导航栏
+    # 顶部导航栏 (TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)
     # ==================================================================================================================
-    TOP_BACK_BUTTON = TOP_IV_BACK_BTN                                   # 返回按钮
-    TOP_TITLE_TEXT = TOP_TV_TITLE                                       # 标题文本（点击可切换文件夹）
+    TOP_BACK_BUTTON = _CommonLoactroAndroid.TOP_IV_BACK_BTN             # 返回按钮 (iOS 端特化为右上角取消按钮，保留字段名)
     TOP_CATEGORY_FIRST_IMAGE = (AppiumBy.ID, f'{PACKAGE_ID}/first_image')       # 分类列表：第一张预览缩略图
     TOP_CATEGORY_TEXT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_folder_name')           # 分类列表：目录名称
 
@@ -57,9 +51,8 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
     PHOTO_PREVIEW_CHECK_BOX = (AppiumBy.ID, f'{PACKAGE_ID}/ps_tv_selected')     # 预览页右上角勾选按钮
     PHOTO_PREVIEW_IMAGE = (AppiumBy.ID, f'{PACKAGE_ID}/preview_image')          # 预览页大图渲染节点
 
-    # 选中超过10张的弹窗
+    # 选中超过10张的弹窗 (确认按钮直接复用继承自 _CommonLoactroAndroid 的 DIALOG_CONFIRM_BTN)
     TV_CONTENT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_content')                      # 选中超过10张的弹窗内容
-    BTN_OK = (AppiumBy.ID, f'{PACKAGE_ID}/btnOk')                               # 确认按钮
 
     # ==================================================================================================================
     # 定向过滤媒体定位器（纯图片、不含视频、仅视频、长图/WebP/GIF等）
@@ -129,8 +122,8 @@ class _CommonAlbumLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CommonAlbumLocator(
-    _CommonAlbumLocatorIos,
     _CommonAlbumLocatorAndroid,
+    _CommonAlbumLocatorIos,
     _CommonAlbumLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

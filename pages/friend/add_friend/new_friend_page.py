@@ -34,13 +34,13 @@ class NewFriendPage(BasePage):
     def click_confirm_btn(self) -> None:
         """ 新朋友申请列表 - 点击确认清空按钮 """
         logger.info(f"{LogIcon.SUCCESS} 新的朋友页 - 点击确认清空")
-        self.click(_NewFriendLocator.CONFIRM_BTN)
+        self.click(_NewFriendLocator.DIALOG_CONFIRM_BTN)
     
     # 新朋友申请列表 - 点击取消
     def click_cancel_btn(self) -> None:
         """ 新朋友申请列表 - 点击取消按钮 """
         logger.info(f"{LogIcon.FAIL} 新的朋友页 - 点击取消清空")
-        self.click(_NewFriendLocator.CANCEL_BTN)
+        self.click(_NewFriendLocator.DIALOG_CANCEL_BTN)
 
     # 新朋友申请列表 - 点击顶部添加朋友入口
     def click_search_entry(self) -> None:

@@ -97,10 +97,7 @@ class _ChatSettingLocatorIos(_CommonLocatorIos):
     SETTING_CHAT_CLEAR = (AppiumBy.ACCESSIBILITY_ID, "清空聊天记录")                    # 清空聊天记录条目
     SETTING_CHAT_CLEAR_TEXT = SETTING_CHAT_CLEAR                                        # 清空聊天记录文本
 
-    TWO_CONFIRM = _CommonLocatorIos.TV_CONFIRM_BTN                                      # 二次确认弹窗-确认
-    TWO_CANCEL = _CommonLocatorIos.TV_CANCEL_BTN                                        # 二次确认弹窗-取消
-
-    # 未设置聊天密码提示弹窗
+    # 未设置聊天密码提示弹窗 (二次确认按钮直接继承 _CommonLocatorIos)
     CHAT_PWD_UNSET_DIALOG_TITLE = (AppiumBy.ACCESSIBILITY_ID, "还未设置聊天密码")       # 弹窗标题 ("还未设置聊天密码")
     CHAT_PWD_UNSET_DIALOG_CONTENT = (                                                   # 弹窗提示文案 ("请前往“我的-隐私防护-聊天密码”中设置")
         AppiumBy.IOS_PREDICATE,

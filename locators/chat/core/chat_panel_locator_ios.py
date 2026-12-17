@@ -50,8 +50,7 @@ class _ChatPanelLocatorIos(_CommonLocatorIos):
     BTN_POP_DIALOG_MORE_ONE1 = (AppiumBy.ACCESSIBILITY_ID, "语音通话")                   # 语音通话容器
     POP_DIALOG_MORE_ONE_BTN1 = BTN_POP_DIALOG_MORE_ONE1                                  # 语音通话按钮
     BTN_POP_DIALOG_MORE_ONE2 = (AppiumBy.ACCESSIBILITY_ID, "视频通话")                   # 视频通话容器
-    POP_DIALOG_MORE_ONE_BTN2 = BTN_POP_DIALOG_MORE_ONE2                                  # 视频通话按钮
-    BTN_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN                                     # 弹窗取消按钮
+    POP_DIALOG_MORE_ONE_BTN2 = BTN_POP_DIALOG_MORE_ONE2                                  # 视频通话按钮 (BTN_CANCEL 直接继承 _CommonLocatorIos)
     IV_HANGUP = (AppiumBy.ACCESSIBILITY_ID, "挂断")                                      # 通话挂断按钮（待真机复核）
 
     @classmethod

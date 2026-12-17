@@ -119,7 +119,7 @@ class ContactSelectPage(CommonPage):
     # 好友选择页 - 获取二次弹窗的标题
     def get_second_dialog_title(self) -> str:
         """ 获取二次弹窗的标题 """
-        title = self.get_attribute(ContactSelectLocator.SECOND_DIALOG_TITLE, "text")
+        title = self.get_attribute(ContactSelectLocator.DIALOG_CONFIRM_TITLE, "text")
         logger.info(f"{LogIcon.ACTION} 🏷️ [Action - ContactSelect] 好友选择页 - 二次弹窗标题: {title}")
         return title
 
@@ -127,14 +127,14 @@ class ContactSelectPage(CommonPage):
     def click_confirm(self) -> None:
         """ 点击确认 """
         logger.info(f"{LogIcon.SUCCESS} 好友选择页 - 点击确认")
-        self.click(ContactSelectLocator.SECOND_DIALOG_CONFIRM_BUTTON, force_wait=True)
+        self.click(ContactSelectLocator.DIALOG_CONFIRM_BTN, force_wait=True)
         time.sleep(0.2)
 
     # 好友选择页 - 点击取消按钮
     def click_cancel(self) -> None:
         """ 点击取消 """
         logger.info(f"{LogIcon.FAIL} 好友选择页 - 点击取消")
-        self.click(ContactSelectLocator.SECOND_DIALOG_CANCEL_BUTTON, force_wait=True)
+        self.click(ContactSelectLocator.DIALOG_CANCEL_BTN, force_wait=True)
         
     # 好友选择页 - 获取好友页面未勾选的按钮
     def get_unselected_contacts(self) -> list[WebElement]:

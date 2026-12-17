@@ -1,20 +1,14 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
-class _GroupDetailLocatorAndroid(CommonLocator):
-    """Android 平台群资料页面定位器 (严格基于真实 Android XML 节点树)"""
+class _GroupDetailLocatorAndroid(_CommonLoactroAndroid):
+    """Android 平台群资料页面定位器 (TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLoactroAndroid)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏
-    # =========================================================================
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                     # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                           # 页面标题 ("群资料")
-
-    # =========================================================================
-    # 2. 页面内容区域 (ScrollView)
+    # 1. 页面内容区域 (ScrollView)
     # =========================================================================
     CONTENT_SCROLL = (AppiumBy.ID, f"{PACKAGE_ID}/content_scroll")                      # 内容滚动容器
     GROUP_NAME = (AppiumBy.ID, f"{PACKAGE_ID}/group_name")                              # 群名称 (如 "测试群aaaaa")
@@ -49,8 +43,8 @@ from locators.groups.profile.group_detail_locator_ios import _GroupDetailLocator
 
 
 class _GroupDetailLocator(
-    _GroupDetailLocatorIos,
     _GroupDetailLocatorAndroid,
+    _GroupDetailLocatorIos,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端群资料页面定位器代理"""

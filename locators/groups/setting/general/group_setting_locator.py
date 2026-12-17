@@ -1,18 +1,16 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 from locators.chat.setting.chat_setting_locator import ChatSettingLocator
 
 
 class _GroupSettingLocator(ChatSettingLocator):
-    """新版群聊设置/群详情页面定位器"""
+    """新版群聊设置/群详情页面定位器 (顶部导航栏与通用弹窗定位器直接继承 ChatSettingLocator / CommonLocator)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏
+    # 1. 顶部导航栏 (TOP_TV_TITLE / TOP_IV_BACK_BTN 直接继承通用基类)
     # =========================================================================
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                                           # 标题 ("群详情")
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                                      # 返回按钮
     TOP_GROUP_CODE = (AppiumBy.ID, f"{PACKAGE_ID}/top_group_code")                                      # 顶部群二维码
     TOP_GROUP_SHARE = (AppiumBy.ID, f"{PACKAGE_ID}/top_group_share")                                    # 顶部群分享
 
@@ -36,11 +34,8 @@ class _GroupSettingLocator(ChatSettingLocator):
     GROUP_REMARK_HEADER = (AppiumBy.ID, f"{PACKAGE_ID}/group_remark_header")                            # 群备注文本
 
     # =========================================================================
-    # 4. 快捷操作区域 (Quick Actions)
+    # 4. 快捷操作区域 (GROUP_QUICK_SEARCH / GROUP_QUICK_PIN / GROUP_QUICK_PIN_TEXT 直接继承 ChatSettingLocator)
     # =========================================================================
-    GROUP_QUICK_SEARCH = (AppiumBy.ID, f"{PACKAGE_ID}/quick_search")                                    # 查找聊天记录 / 搜索记录
-    GROUP_QUICK_PIN = (AppiumBy.ID, f"{PACKAGE_ID}/quick_pin")                                          # 置顶聊天
-    GROUP_QUICK_PIN_TEXT = (AppiumBy.ID, f"{PACKAGE_ID}/quick_pin_text")                                # 置顶聊天状态文本（未置顶："置顶聊天"，已置顶："取消置顶"）
     GROUP_QUICK_MANAGE = (AppiumBy.ID, f"{PACKAGE_ID}/quick_manage")                                    # 群管理
     GROUP_QUICK_MORE = (AppiumBy.ID, f"{PACKAGE_ID}/quick_more")                                        # 更多操作菜单
 
@@ -77,24 +72,13 @@ class _GroupSettingLocator(ChatSettingLocator):
     GROUP_SHOW_MEMBER_NAME_SWITCH_BTN = (AppiumBy.ID, f"{PACKAGE_ID}/setting_chat_showMemberName_switch_btn")   # 显示群成员昵称开关
 
     # =========================================================================
-    # 8. 通用确认/取消弹窗
+    # 8. 群备注与群头像弹窗相关 (确认/取消按钮及弹窗标题 tv_main 直接继承通用基类)
     # =========================================================================
-    TV_CONFIRM = CommonLocator.TV_CONFIRM_BTN                                                           # 确认按钮
-    TV_CANCEL = CommonLocator.TV_CANCEL_BTN                                                             # 取消按钮 
+    REMARK_DIALOG_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/update_name")                                    # 输入框
 
-    # =========================================================================
-    # 9. 群备注弹窗相关
-    # =========================================================================
-    REMARK_DIALOG_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_main")                                        # 弹窗标题
-    REMARK_DIALOG_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/update_name")                                    # 输入框 
-
-    # =========================================================================
-    # 10. 群头像弹窗相关
-    # =========================================================================
     ACTION_TAKE_PHOTO = (AppiumBy.ID, f"{PACKAGE_ID}/action_take_photo")                                # 拍照
     ACTION_PICK_GALLERY = (AppiumBy.ID, f"{PACKAGE_ID}/action_pick_gallery")                            # 从相册选择
     ACTION_SAVE_IMAGE = (AppiumBy.ID, f"{PACKAGE_ID}/action_save_image")                                # 保存图片
-    ACTION_CANCEL = (AppiumBy.ID, f"{PACKAGE_ID}/action_cancel")                                        # 取消按钮
     
     # =========================================================================
     # 11. 权限提示与群公告编辑弹窗

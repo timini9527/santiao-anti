@@ -23,13 +23,7 @@ class _SettingsCenterLocatorIos(_CommonLocatorIos):
     PACKAGE_ID = _CommonLocatorIos.PACKAGE_ID
 
     # =========================================================================
-    # 1. 顶部导航栏 (Top Bar)
-    # =========================================================================
-    TOP_IV_BACK_BTN = _CommonLocatorIos.TOP_IV_BACK_BTN                              # 左上角返回按钮
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE                                    # 页面顶部标题 ("设置中心")
-
-    # =========================================================================
-    # 2. 主内容滚动容器 (Main Scroll Content)
+    # 1. 主内容滚动容器 (顶部导航栏 TOP_IV_BACK_BTN / TOP_TV_TITLE 直接继承 _CommonLocatorIos)
     # =========================================================================
     CONTENT_SCROLL = (                                                               # 滚动内容容器 (ScrollView / Table)
         AppiumBy.IOS_CLASS_CHAIN,
@@ -76,7 +70,5 @@ class _SettingsCenterLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeButton[`name == '退出登录'`]",
     )            
 
-    # 退出登录二次确认弹窗
+    # 退出登录二次确认弹窗 (取消按钮与 Toast 直接继承 _CommonLocatorIos)
     LOGOUT_CONFIRM_BTN = _CommonLocatorIos.DIALOG_CONFIRM_BTN                        # 确认退出按钮
-    LOGOUT_CANCEL_BTN = _CommonLocatorIos.DIALOG_CANCEL_BTN                          # 取消退出按钮
-    LOGOUT_SUCCESS_MSG = _CommonLocatorIos.TOAST_MSG                                 # 退出成功 Toast 消息

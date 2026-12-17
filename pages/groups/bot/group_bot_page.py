@@ -112,13 +112,13 @@ class GroupBotPage(BasePage):
     def click_confirm(self) -> None:
         """点击弹窗确认按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【确认】")
-        self.click(_GroupBotLocator.CONFIRM_BTN)
+        self.click(_GroupBotLocator.DIALOG_CONFIRM_BTN)
 
     # 点击弹窗取消按钮
     def click_cancel(self) -> None:
         """点击弹窗取消按钮"""
         logger.info(f"{LogIcon.SETUP} 点击弹窗【取消】")
-        self.click(_GroupBotLocator.CANCEL_BTN)
+        self.click(_GroupBotLocator.DIALOG_CANCEL_BTN)
     
     def click_confirm_btn(self) -> None:
         """点击弹窗确认按钮"""
@@ -289,13 +289,13 @@ class GroupBotPage(BasePage):
     def click_keyword_delete_confirm_btn(self) -> None:
         """关键词-点击删除关键词二次确认框中的【确认】按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【确认】删除关键词")
-        self.click(_GroupBotLocator.POSITIVE_BUTTON)
+        self.click(_GroupBotLocator.DIALOG_CONFIRM_BTN)
     
     # 关键词-点击删除关键词二次确认框中的取消按钮
     def click_keyword_delete_cancel_btn(self) -> None:
         """关键词-点击删除关键词二次确认框中的【取消】按钮"""
         logger.info(f"{LogIcon.SETUP} 点击【取消】删除关键词")
-        self.click(_GroupBotLocator.NEGATIVE_BUTTON)
+        self.click(_GroupBotLocator.DIALOG_CANCEL_BTN)
 
     # 关键词-清空已配置的关键词
     def clear_all_keywords(self, count: Optional[int] = None, timeout: float = 1.0) -> int:

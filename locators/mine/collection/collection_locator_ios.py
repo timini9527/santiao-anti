@@ -97,7 +97,6 @@ class _CollectionLocatorIos(_CommonLocatorIos):
     )
     EMPTY_LAYOUT_TEXT = EMPTY_LAYOUT                                                    # 空状态提示文本
 
-    CONTENT = _CommonLocatorIos.DIALOG_CONTAINER                                        # 发送确认弹层容器
     CONTENT_AVATAR = _ChatLocatorIos.AVATAR_ITEM                                        # 弹层目标头像
     CONTENT_NICKNAME = (                                                                # 弹层目标昵称
         AppiumBy.IOS_PREDICATE,

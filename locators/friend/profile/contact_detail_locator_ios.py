@@ -115,9 +115,6 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeButton' AND name IN {'返回', 'BackButton'} AND visible == 1",
     )
-    CONFIRM_TWO_BTN = _CommonLocatorIos.DIALOG_CONFIRM_BTN
-    CANCEL_TWO_BTN = _CommonLocatorIos.DIALOG_CANCEL_BTN
-    TOP_TV_TITLE = _CommonLocatorIos.TOP_TV_TITLE
 
     # 好友详情页面 - 资料卡电话号码（TODO: 需对照真机 DOM 复核）
     ROW_PROFILE_PHONE = (
@@ -136,7 +133,7 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     RV_LIST = (AppiumBy.IOS_CLASS_CHAIN, "**/XCUIElementTypeTable[`visible == 1`]")
     TV_PHONE = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeSheet//XCUIElementTypeStaticText",
+        "**/XCUIElementTypeSheet/**/XCUIElementTypeStaticText",
     )
     IV_COPY = (AppiumBy.ACCESSIBILITY_ID, "复制")
     IV_CALL = (AppiumBy.ACCESSIBILITY_ID, "呼叫")
@@ -145,7 +142,6 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     TV_NUMBER = TV_PHONE
     TV_CALL = IV_CALL
     TV_COPY = IV_COPY
-    TV_CANCEL = _CommonLocatorIos.TV_CANCEL_BTN
     CONTENT_LAYOUT = DESIGN_BOTTOM_SHEET
     CALL_TEXT = (AppiumBy.ACCESSIBILITY_ID, "呼叫")
     CANCEL_TEXT = (AppiumBy.ACCESSIBILITY_ID, "取消")
@@ -256,7 +252,7 @@ class _ContactDetailLocatorIos(_CommonLocatorIos):
     CHIP_GROUP = (AppiumBy.IOS_CLASS_CHAIN, "**/XCUIElementTypeCollectionView[`visible == 1`]")
     CHIP_GROUP_TAG_TEXTVIEWS = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]//XCUIElementTypeStaticText",
+        "**/XCUIElementTypeCollectionView[`visible == 1`]/**/XCUIElementTypeStaticText",
     )
 
     ITEM_MEMO = (

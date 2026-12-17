@@ -18,12 +18,10 @@ class _CommonAlbumLocatorHos(_CommonLocatorHos):
     _PICKER_GRID_XPATH = "//Grid[@id='ThirdSelectAlbum_Gird']"
     _PICKER_CELL_XPATH = f"{_PICKER_GRID_XPATH}//Column[@id='imageGridItem']"
 
-    # 顶部导航栏
+    # 顶部导航栏 (TOP_IV_ACTION_BTN 直接继承 _CommonLocatorHos)
     TOP_IV_BACK_BTN = HosBy.id_only("Third_Select_PickerClose")                          # 系统相册右上角关闭按钮（原生 id 直查，避免命中底层聊天页返回键）
-    TOP_IV_ACTION_BTN = _CommonLocatorHos.TOP_IV_ACTION_BTN                              # 右上角完成按钮
     TOP_TV_TITLE = HosBy.text_regex("^(所有相册|图片和视频)$", comp_type="Text")           # 顶部相册分段标题
     TOP_BACK_BUTTON = TOP_IV_BACK_BTN                                                    # 返回/关闭按钮
-    TOP_TITLE_TEXT = TOP_TV_TITLE                                                        # 标题文本（切换文件夹）
     TOP_CATEGORY_FIRST_IMAGE = (AppiumBy.XPATH, "//List/ListItem[1]//Image[1] | //List/ListItem[1]//CachedImage[1]")  # 分类列表首张缩略图
     TOP_CATEGORY_TEXT = (AppiumBy.XPATH, "//List/ListItem//Text[1]")                     # 分类列表目录名称
 
@@ -68,7 +66,6 @@ class _CommonAlbumLocatorHos(_CommonLocatorHos):
     )
     PHOTO_PREVIEW_IMAGE = HosBy.id_only("image_pixmap")                                  # 预览页大图真实渲染区域（用于对齐 dHash 中心裁切框）
     TV_CONTENT = _CommonLocatorHos.DIALOG_CONFIRM_TITLE                                  # 超限弹窗内容
-    BTN_OK = _CommonLocatorHos.DIALOG_CONFIRM_BTN                                        # 超限弹窗确认按钮
 
     # 定向过滤媒体定位器（纯图片、不含视频、仅视频、长图/GIF）
     PHOTO_ONLY_IMAGE_ITEM = (                                                            # 仅纯图片单元

@@ -3,15 +3,9 @@ from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
 
 
 class _GroupManagerLocator(CommonLocator):
-    """群管理页面定位器"""
+    """群管理页面定位器 (顶部导航栏、底部弹窗容器与通用确认/取消按钮直接继承 CommonLocator)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
-
-    # 顶部导航
-    TOP_IV_BACK_BTN = CommonLocator.TOP_IV_BACK_BTN                                             # 返回按钮
-    TOP_TV_TITLE = CommonLocator.TOP_TV_TITLE                                               # 顶部标题
-    TOP_IV_ACTION_BTN = CommonLocator.TOP_IV_ACTION_BTN                                            # 完成/确定
-
 
     # 列表项
     VIEW_UPDATE_GROUP = (AppiumBy.ID, f"{PACKAGE_ID}/view_update_group")                                 # 升级群组
@@ -29,15 +23,13 @@ class _GroupManagerLocator(CommonLocator):
     GROUP_MEMBER_MUTE = (AppiumBy.ID, f"{PACKAGE_ID}/group_member_mute")                                 # 指定成员禁言
 
     NEW_MEMBER_AUTO_MUTE = (AppiumBy.ID, f"{PACKAGE_ID}/new_member_auto_mute")                           # 新成员进群自动禁言
-    # 新成员进群自动禁言持续时长
-    NEW_MEMBER_AUTO_MUTE_DURATION_VALUE = (AppiumBy.ID, f"{PACKAGE_ID}/new_member_auto_mute_duration_value") 
-    DESIGN_BOTTOM_SHEET = (AppiumBy.ID, f"{PACKAGE_ID}/design_bottom_sheet")
+    # 新成员进群自动禁言持续时长 (底部弹窗容器 DESIGN_BOTTOM_SHEET 与 BTN_CANCEL 直接继承 CommonLocator)
+    NEW_MEMBER_AUTO_MUTE_DURATION_VALUE = (AppiumBy.ID, f"{PACKAGE_ID}/new_member_auto_mute_duration_value")
     # 新成员进群自动禁言持续时长选项：10分钟、30分钟、2小时、24小时
     OPTION_10M = (AppiumBy.ID, f"{PACKAGE_ID}/option_10m")
     OPTION_30M = (AppiumBy.ID, f"{PACKAGE_ID}/option_30m")
     OPTION_2H = (AppiumBy.ID, f"{PACKAGE_ID}/option_2h")
     OPTION_24H = (AppiumBy.ID, f"{PACKAGE_ID}/option_24h")
-    BTN_CANCEL = (AppiumBy.ID, f"{PACKAGE_ID}/btn_cancel")
 
     GROUP_BLACK_MEMBER = (AppiumBy.ID, f"{PACKAGE_ID}/group_black_member")                               # 群黑名单
     GROUP_GIVE = (AppiumBy.ID, f"{PACKAGE_ID}/group_give")                                               # 转让群主
@@ -114,22 +106,15 @@ class _GroupManagerLocator(CommonLocator):
     # 已禁言 Item（包含头像、名称、状态、操作按钮）
     MUTED_MEMBER = (AppiumBy.XPATH, f"//*[@resource-id='{RECYCLER_ID}']/android.view.ViewGroup//android.view.ViewGroup")
 
-    # 移除禁言后的二次弹窗
+    # 移除禁言后的二次弹窗 (确认/取消按钮 positiveButton / negativeButton 直接继承 CommonLocator)
     TV_DIALOG_MSG = (AppiumBy.ID, f"{PACKAGE_ID}/message")                                  # 弹窗内容
-    POSITIVE_BUTTON = (AppiumBy.ID, f"{PACKAGE_ID}/positiveButton")                         # 确认按钮
-    NEGATIVE_BUTTON = (AppiumBy.ID, f"{PACKAGE_ID}/negativeButton")                         # 取消按钮
 
-    
-    # 禁言设置页面
+    # 禁言设置页面 (确认/取消按钮 tv_sure 与 DIALOG_* 直接继承 CommonLocator)
     CB_1 = (AppiumBy.ID, f"{PACKAGE_ID}/cb_1")                                              # 永久禁言
     CB_2 = (AppiumBy.ID, f"{PACKAGE_ID}/cb_2")                                              # 临时禁言
     TV_TIME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_time")                                        # 临时禁言时长
     ED_CONTENT = (AppiumBy.ID, f"{PACKAGE_ID}/et_content")                                  # 禁言原因输入框
     LOOP_SELECTOR = (AppiumBy.ID, f"{PACKAGE_ID}/loop")                                     # 循环滚动选择器
-    TV_SURE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_sure")                                        # 确认按钮
-    
-    MUTE_CONFIRM_BTN = CommonLocator.DIALOG_CONFIRM_BTN                                     # 指定禁言二次确认-确认按钮
-    MUTE_CANCEL_BTN = CommonLocator.DIALOG_CANCEL_BTN                                       # 指定禁言二次确认-取消按钮
 
     
     # 通过昵称定位到成员
@@ -154,9 +139,6 @@ class _GroupManagerLocator(CommonLocator):
     GROUP_BLACK_MEMBER_RV = (AppiumBy.ID, f"{PACKAGE_ID}/group_black_member_rv")            # 群黑名单列表
     BLACK_REMOVE_MEMBER_ID = f"{PACKAGE_ID}/black_remove_member"
     BLACK_REMOVE_MEMBER = (AppiumBy.ID, BLACK_REMOVE_MEMBER_ID)                             # 移除黑名单按钮
-
-    TEXT_CONFIRM_BTN = CommonLocator.TV_CONFIRM_BTN                                         # 移除黑名单二次确认
-    TEXT_CANCEL_BTN = CommonLocator.TV_CANCEL_BTN                                           # 移除黑名单二次确认
 
     TV_TRANSFER_OWNER_CONFIRM = (AppiumBy.ID, f"{PACKAGE_ID}/tv_transfer_owner_confirm")    # 转让群主二次确认-确认按钮
     TV_TRANSFER_OWNER_CANCEL = (AppiumBy.ID, f"{PACKAGE_ID}/tv_transfer_owner_cancel")      # 转让群主二次确认-取消按钮

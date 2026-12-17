@@ -272,6 +272,26 @@ class MainPage(BasePage):
                         timeout=0.2,
                         force_system_back=(step == max_retries - 1 and max_retries > 1),
                     )
+                elif self._platform_name == "ios":
+                    # 1. 常规子页优先点击顶栏返回键（零额外查询，不污染普通页面）
+                    back_btn = self.find_element(
+                        CommonLocator.TOP_IV_BACK_BTN, timeout=0.25, raise_exception=False, expect_missing=True
+                    )
+                    if back_btn is not None:
+                        self.click_element(back_btn, desc="iOS 顶部返回按钮")
+                        time.sleep(0.2)
+                    else:
+                        # 2. 无顶栏返回键时，点击搜索/模态页“取消”或底栏页签“关闭”；仍无则左缘侧滑兜底
+                        exit_btn = self.find_element(
+                            HomeLocator.SEARCH_CANCEL, timeout=0.15, raise_exception=False, expect_missing=True
+                        ) or self.find_element(
+                            HomeLocator.COLLAPSE_MENU, timeout=0.15, raise_exception=False, expect_missing=True
+                        )
+                        if exit_btn is not None:
+                            self.click_element(exit_btn, desc="iOS 取消/关闭按钮")
+                            time.sleep(0.2)
+                        else:
+                            self.back(prefer_ui=False, timeout=0.2)
                 else:
                     self.back(timeout=0.2)
                 if self.is_in_main_page(timeout=0.3):

@@ -135,7 +135,7 @@ class AvatarPage(PersonalPage, CommonPage):
     def click_cancel_album(self) -> None:
         """ 头像 - 点击从相册取消 """
         logger.info(f"{LogIcon.SETUP} 点击从相册取消")
-        self.click(_AvatarLocator.PS_RIGHT_CANCEL_ID)
+        self.click(_AvatarLocator.DIALOG_CANCEL_BTN)
 
     # 头像 - 获取相册标题判断是否显示
     def get_album_title(self) -> bool:

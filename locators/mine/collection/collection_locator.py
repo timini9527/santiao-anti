@@ -52,14 +52,13 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
     ROW_COLL_CONTENT_IMAGE = COLL_CONTENT_IMAGE                                         # 单行内收藏图片
 
     # =========================================================================
-    # 3. 发送板块与聊天收藏弹层
+    # 3. 发送板块与聊天收藏弹层 (弹层容器直接继承 _CommonLoactroAndroid.DIALOG_CONTAINER)
     # =========================================================================
-    CONTENT = (AppiumBy.ID, f"{PACKAGE_ID}/content")                                    # 发送弹层主容器
     CONTENT_AVATAR = _ChatLocatorAndroid.AVATAR_ITEM                                    # 头像
     CONTENT_NICKNAME_ID = f"{PACKAGE_ID}/tv_nickname"                                   # 昵称 ID
     CONTENT_NICKNAME = (AppiumBy.ID, CONTENT_NICKNAME_ID)                               # 昵称容器
     CONTENT_NICKNAME_ITEM = (                                                           # 昵称文本项
-        AppiumBy.ID,
+        AppiumBy.XPATH,
         f'//*[@resource-id="{CONTENT_NICKNAME_ID}"]/android.widget.TextView',
     )
     CONTENT_TEXT_BUBBLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_msg_bubble")                  # 文本内容气泡
@@ -87,8 +86,7 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
         f'//*[@resource-id="{PACKAGE_ID}/layout_empty"]//android.widget.TextView',
     )
 
-    TOP_TV_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                                   # 标题
-    IV_CLOSE = (AppiumBy.ID, f"{PACKAGE_ID}/iv_close")                                  # 关闭按钮
+    # 弹层关闭与发送控件 (IV_CLOSE 直接继承 _CommonLoactroAndroid，iOS/鸿蒙在各自子类覆盖)
     TV_MSG_BUBBLE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_msg_bubble")                        # 选择的收藏内容
     TV_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/tv_input")                                  # 留言输入框(带句话~)
     IV_EMOJI = (AppiumBy.ID, f"{PACKAGE_ID}/input_expression_bnt")                      # 表情按钮
@@ -125,8 +123,8 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CollectionLocator(
-    _CollectionLocatorIos,
     _CollectionLocatorAndroid,
+    _CollectionLocatorIos,
     _CollectionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

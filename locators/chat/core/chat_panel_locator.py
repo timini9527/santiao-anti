@@ -44,13 +44,12 @@ class _ChatPanelLocatorAndroid(_CommonLoactroAndroid):
     BTN_CAMERA = (AppiumBy.XPATH, f'//*[@resource-id="{MORE_ACTION_ROOT_ID}" and .//*[@resource-id="{MORE_ACTION_TEXT_ID}" and @text="拍摄"]]')
 
     # =========================================================================
-    # 扩展面板二级弹窗（通话选择 ActionSheet）
+    # 扩展面板二级弹窗（通话选择 ActionSheet，BTN_CANCEL 直接继承 _CommonLoactroAndroid）
     # =========================================================================
     BTN_POP_DIALOG_MORE_ONE1 = (AppiumBy.ID, f'{PACKAGE_ID}/btn_pop_dialog_more_one1')          # 语音通话容器
     POP_DIALOG_MORE_ONE_BTN1 = (AppiumBy.ID, f'{PACKAGE_ID}/pop_dialog_more_one_btn1')          # 语音通话按钮
     BTN_POP_DIALOG_MORE_ONE2 = (AppiumBy.ID, f'{PACKAGE_ID}/btn_pop_dialog_more_one2')          # 视频通话容器
     POP_DIALOG_MORE_ONE_BTN2 = (AppiumBy.ID, f'{PACKAGE_ID}/pop_dialog_more_one_btn2')          # 视频通话按钮
-    BTN_CANCEL = (AppiumBy.ID, f'{PACKAGE_ID}/btn_cancel')                                      # 弹窗取消按钮
 
     IV_HANGUP = _CallLocator.IV_HANGUP
 
@@ -64,8 +63,8 @@ class _ChatPanelLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatPanelLocator(
-    _ChatPanelLocatorIos,
     _ChatPanelLocatorAndroid,
+    _ChatPanelLocatorIos,
     _ChatPanelLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

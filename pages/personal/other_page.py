@@ -99,15 +99,15 @@ class OtherPage(PersonalPage, CommonPage):
 
     # 获取二维码性别 通过验证进行判断
     def get_qrcode_sex(self) -> str:
-        """获取二维码性别（新版 UI 已移除性别展示，增加防御性探测）"""
+        """获取二维码性别（防御性探测性别图标，兼容无性别图标版本）"""
         logger.info(f"{LogIcon.ACTION} 尝试获取二维码性别")
         loc_sex = getattr(_OtherLocator, 'ME_QRCODE_SEX', None)
         if not loc_sex:
-            logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未包含性别图标（新版 UI），返回空值")
+            logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未定义性别图标定位器，返回空值")
             return ""
         elem = self.find_element(loc_sex, condition="visibility", timeout=1, raise_exception=False, expect_missing=True)
         if not elem:
-            logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未包含性别图标（新版 UI），返回空值")
+            logger.info(f"{LogIcon.ACTION} ℹ️ [Action] 当前二维码页面未展示性别图标，返回空值")
             return ""
         return VerifyColor.verify_sex(elem)
 
@@ -133,7 +133,7 @@ class OtherPage(PersonalPage, CommonPage):
     def find_all_qrcode_attr(self) -> bool:
         """
         二维码页面核心元素完整性校验：
-        校验标题(我的二维码)、保存按钮、引导提示语、昵称（不校验返回按钮）
+        校验标题(我的二维码)、二维码图片、保存按钮、引导提示语、昵称（不校验返回按钮）
         使用 raise_exception=False 静默探测，避免元素缺失触发误报截图与错误日志
         """
         logger.info(f"{LogIcon.ACTION} 检查二维码页面核心元素是否存在")
@@ -141,17 +141,18 @@ class OtherPage(PersonalPage, CommonPage):
         if not title_elem:
             title_elem = self.find_element(_OtherLocator.ME_QRCODE_TITLE, timeout=1, raise_exception=False)
 
+        qrcode_elem = self.find_element(_OtherLocator.ME_QRCODE, timeout=2, raise_exception=False)
         save_elem = self.find_element(_OtherLocator.TOP_IV_ACTION_BTN, timeout=2, raise_exception=False)
         tip_elem = self.find_element(_OtherLocator.ME_QRCODE_TIP, timeout=1, raise_exception=False)
         nickname_elem = self.find_element(_OtherLocator.ME_QRCODE_NAME, timeout=1, raise_exception=False)
 
-        core_exists = title_elem is not None
+        core_exists = title_elem is not None and qrcode_elem is not None
         detail_exists = any(e is not None for e in [save_elem, tip_elem, nickname_elem])
         is_ready = bool(core_exists and detail_exists)
 
         logger.info(
             f"{LogIcon.SUCCESS} 二维码页面核心元素校验结果: {is_ready} "
-            f"{LogIcon.ACTION} (title={bool(title_elem)}, save={bool(save_elem)}, "
+            f"{LogIcon.ACTION} (title={bool(title_elem)}, qrcode={bool(qrcode_elem)}, save={bool(save_elem)}, "
             f"{LogIcon.ACTION} tip={bool(tip_elem)}, nickname={bool(nickname_elem)})"
         )
         return is_ready

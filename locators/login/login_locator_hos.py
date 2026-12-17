@@ -132,9 +132,7 @@ class _LoginLocatorHos(_CommonLocatorHos):
     )
     USER_AGREEMENT_DESC = HosBy.id_only("prvacy_content")
 
-    # 通用 Toast 提示（复用 _CommonLocatorHos，移除原先宽泛的 //Text[contains(@text, '验证码')] 防止误抓页面静态副标题）
-    TOAST_MSG = _CommonLocatorHos.TOAST_MSG
-    # 短信验证码流控提示（原生模糊包含直查，覆盖触发天极流控 / 触发天级流控 / 触发小时级流控）
+    # 短信验证码流控提示（通用 TOAST_MSG 直接继承 _CommonLocatorHos）
     RATE_LIMIT_TOAST = HosBy.text_contains("流控", "Text")
 
     @staticmethod

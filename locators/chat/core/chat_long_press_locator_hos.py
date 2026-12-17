@@ -45,11 +45,8 @@ class _ChatLongPressLocatorHos(_CommonLocatorHos):
     }
 
     # =========================================================================
-    # 3. 二次确认弹窗按钮
+    # 3. 动态菜单项定位 (二次确认 BTN_CONFIRM / BTN_CANCEL 直接继承 _CommonLocatorHos)
     # =========================================================================
-    BTN_CONFIRM = _CommonLocatorHos.DIALOG_CONFIRM_BTN                                  # 确定
-    BTN_CANCEL = _CommonLocatorHos.DIALOG_CANCEL_BTN                                    # 取消
-
     @classmethod
     def get_menu_item_by_name(cls, name: str) -> Tuple[str, str]:
         """根据菜单名称动态生成鸿蒙长按菜单项定位器"""
