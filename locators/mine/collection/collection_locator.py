@@ -123,8 +123,8 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CollectionLocator(
-    _CollectionLocatorAndroid,
     _CollectionLocatorIos,
+    _CollectionLocatorAndroid,
     _CollectionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

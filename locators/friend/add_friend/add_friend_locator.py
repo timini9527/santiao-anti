@@ -47,8 +47,8 @@ from locators.friend.add_friend.add_friend_locator_ios import _AddFriendLocatorI
 
 
 class _AddFriendLocator(
-    _AddFriendLocatorAndroid,
     _AddFriendLocatorIos,
+    _AddFriendLocatorAndroid,
     _AddFriendLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

@@ -58,8 +58,8 @@ class _ChatVoiceLocatorAndroid(_ChatLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatVoiceLocator(
-    _ChatVoiceLocatorAndroid,
     _ChatVoiceLocatorIos,
+    _ChatVoiceLocatorAndroid,
     _ChatVoiceLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

@@ -32,8 +32,8 @@ class _ChatVideoLocatorAndroid(_MediaSelectLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatVideoLocator(
-    _ChatVideoLocatorAndroid,
     _ChatVideoLocatorIos,
+    _ChatVideoLocatorAndroid,
     _ChatVideoLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
