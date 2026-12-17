@@ -1010,49 +1010,60 @@ class HomePage(BasePage):
 
         return None
 
+    # 好友页面 - 根据好友姓名滚动查找好友条目元素（不执行点击，供存在性校验与点击方法复用）
+    def find_contact_by_name(self, name: str, max_swipes: int = 20, timeout: float = 1.0) -> Optional[WebElement]:
+        """
+        好友页面 - 按昵称滚动查找好友条目元素：
+        1. 优先瞬时快查当前首屏；
+        2. 未命中时：Android 走 UiScrollable 原生滚动直达，iOS 走两段式 WDA 极速滚法，鸿蒙走容器内滚动 + 触底即停。
+        """
+        locator = HomeLocator.get_contact_by_name(name)
+        elem = self.find_element(locator, timeout=timeout, raise_exception=False, expect_missing=True)
+        if elem is not None:
+            return elem
+
+        if self._platform_name == "android":
+            logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，触发 Android UiScrollable 原生滚动查找...")
+            scroll_locator = HomeLocator.get_contact_scroll_locator(name, max_swipes=max_swipes)
+            return self.find_element(
+                scroll_locator, timeout=1.0, raise_exception=False, expect_missing=True
+            )
+
+        if self._platform_name == "ios":
+            return self._scroll_to_contact_ios(name, locator, max_swipes=max_swipes)
+
+        logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，启动容器内滚动查找 (最多 {max_swipes} 次)...")
+        container = self.find_element(
+            HomeLocator.CONTACT_LIST, timeout=1.0, raise_exception=False, expect_missing=True
+        )
+        last_sig = ""
+        for step in range(max_swipes):
+            is_changed, last_sig = self.is_element_source_changed(HomeLocator.CONTACT_LIST, last_sig)
+            if step > 0 and not is_changed:
+                logger.info(f"{LogIcon.WARN} 好友列表已触底，提前终止查找: {name}")
+                break
+            if container is not None:
+                self.swipe_on_element(container, slid_type="up", duration=350)
+            else:
+                self.swipe_page(slid_type="up", duration=350, times=1)
+            time.sleep(0.2)
+            elem = self.find_element(locator, timeout=0.5, raise_exception=False, expect_missing=True)
+            if elem is not None:
+                logger.info(f"{LogIcon.SUCCESS} 滑动第 {step + 1} 次找到好友: {name}")
+                return elem
+        return None
+
     # 好友页面 - 根据好友姓名滚动查找并点击进入资料详情
     def click_contact_by_name(self, name: str, max_swipes: int = 20, timeout: float = 1.0) -> bool:
         """
         好友页面 - 根据好友姓名查找并点击进入资料详情（支持超首屏好友自动滚动与底栏防遮挡）：
-        1. 优先瞬时快查当前首屏；
-        2. 未命中时：Android 走 UiScrollable 容器内单次原生滚动直达，iOS 走两段式 WDA 极速滚法，鸿蒙走容器内滚动 + 触底即停；
-        3. 点击前校验底部悬浮栏/顶栏遮挡并自动微调至安全可视区。
+        1. 复用 find_contact_by_name() 完成三端自适应首屏快查与滚动查找；
+        2. 点击前校验底部悬浮栏/顶栏遮挡并自动微调至安全可视区。
         """
         logger.info(f"{LogIcon.FIND} 👤 [Action - Home] 好友页面 - 准备查找并点击好友: {name}")
         locator = HomeLocator.get_contact_by_name(name)
         try:
-            elem = self.find_element(locator, timeout=timeout, raise_exception=False, expect_missing=True)
-
-            if elem is None:
-                if self._platform_name == "android":
-                    logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，触发 Android UiScrollable 原生滚动查找...")
-                    scroll_locator = HomeLocator.get_contact_scroll_locator(name, max_swipes=max_swipes)
-                    elem = self.find_element(
-                        scroll_locator, timeout=1.0, raise_exception=False, expect_missing=True
-                    )
-                elif self._platform_name == "ios":
-                    elem = self._scroll_to_contact_ios(name, locator, max_swipes=max_swipes)
-                else:
-                    logger.info(f"{LogIcon.ACTION} 好友【{name}】不在当前首屏，启动容器内滚动查找 (最多 {max_swipes} 次)...")
-                    container = self.find_element(
-                        HomeLocator.CONTACT_LIST, timeout=1.0, raise_exception=False, expect_missing=True
-                    )
-                    last_sig = ""
-                    for step in range(max_swipes):
-                        is_changed, last_sig = self.is_element_source_changed(HomeLocator.CONTACT_LIST, last_sig)
-                        if step > 0 and not is_changed:
-                            logger.info(f"{LogIcon.WARN} 好友列表已触底，提前终止查找: {name}")
-                            break
-                        if container is not None:
-                            self.swipe_on_element(container, slid_type="up", duration=350)
-                        else:
-                            self.swipe_page(slid_type="up", duration=350, times=1)
-                        time.sleep(0.2)
-                        elem = self.find_element(locator, timeout=0.5, raise_exception=False, expect_missing=True)
-                        if elem is not None:
-                            logger.info(f"{LogIcon.SUCCESS} 滑动第 {step + 1} 次找到好友: {name}")
-                            break
-
+            elem = self.find_contact_by_name(name, max_swipes=max_swipes, timeout=timeout)
             if elem is None:
                 logger.error(f"{LogIcon.FAIL} 好友页面 - 滚动查找后仍未找到好友项: {name}")
                 return False
