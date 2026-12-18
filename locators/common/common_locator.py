@@ -140,6 +140,24 @@ class _CommonLoactroAndroid:
         method = "text" if exact else "textContains"
         return (AppiumBy.ANDROID_UIAUTOMATOR, f'new UiSelector().{method}("{escaped}")')
 
+    @classmethod
+    def get_title_by_text(cls, title_text: str) -> tuple[str, str]:
+        """根据指定标题文本精准定位 Android 顶部导航栏标题元素（与 iOS / 鸿蒙同名工厂方法保持三端对称）。"""
+        safe_title = str(title_text).replace("'", "\\'")
+        return (
+            AppiumBy.XPATH,
+            (
+                f"//*[(@resource-id='{cls.PACKAGE_ID}/tv_title'"
+                f" or @resource-id='{cls.PACKAGE_ID}/scan_title'"
+                f" or @resource-id='{cls.PACKAGE_ID}/title_tv'"
+                f" or @resource-id='{cls.PACKAGE_ID}/title'"
+                f" or @resource-id='{cls.PACKAGE_ID}/set_name'"
+                f" or @resource-id='{cls.PACKAGE_ID}/toolbar_title'"
+                f" or @resource-id='{cls.PACKAGE_ID}/ps_tv_title')"
+                f" and @text='{safe_title}']"
+            ),
+        )
+
 
 from core.locator_manager import DynamicLocatorMeta
 from locators.common.common_locator_hos import _CommonLocatorHos

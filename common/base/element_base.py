@@ -527,16 +527,19 @@ class ElementBase(BasePageCore):
         timeout: int | float = 2,
         raise_exception: bool = True,
         expect_missing: bool = False,
+        condition: str = "visibility",
     ) -> str:
         """
         获取元素指定属性值。
         :param locator: 元素定位元组或 LazyLocator
         :param attr: 属性名，例如 "text"、"checked"、"enabled"
+        :param condition: 元素查找条件，默认 'visibility'，iOS 叠层遮挡场景可传 'presence'
         :return: 属性值（字符串）
         """
         logger.info(f"{LogIcon.FIND} 获取元素属性: {locator} -> attr='{attr}'")
         element = self.find_element(
             locator,
+            condition=condition,
             timeout=timeout,
             raise_exception=raise_exception,
             expect_missing=expect_missing,

@@ -208,7 +208,12 @@ class AddFriendPage(BasePage):
     def wait_for_send_friend_verify_page(self, timeout: int = 10) -> bool:
         """ 添加朋友 - 等待发送朋友验证页面出现 """
         logger.info(f"{LogIcon.WAIT} 等待发送朋友验证页面出现 (超时: {timeout}s)")
-        isExit = self.get_attribute(_AddFriendLocator.TOP_TV_TITLE, "text", timeout=timeout) == "朋友验证"
+        isExit = self.wait_for_element_text(
+            _AddFriendLocator.TOP_TV_TITLE,
+            expected_text=("朋友验证", "申请添加朋友"),
+            timeout=timeout,
+            raise_exception=False,
+        )
         if isExit:
             logger.info(f"{LogIcon.WAIT} 等待发送朋友验证页面成功")
         else:

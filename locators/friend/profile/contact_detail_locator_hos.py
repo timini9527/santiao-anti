@@ -71,10 +71,10 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     # 好友详情页顶部（真机顶部导航 Row 直接位于 NavDestinationContent/Stack 下；通用顶栏与二次弹窗直接继承 _CommonLocatorHos）
     IV_RIGHT = (AppiumBy.XPATH, "(//NavDestinationContent/Stack/Row/Image)[last()]")                 # 右上角更多 “...” 图标
 
-    # 好友详情页面 - 资料卡电话号码（TODO: 需对照真机 DOM 复核）
-    ROW_PROFILE_PHONE = (AppiumBy.XPATH, "//Row[.//Text[@text='电话']]")
+    # 好友详情页面 - 资料卡电话号码（向 iOS 新版好友资料页行容器与第 2 文本值口径对齐）
+    ROW_PROFILE_PHONE = (AppiumBy.XPATH, "(//NavDestinationContent//Row[.//Text[@text='电话']])[last()]")
     TV_PROFILE_PHONE_LABEL = HosBy.type_text("Text", "电话")
-    TV_PROFILE_PHONE_VALUE = (AppiumBy.XPATH, "//Row[.//Text[@text='电话']]//Text[not(@text='电话')]")
+    TV_PROFILE_PHONE_VALUE = (AppiumBy.XPATH, "((//NavDestinationContent//Row[.//Text[@text='电话']])[last()]//Text)[2]")
 
     # 电话资料卡详情页面（TODO: 需对照真机 DOM 复核）
     DESIGN_BOTTOM_SHEET = _CommonLocatorHos.DIALOG_CONTAINER
@@ -106,16 +106,16 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     UNFRIEND_ITEM = HosBy.text_regex(r"^(删除|删除好友|解除好友关系)$", comp_type="Text")
     UNFRIEND_TV_UNFRIEND = UNFRIEND_ITEM
 
-    # === 设置备注与标签页面 (RemarkSetting) ===（TODO: 需对照真机 DOM 复核）
+    # === 设置备注与标签页面 (RemarkSetting：行容器与值字段向 iOS 新版口径对齐) ===
     TV_CARD_REMARK = SET_REMARK_ITEM
-    REMARK_NAME_ITEM = (AppiumBy.XPATH, "//Column[.//Text[@text='备注' or @text='备注名']]")
+    REMARK_NAME_ITEM = (AppiumBy.XPATH, "(//NavDestinationContent//Row[.//Text[@text='备注' or @text='备注名']])[last()]")
     ET_REMARK = HosBy.type_only("TextInput")
     REMARK_INPUT_FALLBACK = HosBy.type_only("TextInput")
     REMARK_SAVE_BTN = HosBy.text_regex(r"^(完成|保存|确定)$", comp_type="Text")
     IV_REMARK_CLEAR = (AppiumBy.XPATH, "//Row[.//TextInput]//Image[last()]")
     TV_NICKNAME_HINT = HosBy.text_contains("昵称", comp_type="Text")
 
-    ITEM_PHONE = (AppiumBy.XPATH, "//Column[.//Text[@text='电话']]")
+    ITEM_PHONE = ROW_PROFILE_PHONE
     ROW_ADD_PHONE = HosBy.text_contains("添加电话", comp_type="Text")
     CARD_PHONE = ITEM_PHONE
     IV_ADD_PHONE = ROW_ADD_PHONE
@@ -127,9 +127,9 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     BTN_DELETE_PHONE = HosBy.type_text("Text", "删除")
 
     ROOT = (AppiumBy.XPATH, "//NavDestinationContent")
-    ITEM_TAG = (AppiumBy.XPATH, "//Column[.//Text[@text='标签']]")
+    ITEM_TAG = (AppiumBy.XPATH, "(//NavDestinationContent//Row[.//Text[@text='标签']])[last()]")
     TV_TAG_TITLE = HosBy.type_text("Text", "标签")
-    TV_PROFILE_TAG_VALUE = (AppiumBy.XPATH, "//Row[.//Text[@text='标签']]//Text[not(@text='标签')]")
+    TV_PROFILE_TAG_VALUE = (AppiumBy.XPATH, "((//NavDestinationContent//Row[.//Text[@text='标签']])[last()]//Text)[2]")
     CARD_TAG = ITEM_TAG
     TV_TAG_VALUE = TV_PROFILE_TAG_VALUE
     ROW_ADD_TAG = HosBy.text_contains("添加标签", comp_type="Text")
@@ -144,18 +144,18 @@ class _ContactDetailLocatorHos(_CommonLocatorHos):
     CHIP_GROUP = (AppiumBy.XPATH, "//Flex | //Grid")
     CHIP_GROUP_TAG_TEXTVIEWS = (AppiumBy.XPATH, "//Flex//Text | //Grid//Text")
 
-    ITEM_MEMO = (AppiumBy.XPATH, "//Column[.//Text[@text='描述' or @text='备忘']]")
+    ITEM_MEMO = (AppiumBy.XPATH, "(//NavDestinationContent//Row[.//Text[@text='描述' or @text='备忘']])[last()]")
     TV_MEMO_TITLE = HosBy.text_regex(r"^(描述|备忘)$", comp_type="Text")
-    TV_MEMO_VALUE = (AppiumBy.XPATH, "//Row[.//Text[@text='描述' or @text='备忘']]//Text[not(@text='描述') and not(@text='备忘')]")
+    TV_MEMO_VALUE = (AppiumBy.XPATH, "((//NavDestinationContent//Row[.//Text[@text='描述' or @text='备忘']])[last()]//Text)[2]")
     CARD_MEMO = ITEM_MEMO
     ET_MEMO = HosBy.type_only("TextArea")
     IV_MEMO_CLEAR = (AppiumBy.XPATH, "//Row[.//TextArea]//Image[last()]")
     TV_PROFILE_MEMO_VALUE = TV_MEMO_VALUE
 
     # 更多信息与共同群聊
-    ITEM_COMMON_GROUPS = (AppiumBy.XPATH, "//Row[.//Text[contains(@text, '共同群聊')]]")
+    ITEM_COMMON_GROUPS = (AppiumBy.XPATH, "(//NavDestinationContent//Row[.//Text[contains(@text, '共同群聊')]])[last()]")
     TV_COMMON_GROUPS_TITLE = HosBy.text_contains("共同群聊", comp_type="Text")
-    TV_COMMON_GROUPS_VALUE = (AppiumBy.XPATH, "//Row[.//Text[contains(@text, '共同群聊')]]//Text[not(contains(@text, '共同群聊'))]")
+    TV_COMMON_GROUPS_VALUE = (AppiumBy.XPATH, "((//NavDestinationContent//Row[.//Text[contains(@text, '共同群聊')]])[last()]//Text)[2]")
 
     # 共同群聊详情页面
     TV_SEARCH_HINT = HosBy.type_only("Search")

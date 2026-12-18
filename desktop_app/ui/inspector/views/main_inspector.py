@@ -157,7 +157,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.shortcut_dom_search = QShortcut(QKeySequence("Ctrl+F"), self)
         self.shortcut_dom_search.activated.connect(self.toggle_dom_search)
 
-        self.load_device_list(auto_capture=True)
+        self.load_device_list(auto_capture=False)
 
     def apply_white_luxury_theme(self) -> None:
         self.setStyleSheet("""
@@ -937,7 +937,16 @@ class HarmonyAppiumInspector(QMainWindow):
     # ------------------------------------------------------------------
     # 设备发现与平台切换
     # ------------------------------------------------------------------
-    def load_device_list(self, auto_capture: bool = True, show_toast: bool = False) -> None:
+    def _sync_idle_canvas_placeholder(self) -> None:
+        """根据当前是否已连接设备刷新空白画布的居中引导提示"""
+        if not hasattr(self, "canvas") or self.canvas is None:
+            return
+        if self.current_udid:
+            self.canvas.set_placeholder_text("已连接设备，请点击上方【同步画面】或【实时投屏】获取界面")
+        else:
+            self.canvas.set_placeholder_text("未检测到在线移动设备\n请连接 USB 数据线并开启调试后，点击顶部刷新设备列表")
+
+    def load_device_list(self, auto_capture: bool = False, show_toast: bool = False) -> None:
         if self.scan_worker and self.scan_worker.isRunning():
             return
         if self.scan_worker is not None:
@@ -945,6 +954,8 @@ class HarmonyAppiumInspector(QMainWindow):
             self.scan_worker = None
         if hasattr(self, "btn_refresh_devices"):
             self.btn_refresh_devices.setEnabled(False)
+        if hasattr(self, "canvas") and self.canvas is not None and not self.current_udid:
+            self.canvas.set_placeholder_text("正在扫描已连接的移动设备...")
         if self.combo_devices.count() == 0:
             self.combo_devices.addItem("正在扫描已连接设备...", None)
         self.scan_worker = DeviceScanWorker()
@@ -977,6 +988,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 self.combo_devices.setCurrentIndex(target_index)
                 self.combo_devices.setToolTip("")
                 self.update_platform_badge()
+                self._sync_idle_canvas_placeholder()
                 self.combo_devices.blockSignals(False)
             else:
                 first = devices[0]
@@ -995,21 +1007,31 @@ class HarmonyAppiumInspector(QMainWindow):
                 if self.current_platform == "ios":
                     self.refresh_ios_service_status()
                 self.combo_devices.blockSignals(False)
-                if was_screencasting:
-                    QTimer.singleShot(150, self.start_screencast)
-                if auto_capture or show_toast:
+                if auto_capture:
+                    if hasattr(self, "canvas") and self.canvas is not None:
+                        self.canvas.set_placeholder_text("正在同步设备画面与界面布局...")
                     if was_screencasting:
+                        QTimer.singleShot(150, self.start_screencast)
                         QTimer.singleShot(1200, self.refresh_screen_and_dom)
                     else:
                         QTimer.singleShot(500, self.refresh_screen_only)
+                else:
+                    self._sync_idle_canvas_placeholder()
             if show_toast:
                 self.show_toast(f"✅ 设备列表已刷新：当前共 {len(devices)} 台在线", duration_ms=3000)
         else:
+            if self.screencast_worker:
+                self.stop_screencast()
+            ScreenCastWorker.clear_cache()
+            self.current_screenshot_path = ""
+            if hasattr(self, "canvas") and self.canvas is not None:
+                self.canvas.clear_screen()
             self.combo_devices.addItem("未检测到在线设备 (请检查 USB/网络连接)", None)
             self.current_udid = ""
             self.current_platform = "harmony"
             self.combo_devices.setToolTip("")
             self.update_platform_badge()
+            self._sync_idle_canvas_placeholder()
             self.combo_devices.blockSignals(False)
             if show_toast:
                 self.show_toast("⚠️ 未检测到在线设备，请检查 USB 连接与调试授权", duration_ms=3000)
@@ -1050,6 +1072,9 @@ class HarmonyAppiumInspector(QMainWindow):
                 ScreenCastWorker.clear_cache()
                 self.current_screenshot_path = ""
                 self.canvas.clear_screen()
+                self.canvas.set_placeholder_text(
+                    "正在切换设备并连接实时投屏..." if was_screencasting else "正在切换设备并同步界面布局..."
+                )
                 self.current_udid = new_udid
                 self.current_platform = new_plat
                 self.update_platform_badge()
@@ -1249,6 +1274,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
             )
         self._reset_capture_buttons()
+        self._sync_idle_canvas_placeholder()
         self.show_toast("⚠️ 同步真机画面超时 (20s)，已重置状态", duration_ms=3000)
 
     def _on_refresh_timeout(self) -> None:
@@ -1268,6 +1294,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.stop_screencast()
         self._timer_screencast.stop()
         self._update_screencast_btn_style(False)
+        self._sync_idle_canvas_placeholder()
         self.show_toast("⚠️ 开启实时投屏超时 (15s)，投屏通道未响应，已自动复位", duration_ms=3000)
 
     @staticmethod
@@ -1440,6 +1467,7 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def on_capture_failed(self, err_msg: str) -> None:
         self._reset_capture_buttons()
+        self._sync_idle_canvas_placeholder()
         if self._ios_service_running_action:
             return
         if self.current_platform == "ios":
@@ -1490,6 +1518,7 @@ class HarmonyAppiumInspector(QMainWindow):
 
         self.btn_sync_screen.setEnabled(False)
         self.spinner_sync.start(loading_text="正在同步...")
+        self.canvas.set_placeholder_text("正在同步设备画面与界面布局...")
         self._timer_sync_screen.start(20000)
 
         self.capture_worker = CaptureWorker(self.current_udid, self.current_platform, tmp_dir, mode="full")
@@ -1511,6 +1540,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_screencast.setEnabled(False)
         log_user_op("UI审查器", "开启投屏", f"platform={self.current_platform}, udid={self.current_udid[:16]}")
         self.spinner_screencast.start(loading_text="连接中...")
+        self.canvas.set_placeholder_text("正在连接实时投屏...")
         self._update_sync_screen_btn_state(disabled=True)
         self._timer_screencast.start(15000)
 
@@ -1545,6 +1575,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._timer_screencast.stop()
         self.is_screencasting = False
         self._update_screencast_btn_style(False)
+        self._sync_idle_canvas_placeholder()
         if self.screencast_worker is not None:
             worker = self.screencast_worker
             self.screencast_worker = None
@@ -1613,6 +1644,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._timer_screencast.stop()
         self.is_screencasting = False
         self._update_screencast_btn_style(False)
+        self._sync_idle_canvas_placeholder()
         self.show_toast(f"⚠️ 投屏提示: {err_msg}", duration_ms=4500)
 
     def _is_screencast_locked(self) -> bool:

@@ -1,5 +1,7 @@
+import re
 import time
 from typing import Literal
+from selenium.common.exceptions import NoSuchElementException
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.common.common_page import CommonPage
 from pages.friend.profile.chat_contact_card_page import ChatContactCardPage
@@ -11,11 +13,32 @@ from core.logger_utils import logger, LogIcon
 class ContactDetailPage(CommonPage):
     """好友资料详情页面对象"""
 
+    @property
+    def _detail_condition(self) -> str:
+        """iOS 资料详情页 ScrollView 存在同级全屏透明叠层，WDA 会将内容子节点标为 visible=false，需走 presence 查找。"""
+        return "presence" if self._platform_name == "ios" else "visibility"
+
+    def _click_detail_element(self, locator, timeout: int | float = 2) -> None:
+        """点击好友资料详情页内容区控件（iOS 下走 presence 查找 + 坐标直点，规避透明叠层误判）。"""
+        if self._platform_name == "ios":
+            elem = self.find_element(locator, condition="presence", timeout=timeout)
+            if elem is None:
+                logger.error(f"{LogIcon.FAIL} 点击失败，未找到元素: {locator}")
+                raise NoSuchElementException(f"无法点击，元素未找到: {locator}")
+            self._fast_click_element(elem)
+            return
+        self.click(locator, timeout=timeout)
+
     # 资料页 - 等待加载资料详情页
     def wait_for_detail_page_load(self, timeout: int = 10, raise_exception: bool = True) -> bool:
         """ 资料页 - 等待加载资料详情页 """
         logger.info(f"{LogIcon.WAIT} 资料详情页 - 等待加载 (超时: {timeout}s)")
-        is_exist = self.is_element_exist(ContactDetailLocator.TV_NAME, timeout=timeout, raise_exception=raise_exception)
+        is_exist = self.is_element_exist(
+            ContactDetailLocator.TV_NAME,
+            timeout=timeout,
+            condition=self._detail_condition,
+            raise_exception=raise_exception,
+        )
         if is_exist:
             logger.info(f"{LogIcon.SUCCESS} 资料详情页加载完成")
             return True
@@ -26,7 +49,12 @@ class ContactDetailPage(CommonPage):
     def wait_for_profile_card_load(self, timeout: int = 10, raise_exception: bool = True) -> bool:
         """ 资料页 - 等待资料卡加载成功 """
         logger.info(f"{LogIcon.WAIT} 资料卡 - 等待加载 (超时: {timeout}s)")
-        is_exist = self.is_element_exist(ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_TITLE, timeout=timeout, raise_exception=raise_exception)
+        is_exist = self.is_element_exist(
+            ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_TITLE,
+            timeout=timeout,
+            condition=self._detail_condition,
+            raise_exception=raise_exception,
+        )
         if is_exist:
             logger.info(f"{LogIcon.SUCCESS} 资料详情页加载成功")
             return True
@@ -48,7 +76,7 @@ class ContactDetailPage(CommonPage):
     # 资料页 - 获取资料页原始昵称
     def get_raw_nickname(self) -> str:
         """ 资料页 - 获取资料页原始昵称 """
-        raw_nickname = self.get_attribute(ContactDetailLocator.TV_NAME_XPATH, "text")
+        raw_nickname = self.get_attribute(ContactDetailLocator.TV_NAME_XPATH, "text", condition=self._detail_condition)
         raw_nickname = self.clean_ui_text(raw_nickname)
         logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取原始昵称: {raw_nickname}")
         return raw_nickname
@@ -56,29 +84,46 @@ class ContactDetailPage(CommonPage):
     # 资料页 - 获取资料页显示的昵称
     def get_contact_nickname(self, raise_exception: bool = True) -> str:
         """ 资料页 - 获取资料页显示的昵称 """
-        nickname = self.get_attribute(ContactDetailLocator.INFO_NICKNAME, "text", raise_exception=raise_exception)
+        nickname = self.get_attribute(
+            ContactDetailLocator.INFO_NICKNAME,
+            "text",
+            timeout=2 if raise_exception else 0.6,
+            raise_exception=raise_exception,
+            expect_missing=not raise_exception,
+            condition=self._detail_condition,
+        )
         logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取昵称: {nickname}")
         return nickname
     
+    _ST_ID_PREFIX_PATTERN = r"^(?:三条\s*ID|ST\s*ID|ID)\s*[:：]?\s*"
+    _LOCATION_PREFIX_PATTERN = r"^(?:所在地|地区)\s*[:：]?\s*"
+
+    @staticmethod
+    def _strip_label_prefix(raw_text: str, label_pattern: str) -> str:
+        """剥离资料页字段标签前缀（如 '三条ID：' / 'ID:' / '所在地：' / '地区：'），返回纯净业务值。"""
+        return re.sub(label_pattern, "", (raw_text or "").strip(), flags=re.IGNORECASE).strip()
+
     # 资料页 - 获取资料页显示的 St ID
     def get_st_id(self) -> str:
-        """ 资料页 - 获取资料页显示的 St ID """
-        stId = self.get_attribute(ContactDetailLocator.ST_ID, "text")
-        logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取 St ID: {stId}")
-        return stId
+        """资料页 - 获取资料页显示的 St ID（自动剥离跨端前缀，返回纯净 ID 值）"""
+        raw_st_id = self.get_attribute(ContactDetailLocator.ST_ID, "text", condition=self._detail_condition)
+        st_id = self._strip_label_prefix(raw_st_id, self._ST_ID_PREFIX_PATTERN)
+        logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取 St ID: {st_id!r} (原始文本: {raw_st_id!r})")
+        return st_id
 
     # 资料页 - 获取资料页显示的所在地
     def get_location(self) -> str:
-        """ 获取资料页显示的所在地 """
-        location = self.get_attribute(ContactDetailLocator.LOCATION, "text")
-        logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取所在地: {location}")
+        """获取资料页显示的所在地（自动剥离跨端前缀，返回纯净地区值）"""
+        raw_location = self.get_attribute(ContactDetailLocator.LOCATION, "text", condition=self._detail_condition)
+        location = self._strip_label_prefix(raw_location, self._LOCATION_PREFIX_PATTERN)
+        logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 资料详情页 - 获取所在地: {location!r} (原始文本: {raw_location!r})")
         return location
 
     # 资料页 - 点击设置备注
     def click_remark(self) -> None:
         """ 资料页 - 点击 [设置备注] 选项 """
         logger.info(f"{LogIcon.SETUP} 资料详情页 - 点击 [设置备注]")
-        self.click(ContactDetailLocator.SET_REMARK_ITEM)
+        self._click_detail_element(ContactDetailLocator.SET_REMARK_ITEM)
 
     # 资料页 - 点击推荐给朋友
     def click_recommend(self) -> None:
@@ -90,24 +135,30 @@ class ContactDetailPage(CommonPage):
     def click_moments(self) -> None:
         """ 资料页 - 点击 [动态] 选项 """
         logger.info(f"{LogIcon.SETUP} 资料详情页 - 点击 [动态]")
-        self.click(ContactDetailLocator.MOMENTS_ITEM)
+        self._click_detail_element(ContactDetailLocator.MOMENTS_ITEM)
 
     # 资料页 - 点击更多设置
     def click_more_settings(self) -> None:
         """ 资料页 - 点击 [更多] 选项 """
         logger.info(f"{LogIcon.SETUP} 资料详情页 - 点击 [更多] 设置")
-        self.click(ContactDetailLocator.MORE_ITEM)
+        self._click_detail_element(ContactDetailLocator.MORE_ITEM)
     
     # 资料页 - 点击发送消息
     def click_send_message(self) -> None:
         """ 资料页 - 点击 [发送消息] 按钮，通常会跳转回聊天页 """
         logger.info(f"{LogIcon.ACTION} 资料详情页 - 点击 [发送消息]")
-        self.click(ContactDetailLocator.SEND_MSG_BTN)
+        self._click_detail_element(ContactDetailLocator.SEND_MSG_BTN)
 
     # 资料页 - 判断是否显示发送消息按钮
     def has_send_message_button(self, timeout: int = 2) -> bool:
         """ 资料页 - 判断是否显示 [发送消息] 按钮 """
-        visible = self.is_element_exist(ContactDetailLocator.SEND_MSG_BTN, timeout=timeout, raise_exception=False)
+        visible = self.is_element_exist(
+            ContactDetailLocator.SEND_MSG_BTN,
+            timeout=timeout,
+            condition=self._detail_condition,
+            raise_exception=False,
+            expect_missing=True,
+        )
         if visible:
             logger.info(f"{LogIcon.SUCCESS} 资料详情页 - [发送消息] 按钮存在")
         else:
@@ -118,18 +169,24 @@ class ContactDetailPage(CommonPage):
     def click_voice_video_call(self) -> None:
         """ 资料页 - 点击 [音视频通话] 按钮 """
         logger.info(f"{LogIcon.ACTION} 资料详情页 - 点击 [音视频通话]")
-        self.click(ContactDetailLocator.CALL_BTN)
+        self._click_detail_element(ContactDetailLocator.CALL_BTN)
 
     # 非好友 - 点击申请加好友
     def click_add_friend(self) -> None:
         """ 非好友 - 点击 [申请加好友] 按钮 """
         logger.info(f"{LogIcon.ACTION} 资料详情页 - 点击 [申请加好友]")
-        self.click(ContactDetailLocator.WHITE_UNFRIEND)
+        self._click_detail_element(ContactDetailLocator.WHITE_UNFRIEND)
 
     # 非好友 - 验证当前页面是否存在申请按钮
     def has_add_friend_button(self) -> bool:
         """ 非好友 - 验证当前页面是否存在申请按钮 """
-        res = self.is_element_exist(ContactDetailLocator.WHITE_UNFRIEND, timeout=1)
+        res = self.is_element_exist(
+            ContactDetailLocator.WHITE_UNFRIEND,
+            timeout=1,
+            condition=self._detail_condition,
+            raise_exception=False,
+            expect_missing=True,
+        )
         if res:
             logger.info(f"{LogIcon.SUCCESS} 资料详情页 - 申请加好友按钮存在")
         else:
@@ -146,7 +203,7 @@ class ContactDetailPage(CommonPage):
 
         if msgType == 'friend':
             expected_name = str(card_info.get('name', '')).strip()
-            expected_st_id = str(card_info.get('stId', '')).strip()
+            expected_st_id = self._strip_label_prefix(str(card_info.get('stId', '')), self._ST_ID_PREFIX_PATTERN)
             display_name = self.get_raw_nickname()
             small_nickname = ""
             name_matched = bool(expected_name) and expected_name in display_name
@@ -157,6 +214,7 @@ class ContactDetailPage(CommonPage):
                     timeout=1,
                     raise_exception=False,
                     expect_missing=True,
+                    condition=self._detail_condition,
                 )
                 small_nickname = self.clean_ui_text(raw_small)
                 name_matched = bool(expected_name) and expected_name in small_nickname
@@ -191,7 +249,7 @@ class ContactDetailPage(CommonPage):
     # 添加好友详情 - 获取添加好友详情页的昵称
     def get_add_friend_name(self) -> str:
         """ 获取添加好友详情页的昵称 """
-        name = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_NAME_XPATH, "text")
+        name = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_NAME_XPATH, "text", condition=self._detail_condition)
         if name:
             logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 获取添加好友页面昵称: {name}")
         else:
@@ -201,7 +259,7 @@ class ContactDetailPage(CommonPage):
     # 添加好友详情 - 获取添加好友详情页的所在地
     def get_add_friend_location(self) -> str:
         """ 添加好友详情 - 获取添加好友详情页的所在地 """
-        location = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_LOCATION, "text")
+        location = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_LOCATION, "text", condition=self._detail_condition)
         if location:
             logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 获取添加好友页面所在地: {location}")
         else:
@@ -212,12 +270,12 @@ class ContactDetailPage(CommonPage):
     def click_add_friend_moments(self) -> None:
         """ 添加好友详情 - 点击好友动态 """
         logger.info(f"{LogIcon.SETUP} 点击添加好友详情页的好友动态")
-        self.click(ContactDetailLocator.ADD_FRIEND_TITLE_MOMENTS)
+        self._click_detail_element(ContactDetailLocator.ADD_FRIEND_TITLE_MOMENTS)
 
     # 添加好友详情 - 获取资料卡标题
     def get_add_friend_profile_card_title(self) -> str:
         """ 添加好友详情 - 获取资料卡标题 """
-        title = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_TITLE, "text")
+        title = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_TITLE, "text", condition=self._detail_condition)
         if title:
             logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 获取添加好友页面资料卡标题: {title}")
         else:
@@ -227,7 +285,7 @@ class ContactDetailPage(CommonPage):
     # 添加好友详情 - 获取资料卡描述
     def get_add_friend_profile_card_desc(self) -> str:
         """ 添加好友详情 - 获取资料卡描述 """
-        desc = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_DESC, "text")
+        desc = self.get_attribute(ContactDetailLocator.ADD_FRIEND_TV_PROFILE_CARD_DESC, "text", condition=self._detail_condition)
         if desc:
             logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 获取添加好友页面资料卡描述: {desc}")
         else:
@@ -237,7 +295,13 @@ class ContactDetailPage(CommonPage):
     # 添加好友详情 - 检查是否显示为未添加好友
     def is_add_friend_unfriend_visible(self, timeout: int = 2, raise_exception: bool = False) -> bool:
         """ 添加好友详情 - 检查是否显示为未添加好友 / [添加好友] 申请按钮 """
-        res = self.is_element_exist(ContactDetailLocator.ADD_FRIEND_TV_ADD_FRIEND_XPATH, timeout=timeout, raise_exception=raise_exception)
+        res = self.is_element_exist(
+            ContactDetailLocator.ADD_FRIEND_TV_ADD_FRIEND_XPATH,
+            timeout=timeout,
+            condition=self._detail_condition,
+            raise_exception=raise_exception,
+            expect_missing=not raise_exception,
+        )
         if res:
             logger.info(f"{LogIcon.ACTION} 🧐 [Action - ContactDetail] 添加好友页面 - 显示为未添加好友")
         else:
@@ -252,7 +316,7 @@ class ContactDetailPage(CommonPage):
             logger.error(f"{LogIcon.FAIL} 添加好友页面 - 未显示未添加好友")
             return
         logger.info(f"{LogIcon.SETUP} 添加好友详情页 - 执行点击添加好友按钮")
-        self.click(ContactDetailLocator.ADD_FRIEND_TV_ADD_FRIEND_XPATH)
+        self._click_detail_element(ContactDetailLocator.ADD_FRIEND_TV_ADD_FRIEND_XPATH)
 
     # ==============================================================
     # 好友详情页面
@@ -320,7 +384,7 @@ class ContactDetailPage(CommonPage):
     def click_friend_detail_title_remark(self) -> None:
         """ 好友资料 - 点击好友资料标题行 """
         logger.info(f"{LogIcon.SETUP} 好友资料 - 点击好友资料标题行")
-        self.click(ContactDetailLocator.ADD_FRIEND_TITLE_REMARK)
+        self._click_detail_element(ContactDetailLocator.ADD_FRIEND_TITLE_REMARK)
 
     # 好友资料 - 设置好友备注名
     def set_contact_remark(self, remark_name: str) -> bool:
@@ -380,12 +444,18 @@ class ContactDetailPage(CommonPage):
     def click_row_profile_phone(self) -> None:
         """ 好友详情 - 点击资料卡电话行 """
         logger.info(f"{LogIcon.SETUP} 好友详情页 - 点击资料卡电话行")
-        self.click(ContactDetailLocator.ROW_PROFILE_PHONE)
+        self._click_detail_element(ContactDetailLocator.ROW_PROFILE_PHONE)
     
     # 好友详情 - 资料卡电话行是否存在
     def is_row_profile_phone(self) -> bool:
         """ 好友详情 - 资料卡电话行是否存在 """
-        is_exist = self.is_element_exist(ContactDetailLocator.ROW_PROFILE_PHONE, timeout=1)
+        is_exist = self.is_element_exist(
+            ContactDetailLocator.ROW_PROFILE_PHONE,
+            timeout=1,
+            condition=self._detail_condition,
+            raise_exception=False,
+            expect_missing=True,
+        )
         if is_exist:
             logger.info(f"{LogIcon.SETUP} 好友详情页 - 资料卡电话行存在")
         else:
@@ -395,15 +465,24 @@ class ContactDetailPage(CommonPage):
     # 好友详情 - 获取资料卡电话标签
     def get_profile_phone_label(self) -> str:
         """ 好友详情 - 获取资料卡电话标签 """
-        label = self.get_attribute(ContactDetailLocator.TV_PROFILE_PHONE_LABEL, "text")
+        label = self.get_attribute(ContactDetailLocator.TV_PROFILE_PHONE_LABEL, "text", condition=self._detail_condition)
         logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 好友详情页 - 获取资料卡电话标签: {label}")
         return label
 
     # 好友详情 - 获取资料卡电话号码文本
     def get_profile_phone_value(self) -> list[str]:
-        """ 好友详情 - 获取资料卡电话号码文本 """
-        val = self.get_attribute(ContactDetailLocator.TV_PROFILE_PHONE_VALUE, "text")
-        val_list = val.split("、")
+        """ 好友详情 - 获取资料卡电话号码文本（兼容 Android 单文本顿号拼接与 iOS 多按钮展示） """
+        elems = self.find_elements(
+            ContactDetailLocator.TV_PROFILE_PHONE_VALUE,
+            condition=self._detail_condition,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        val_list: list[str] = []
+        for el in elems:
+            raw_val = self.read_element_attr(el, "text")
+            if raw_val:
+                val_list.extend(part.strip() for part in raw_val.split("、") if part.strip())
         logger.info(f"{LogIcon.FIND} 🧐 [Action - ContactDetail] 好友详情页 - 获取资料卡电话号码: {val_list}")
         return val_list
 
@@ -533,7 +612,7 @@ class ContactDetailPage(CommonPage):
             logger.warning(f"{LogIcon.WARN} 好友资料 - 移出黑名单失败: {text}")
             return False
         logger.info(f"{LogIcon.SETUP} 好友资料 - 点击移出黑名单区域")
-        self.click(ContactDetailLocator.BLACK_CANCEL_LAYOUT)
+        self._click_detail_element(ContactDetailLocator.BLACK_CANCEL_LAYOUT)
         if self.is_element_exist(ContactDetailLocator.DIALOG_CONFIRM_BTN, timeout=1, expect_missing=True):
             self.confirm_two_btn_comment()
             logger.info(f"{LogIcon.SETUP} 好友资料 - 成功将好友移出黑名单")
@@ -545,7 +624,13 @@ class ContactDetailPage(CommonPage):
     # 好友资料 - 获取拉黑的标识
     def is_black_cancel_layout_text(self) -> tuple[bool, str]:
         """ 好友资料 - 获取拉黑的标识 """
-        text = self.get_attribute(ContactDetailLocator.BLACK_CANCEL_LAYOUT_XPATH, "text")
+        text = self.get_attribute(
+            ContactDetailLocator.BLACK_CANCEL_LAYOUT_XPATH,
+            "text",
+            condition=self._detail_condition,
+            raise_exception=False,
+            expect_missing=True,
+        )
         if not text:
             logger.warning(f"{LogIcon.WARN} 好友资料 - 拉黑的标识为空，好友可能没有被拉黑")
             return False, text

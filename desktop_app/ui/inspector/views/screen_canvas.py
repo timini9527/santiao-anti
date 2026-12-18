@@ -73,9 +73,16 @@ class AppiumScreenView(QWidget):
         self._cached_dpr: float = 1.0
         self._cached_scaled_pixmap: Optional[QPixmap] = None
         self._tag_font = QFont("Consolas", 9, QFont.Weight.Bold)
+        self.placeholder_text: str = "正在扫描已连接的移动设备..."
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setStyleSheet("AppiumScreenView { background-color: transparent; }")
+
+    def set_placeholder_text(self, text: str) -> None:
+        """更新画布无画面时居中展示的提示文案"""
+        if self.placeholder_text != text:
+            self.placeholder_text = text
+            self.update()
 
     def _invalidate_screen_cache(self) -> None:
         """底图变更时递增版本号并释放缩放缓存"""
@@ -403,7 +410,12 @@ class AppiumScreenView(QWidget):
         if not has_content or draw_rect.isEmpty():
             painter.setPen(QColor("#94a3b8"))
             painter.setFont(QFont("PingFang SC", 12))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "正在连接移动设备并同步界面布局...")
+            text_rect = self.rect().adjusted(24, 0, -24, 0)
+            painter.drawText(
+                text_rect,
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                self.placeholder_text,
+            )
             return
 
         # 1. 拟真手机悬浮机身外壳

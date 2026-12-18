@@ -110,8 +110,18 @@ class ChatPage(BasePage):
 
     # 页面导航-点击顶部返回按钮
     def click_back_button(self) -> None:
-        """页面导航-点击顶部返回按钮"""
+        """页面导航-点击顶部返回按钮（iOS 优先原生 Predicate 匹配 name='返回' 避免深树 XPath 耗时，其余走通用兜底）"""
         logger.info(f"{LogIcon.ACTION} 点击返回按钮")
+        if self._platform_name == "ios":
+            fast_btn = self.find_element(
+                ChatLocator.TOP_BACK_UNREAD_BG,
+                timeout=0.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if fast_btn is not None:
+                self.click_element(fast_btn, desc="iOS 聊天页返回按钮")
+                return
         self.click(ChatLocator.TOP_IV_BACK_BTN)
 
     # 聊天信息-获取顶部聊天对象昵称
