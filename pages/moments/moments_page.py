@@ -1,8 +1,10 @@
+import re
 import time
+import xml.etree.ElementTree as ET
 from typing import Optional
 from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.remote.webelement import WebElement
-from common.base_page import BasePage
+from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from locators.moments.moments_locator import _MomentsLocator
 
@@ -10,14 +12,41 @@ from locators.moments.moments_locator import _MomentsLocator
 class MomentsPage(BasePage):
     """动态页面的所有操作"""
 
+    # iOS 好友动态页离屏 Cell 会全量暴露进无障碍树：实测单条复杂 Cell 最多 17 个直接子节点，
+    # 设为 20 可完整保留单条动态与相册前 20 项，同时截断 Table 后续 40+ 条离屏动态以减轻卡顿
+    _IOS_MOMENTS_SNAPSHOT_MAX_CHILDREN = 20
+    _IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN = 60
+
+    def set_ios_snapshot_max_children(self, limit: int) -> None:
+        """iOS 端动态调整 WDA snapshotMaxChildren，降低动态长列表离屏节点快照开销"""
+        if self._platform_name != "ios":
+            return
+        raw_driver = getattr(self.driver, "raw_driver", self.driver)
+        if getattr(raw_driver, "_ios_snapshot_max_children", None) == limit:
+            return
+        try:
+            self.driver.update_settings({"snapshotMaxChildren": limit})
+            setattr(raw_driver, "_ios_snapshot_max_children", limit)
+            logger.info(f"{LogIcon.SETUP} 已调整 iOS WDA snapshotMaxChildren={limit}")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as e:
+            logger.warning(f"{LogIcon.WARN} 调整 iOS WDA snapshotMaxChildren={limit} 失败: {e}")
+
+    def restore_ios_snapshot_max_children(self) -> None:
+        """离开动态页时恢复 iOS 默认 WDA snapshotMaxChildren 配置"""
+        self.set_ios_snapshot_max_children(self._IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN)
+
     # ============================================================================
     # 朋友圈页面-基础功能
     # ============================================================================
     # 动态 - 等待朋友圈页面加载完成
     def wait_for_moments_page_load(self, timeout: int = 10) -> bool:
         """ 动态 - 等待朋友圈页面加载完成 """
+        self.set_ios_snapshot_max_children(self._IOS_MOMENTS_SNAPSHOT_MAX_CHILDREN)
         logger.info(f"{LogIcon.WAIT} 等待朋友圈页面加载完成 (超时: {timeout}s)")
-        is_visible = self.is_element_exist(_MomentsLocator.TV_MOMENTS_XPATH, timeout=timeout)
+        condition = "presence" if self._platform_name == "ios" else "visibility"
+        is_visible = self.is_element_exist(_MomentsLocator.TV_MOMENTS_XPATH, condition=condition, timeout=timeout)
         if is_visible:
             logger.info(f"{LogIcon.SUCCESS} 朋友圈页面加载完成, 标题是否显示: {is_visible}")
         else:
@@ -28,6 +57,16 @@ class MomentsPage(BasePage):
     def click_iv_back(self) -> None:
         """ 动态 - 点击返回按钮 """
         logger.info(f"{LogIcon.ACTION} 点击返回按钮")
+        if self._platform_name == "ios":
+            feed_back_btn = self.find_element(
+                _MomentsLocator.IV_FEED_BACK,
+                timeout=0.3,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if feed_back_btn is not None:
+                self.click_element(feed_back_btn, desc="好友动态主页返回按钮")
+                return
         self.click(_MomentsLocator.TOP_IV_BACK_BTN)
 
     # 动态 - 点击发布朋友圈按钮
@@ -62,6 +101,8 @@ class MomentsPage(BasePage):
         """ 动态 - 点击从相册选择 """
         logger.info(f"{LogIcon.ACTION} 点击从相册选择")
         self.click(_MomentsLocator.TV_GALLERY)
+        # 进入 iOS 相册前恢复默认 snapshotMaxChildren=60，避免 4 列网格最底部最新照片被 20 阈值截断
+        self.restore_ios_snapshot_max_children()
     
     # 动态 - 点击取消
     def click_cancel(self) -> None:
@@ -81,13 +122,31 @@ class MomentsPage(BasePage):
         logger.info(f"{LogIcon.ACTION} 点击发表按钮")
         self.click(_MomentsLocator.TOP_IV_ACTION_BTN)
 
+    # 动态 - 判断发表按钮是否处于禁用状态
+    def is_publish_button_disabled(self, timeout: float = 2.0) -> bool:
+        """动态 - 通过按钮 enabled 属性判断是否处于禁用状态"""
+        publish_btn = self.find_element(
+            _MomentsLocator.TOP_IV_ACTION_BTN,
+            condition="presence",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if publish_btn is None:
+            logger.warning(f"{LogIcon.WARN} 未找到发表按钮，无法校验禁用状态")
+            return False
+        is_disabled = not publish_btn.is_enabled()
+        logger.info(f"{LogIcon.FIND} 发表按钮禁用状态校验: is_disabled={is_disabled}")
+        return is_disabled
+
     # ============================================================================
     # 朋友圈 - 朋友圈列表
     # ============================================================================
     # 动态 - 获取朋友圈列表的Item
     def get_visible_moment_items(self, timeout: int = 2) -> list[WebElement]:
         """ 动态 - 获取朋友圈列表的Item """
-        moment_list = self.find_elements(_MomentsLocator.RV_LIST_MOMENT_CONTENT, timeout=timeout)
+        condition = "presence" if self._platform_name == "ios" else "visibility"
+        moment_list = self.find_elements(_MomentsLocator.RV_LIST_MOMENT_CONTENT, condition=condition, timeout=timeout)
         if moment_list:
             logger.info(f"{LogIcon.ACTION} 获取朋友圈列表的Item, 共 {len(moment_list)} 个")
         else:
@@ -97,6 +156,20 @@ class MomentsPage(BasePage):
     # 动态 - 朋友圈列表的第n个item，默认为第一个
     def get_moment_item(self, index: int = 0, timeout: int = 2) -> Optional[WebElement]:
         """ 动态 - 朋友圈列表的第n个item，默认为第一个(由0开始索引) """
+        if index == 0 and self._platform_name == "ios":
+            first_item = self.find_element(
+                _MomentsLocator.RV_LIST_MOMENT_CONTENT,
+                condition="presence",
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if first_item is not None:
+                logger.info(f"{LogIcon.ACTION} 获取朋友圈列表的第 0 个Item")
+            else:
+                logger.info(f"{LogIcon.WARN} 获取朋友圈列表的第 0 个Item为空")
+            return first_item
+
         moment_list = self.get_visible_moment_items(timeout=timeout)
         if moment_list:
             if index < len(moment_list):
@@ -108,6 +181,61 @@ class MomentsPage(BasePage):
             logger.info(f"{LogIcon.WARN} 获取朋友圈列表的第 {index} 个Item为空")
         return None
 
+    def _get_ios_rendered_cells_from_source(self) -> list[tuple[ET.Element, float]]:
+        """解析 iOS page_source，返回所有已渲染动态 Cell 及底部操作栏顶边 y 坐标（自动跳过离屏回收 Cell）。"""
+        _, xml_text = self.is_page_source_changed("")
+        if not xml_text:
+            return []
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError as e:
+            logger.warning(f"{LogIcon.WARN} 解析 iOS 动态 page_source 失败: {e}")
+            return []
+
+        ios_loc = _MomentsLocator._ios_cls
+        rendered_cells: list[tuple[ET.Element, float]] = []
+        for cell in root.findall(ios_loc.SOURCE_CELL_XPATH):
+            action_ys = [
+                float(el.attrib.get("y") or 0)
+                for el in cell
+                if el.tag == ios_loc.SOURCE_CONTENT_BTN_TAG
+                and (el.attrib.get("label") or "").strip() in ios_loc.SOURCE_ACTION_LABELS
+                and float(el.attrib.get("x") or 0) >= 70
+            ]
+            if action_ys:
+                rendered_cells.append((cell, min(action_ys)))
+        return rendered_cells
+
+    def _ios_moment_has_media_from_source(self, index: int = 0) -> bool:
+        """iOS 动态卡片媒体视图未暴露无障碍节点，通过 page_source 媒体节点或正文与操作栏间距(>=60px)判定。"""
+        rendered_cells = self._get_ios_rendered_cells_from_source()
+        if index >= len(rendered_cells):
+            logger.warning(f"{LogIcon.WARN} iOS page_source 仅解析到 {len(rendered_cells)} 条已渲染动态，索引 {index} 越界")
+            return False
+
+        ios_loc = _MomentsLocator._ios_cls
+        cell, action_top = rendered_cells[index]
+        for elem in cell.iter():
+            if elem.tag in ios_loc.SOURCE_MEDIA_TAGS:
+                if float(elem.attrib.get("x") or 0) >= 70 and float(elem.attrib.get("height") or 0) >= 30:
+                    return True
+
+        content_bottoms = [
+            y + h
+            for el in cell
+            if float(el.attrib.get("x") or 0) >= 70
+            and (y := float(el.attrib.get("y") or 0)) < action_top
+            and (h := float(el.attrib.get("height") or 0)) > 0
+        ]
+        if not content_bottoms:
+            return False
+        media_gap = action_top - max(content_bottoms)
+        has_media = media_gap >= 60
+        logger.info(
+            f"{LogIcon.FIND} iOS 第 {index} 条动态媒体区高度判定: gap={media_gap:.1f}px (阈值=60px) -> {has_media}"
+        )
+        return has_media
+
     # 动态 - 判断朋友圈列表是否包含图片/视频
     def is_moment_contains_media(self, motype: int = 1, index: int = 0) -> bool:
         """
@@ -116,24 +244,39 @@ class MomentsPage(BasePage):
         :param index: 朋友圈Item项的索引序号，默认为 0 (首条)
         :return: bool 是否包含指定媒体资源
         """
+        if motype not in (1, 2):
+            raise ValueError(f"不支持的朋友圈媒体类型: {motype}")
+
+        if self._platform_name == "ios":
+            media_name = "图片" if motype == 1 else "视频"
+            has_media = self._ios_moment_has_media_from_source(index=index)
+            if has_media:
+                logger.info(f"{LogIcon.FIND} 第 {index} 条朋友圈包含{media_name} (iOS 媒体区判定)")
+            else:
+                logger.warning(f"{LogIcon.WARN} 第 {index} 条朋友圈不包含{media_name} (iOS 媒体区判定)")
+            return has_media
+
         moment_item = self.get_moment_item(index=index)
         if moment_item is None:
             logger.warning(f"{LogIcon.WARN} 未找到第 {index} 条朋友圈，无法校验媒体类型 {motype}")
             return False
 
-        single_pic_elems = self.find_child_elements(moment_item, _MomentsLocator.IV_SINGLE_PIC)
-        multi_pic_elems = self.find_child_elements(moment_item, _MomentsLocator.IV_MEDIA)
-        has_single_media = len(single_pic_elems) > 0
-        has_multi_media = len(multi_pic_elems) > 0
-
-        if motype == 1:
-            has_media = has_single_media or has_multi_media
-            media_name = "图片"
-        elif motype == 2:
+        has_single_media = len(self.find_child_elements(moment_item, _MomentsLocator.IV_SINGLE_PIC)) > 0
+        if motype == 2:
+            has_multi_media = False
             has_media = has_single_media
             media_name = "视频"
         else:
-            raise ValueError(f"不支持的朋友圈媒体类型: {motype}")
+            same_locator = (
+                self._resolve_locator(_MomentsLocator.IV_SINGLE_PIC)
+                == self._resolve_locator(_MomentsLocator.IV_MEDIA)
+            )
+            if has_single_media or same_locator:
+                has_multi_media = has_single_media
+            else:
+                has_multi_media = len(self.find_child_elements(moment_item, _MomentsLocator.IV_MEDIA)) > 0
+            has_media = has_single_media or has_multi_media
+            media_name = "图片"
 
         if has_media:
             logger.info(f"{LogIcon.FIND} 第 {index} 条朋友圈包含{media_name} (single_pic={has_single_media}, multi_media={has_multi_media})")
@@ -201,9 +344,14 @@ class MomentsPage(BasePage):
         self.click_publish()
     
     # 动态 - 判断朋友圈发布编辑页是否展示
-    def is_publish_editor_displayed(self) -> bool:
+    def is_publish_editor_displayed(self, timeout: float = 1.0) -> bool:
         """ 动态 - 判断朋友圈发布编辑页是否展示 """
-        is_displayed = self.is_element_exist(_MomentsLocator.ET_TEXT, timeout=2, raise_exception=False)
+        is_displayed = self.is_element_exist(
+            _MomentsLocator.ET_TEXT,
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
         logger.info(f"{LogIcon.FIND} 朋友圈发布编辑页是否展示: {is_displayed}")
         return is_displayed
 
@@ -226,11 +374,46 @@ class MomentsPage(BasePage):
         logger.info(f"{LogIcon.FIND} 空内容发表后是否仍停留编辑页: {is_still_editing}")
         return is_still_editing
 
+    def _extract_ios_moment_contents_from_source(self) -> list[str]:
+        """iOS 端直接解析 page_source XML 提取屏内动态正文，规避好友动态页 WDA 句柄 stale element reference。"""
+        _, xml_text = self.is_page_source_changed("")
+        if not xml_text:
+            return []
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError as e:
+            logger.warning(f"{LogIcon.WARN} 解析 iOS 动态 page_source 失败: {e}")
+            return []
+
+        ios_loc = _MomentsLocator._ios_cls
+        ignore_labels = ios_loc.SOURCE_IGNORE_LABELS
+        contents: list[str] = []
+        for cell in root.findall(ios_loc.SOURCE_CELL_XPATH):
+            for btn in cell.findall(ios_loc.SOURCE_CONTENT_BTN_TAG):
+                label = (btn.attrib.get("label") or "").strip()
+                if not label or label in ignore_labels or " : " in label:
+                    continue
+                x = float(btn.attrib.get("x") or 0)
+                y = float(btn.attrib.get("y") or 0)
+                if 40 <= x < 95 and 80 < y < 1000:
+                    contents.append(label)
+        return contents
+
     # 动态 - 获取第一条动态的正文内容
     def get_first_moment_content(self, except_int: int = 1) -> str:
         """ 动态 - 获取朋友圈第一条动态的正文内容 """
         raise_exception = True if except_int == 1 else False
-        content = self.get_attribute(_MomentsLocator.TV_CONTENT, 'text', raise_exception=raise_exception)
+        if self._platform_name == "ios":
+            contents = self._extract_ios_moment_contents_from_source()
+            content = contents[0] if contents else ""
+        else:
+            content = self.get_attribute(
+                _MomentsLocator.TV_CONTENT,
+                'text',
+                timeout=3.0 if raise_exception else 2.0,
+                raise_exception=raise_exception,
+                expect_missing=not raise_exception,
+            )
         if content == "":
             logger.warning(f"{LogIcon.WARN} 朋友圈第一条内容为空")
         else:
@@ -240,7 +423,11 @@ class MomentsPage(BasePage):
     # 动态 - 获取当前页面可见的朋友圈正文内容-Item
     def get_visible_moment_contents_item(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
         """ 动态 - 获取当前页面可见的朋友圈正文内容-Item """
-        content_elems = self.find_elements(_MomentsLocator.TV_CONTENT, timeout=timeout, raise_exception=raise_exception)
+        content_elems = self.find_elements(
+            _MomentsLocator.TV_CONTENT,
+            timeout=timeout,
+            raise_exception=raise_exception,
+        )
         if not content_elems:
             logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈正文内容-Item")
         else:
@@ -250,6 +437,13 @@ class MomentsPage(BasePage):
     # 动态 - 获取当前页面可见的朋友圈正文内容列表-Text
     def get_visible_moment_contents(self) -> list[str]:
         """ 动态 - 获取当前页面可见的朋友圈正文内容列表-Text """
+        if self._platform_name == "ios":
+            content_texts = self._extract_ios_moment_contents_from_source()
+            if not content_texts:
+                logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈正文内容")
+            else:
+                logger.info(f"{LogIcon.FIND} 当前可见朋友圈正文内容: {content_texts}")
+            return content_texts
         content_elems = self.get_visible_moment_contents_item()
         if not content_elems:
             logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈正文内容")
@@ -404,6 +598,32 @@ class MomentsPage(BasePage):
     # 动态点赞 - 获取第n条朋友圈的点赞用户名文本并转化为用户列表
     def get_nth_moment_like_users(self, n: int = 0) -> list[str]:
         """ 动态点赞 - 获取第n条朋友圈的点赞用户名文本并转化为用户列表 """
+        if self._platform_name == "ios":
+            rendered_cells = self._get_ios_rendered_cells_from_source()
+            if n >= len(rendered_cells):
+                logger.warning(f"{LogIcon.WARN} 未找到第 {n + 1} 个朋友圈Item，无法获取点赞人列表")
+                return []
+            ios_loc = _MomentsLocator._ios_cls
+            cell, action_top = rendered_cells[n]
+            like_texts = [
+                label
+                for el in cell
+                if el.tag == ios_loc.SOURCE_CONTENT_BTN_TAG
+                and len(list(el)) == 0
+                and float(el.attrib.get("x") or 0) >= 90
+                and float(el.attrib.get("y") or 0) > action_top + 10
+                and (label := (el.attrib.get("label") or "").strip())
+                and label not in ios_loc.SOURCE_IGNORE_LABELS
+                and " : " not in label
+            ]
+            raw_text = "".join(like_texts)
+            if not raw_text.strip():
+                logger.info(f"{LogIcon.FIND} 第 {n + 1} 条动态当前无点赞用户")
+                return []
+            users = [u.strip() for u in re.split(r"[，,、]+", raw_text) if u.strip()]
+            logger.info(f"{LogIcon.FIND} 成功获取第 {n + 1} 条动态的点赞用户列表: {users}")
+            return users
+
         moment_item = self.get_moment_item(n)
         if moment_item is None:
             logger.warning(f"{LogIcon.WARN} 未找到第 {n + 1} 个朋友圈Item，无法获取点赞人列表")
@@ -418,7 +638,7 @@ class MomentsPage(BasePage):
             if not raw_text.strip():
                 logger.info(f"{LogIcon.FIND} 第 {n + 1} 条动态点赞人节点文本为空")
                 return []
-            users = raw_text.split("，")
+            users = [u.strip() for u in re.split(r"[，,、]+", raw_text) if u.strip()]
             logger.info(f"{LogIcon.FIND} 成功获取第 {n + 1} 条动态的点赞用户列表: {users}")
             return users
             
@@ -468,7 +688,14 @@ class MomentsPage(BasePage):
     # 动态评论 - 获取可见评论内容Item
     def get_comment_item_elems(self, timeout: int = 2, raise_exception: bool = True) -> list[WebElement]:
         """ 动态评论 - 获取可见评论内容Item """
-        comment_elems = self.find_elements(_MomentsLocator.RV_COMMENT_DETAIL, timeout=timeout, raise_exception=raise_exception)
+        condition = "presence" if self._platform_name == "ios" else "visibility"
+        comment_elems = self.find_elements(
+            _MomentsLocator.RV_COMMENT_DETAIL,
+            condition=condition,
+            timeout=timeout,
+            raise_exception=raise_exception,
+            expect_missing=not raise_exception,
+        )
         if not comment_elems:
             logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈评论内容Item")
             return []
@@ -478,6 +705,26 @@ class MomentsPage(BasePage):
     # 动态评论 - 获取当前可见评论内容列表
     def get_comment_texts(self, timeout: int = 2, raise_exception: bool = True) -> list[str]:
         """ 动态评论 - 获取当前可见评论内容列表 """
+        if self._platform_name == "ios":
+            ios_loc = _MomentsLocator._ios_cls
+            comments: list[str] = []
+            for cell, action_top in self._get_ios_rendered_cells_from_source():
+                for el in cell:
+                    if (
+                        el.tag == ios_loc.SOURCE_CONTENT_BTN_TAG
+                        and len(list(el)) == 0
+                        and float(el.attrib.get("x") or 0) >= 90
+                        and float(el.attrib.get("y") or 0) > action_top + 10
+                        and (label := (el.attrib.get("label") or "").strip())
+                        and " : " in label
+                    ):
+                        comments.append(label)
+            if not comments:
+                logger.warning(f"{LogIcon.WARN} 当前页面不可见朋友圈评论内容")
+                return []
+            logger.info(f"{LogIcon.FIND} 当前可见评论内容: {comments}")
+            return comments
+
         comment_elems = self.get_comment_item_elems(timeout, raise_exception)
         if not comment_elems:
             return []
@@ -724,7 +971,6 @@ class MomentsPage(BasePage):
     # 动态标签页 - 通过标签名内部的成员数量
     def get_tag_member_count_by_tag_name(self, tag_name: str) -> int:
         """ 动态标签页 - 通过标签名内部的成员数量 """
-        import re
         locator = _MomentsLocator.get_tag_name_text_by_name(tag_name)
         if self._search_and_filter_tag(tag_name, locator):
             tag_text = self.get_attribute(locator, "text")

@@ -1,13 +1,16 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
-class _MomentsLocator(CommonLocator):
-    """朋友圈/动态页面定位器 (顶部导航栏与通用弹窗确认/取消按钮直接继承 CommonLocator)"""
+class _MomentsLocatorAndroid(_CommonLoactroAndroid):
+    """Android 平台朋友圈/动态页面定位器 (顶部导航栏与通用弹窗确认/取消按钮直接继承 _CommonLoactroAndroid)"""
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
-    # 顶部元素 (TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 CommonLocator)
-    TV_MOMENTS_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and @text="朋友圈"]')
+    # 顶部元素 (TOP_IV_BACK_BTN / TOP_TV_TITLE / TOP_IV_ACTION_BTN 直接继承 _CommonLoactroAndroid)
+    TV_MOMENTS_XPATH = (
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and (@text="动态" or @text="朋友圈" or @text="好友动态")]',
+    )
     IV_CAMERA = (AppiumBy.ID, f'{PACKAGE_ID}/iv_camera')        # 发布朋友圈按钮 (相机图标)
 
     IV_BG = (AppiumBy.ID, f'{PACKAGE_ID}/iv_bg')                # 背景图片
@@ -165,5 +168,26 @@ class _MomentsLocator(CommonLocator):
     def get_tag_more_btn_by_name(cls, tag_name: str) -> tuple[str, str]:
         """获取指定标签名称右侧的更多/编辑箭头按钮定位器"""
         return (AppiumBy.XPATH, f'//android.widget.TextView[contains(@text, "{tag_name}")]/../*[@resource-id="{cls.PACKAGE_ID}/iv_more"]')
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.moments.moments_locator_hos import _MomentsLocatorHos
+from locators.moments.moments_locator_ios import _MomentsLocatorIos
+
+
+class _MomentsLocator(
+    _MomentsLocatorAndroid,
+    _MomentsLocatorIos,
+    _MomentsLocatorHos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端朋友圈/好友动态页面定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""
+
+    _android_cls = _MomentsLocatorAndroid
+    _harmony_cls = _MomentsLocatorHos
+    _ios_cls = _MomentsLocatorIos
 
 

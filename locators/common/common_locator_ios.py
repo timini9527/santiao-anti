@@ -25,11 +25,11 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用返回键 (Top Navigation Bar & Back Actions)
     # --------------------------------------------------------------------------
-    # 顶部左上角全局返回按钮 (兼顾自定义顶栏 name="返回"、原生 NavigationBar 与聊天页顶栏，严禁混入首页抽屉按钮)
+    # 顶部左上角全局返回按钮 (兼顾自定义顶栏 name="返回"/"ic arrow left black"、原生 NavigationBar 与聊天页顶栏，严禁混入首页抽屉按钮)
     LEFT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
-            "//XCUIElementTypeButton[@name='返回' and @visible='true']"
+            "//XCUIElementTypeButton[(@name='返回' or @name='ic arrow left black') and @visible='true']"
             " | //XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"
             " | //XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_header_loading']]"
             "/preceding-sibling::XCUIElementTypeOther[1]//XCUIElementTypeButton[1]"
@@ -66,12 +66,15 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 3. 顶部右上角功能/操作按钮 (Top Right Action Buttons)
     # --------------------------------------------------------------------------
-    # 顶部右上角通用操作按钮 (发送、完成、保存、确定等)
+    # 顶部右上角通用操作按钮 (兼容原生 NavigationBar 与自定义顶栏的确定/完成/发送/保存/发表/发布按钮)
     RIGHT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
             "(//XCUIElementTypeNavigationBar//XCUIElementTypeButton)[last()]"
-            " | //XCUIElementTypeNavigationBar//XCUIElementTypeButton[@name='确定' or @name='完成' or @name='发送' or @name='保存' or @label='确定' or @label='完成' or @label='发送' or @label='保存']"
+            " | //XCUIElementTypeButton[("
+            "@name='确定' or @name='完成' or @name='发送' or @name='保存' or @name='发表' or @name='发布'"
+            " or @label='确定' or @label='完成' or @label='发送' or @label='保存' or @label='发表' or @label='发布'"
+            ") and @visible='true']"
         ),
     )
 
@@ -94,8 +97,8 @@ class _CommonLocatorIos:
     # 确认/积极类按钮通用谓词 (用于系统单按钮弹窗等无消极按钮兜底)
     _DIALOG_CONFIRM_PRED = (
         "type == 'XCUIElementTypeButton' AND visible == 1 AND ("
-        "label IN {'确定', '确认', '删除', '退出登录'} "
-        "OR name IN {'确定', '确认', '删除', '退出登录'}"
+        "label IN {'确定', '确认', '删除', '确认删除', '退出', '退出登录', '放弃', '不保存'} "
+        "OR name IN {'确定', '确认', '删除', '确认删除', '退出', '退出登录', '放弃', '不保存'}"
         ")"
     )
 
@@ -122,15 +125,20 @@ class _CommonLocatorIos:
     # 通用弹窗确认按钮：直接取最顶层可见确认按钮 [-1]（iOS 模态弹窗恒位于底层页面之后，免全树 Other[$...$] 子树回溯且不点穿底层）
     DIALOG_CONFIRM_BTN = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeButton[`visible == 1 AND (label IN {'确定', '确认', '删除', '退出登录'} OR name IN {'确定', '确认', '删除', '退出登录'})`][-1]",
+        "**/XCUIElementTypeButton[`visible == 1 AND ("
+        "label IN {'确定', '确认', '删除', '确认删除', '退出', '退出登录', '放弃', '不保存'} "
+        "OR name IN {'确定', '确认', '删除', '确认删除', '退出', '退出登录', '放弃', '不保存'})`][-1]",
     )
     # 系统弹窗 / 单按钮提示弹窗确认按钮兜底
     SYSTEM_DIALOG_CONFIRM_BTN = (AppiumBy.IOS_PREDICATE, _DIALOG_CONFIRM_PRED)
     BTN_CONFIRM = DIALOG_CONFIRM_BTN
     TV_CONFIRM_BTN = DIALOG_CONFIRM_BTN
 
-    # 弹窗取消/消极按钮
-    DIALOG_CANCEL_BTN = (AppiumBy.IOS_PREDICATE, _DIALOG_CANCEL_PRED)
+    # 弹窗取消/消极按钮：取最顶层可见取消/关闭按钮 [-1]，防止误点底层页面同名按钮
+    DIALOG_CANCEL_BTN = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeButton[`visible == 1 AND (label IN {'取消', '关闭'} OR name IN {'取消', '关闭'})`][-1]",
+    )
     CANCEL_BUTTON_ID = DIALOG_CANCEL_BTN
     BTN_CANCEL = DIALOG_CANCEL_BTN
     TV_CANCEL_BTN = DIALOG_CANCEL_BTN
@@ -156,14 +164,14 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 5. 全局轻量浮层与 Toast 提示
     # --------------------------------------------------------------------------
-    # Toast 提示 (覆盖带 ic_toast_* 图标的悬浮提示框、顶层 Window 浮层及系统级 Alert 提示)
+    # Toast 提示 (覆盖带 ic_toast_* 图标的悬浮提示框、独立可见顶层 Window 浮层及系统级 Alert 提示)
     TOAST_MSG = (
         AppiumBy.XPATH,
         (
             "//XCUIElementTypeImage[contains(@name, 'toast')]/following-sibling::XCUIElementTypeStaticText"
             " | //XCUIElementTypeOther[XCUIElementTypeImage[contains(@name, 'toast')]]//XCUIElementTypeStaticText"
             " | //XCUIElementTypeAlert//XCUIElementTypeStaticText"
-            " | //XCUIElementTypeWindow[last()]//XCUIElementTypeStaticText"
+            " | //XCUIElementTypeWindow[position() > 1 and @visible='true']//XCUIElementTypeStaticText"
         ),
     )
 
@@ -224,11 +232,12 @@ class _CommonLocatorIos:
     @classmethod
     def get_dynamic_toast_msg(cls, expected_toast: str) -> Tuple[str, str]:
         """
-        根据预期文本动态模糊匹配 Toast 提示内容
+        根据预期文本动态模糊匹配 iOS Toast 静态文本提示内容（仅限 StaticText 防误命中输入框占位符）
         :param expected_toast: 预期的 Toast 文本片段
         :return: (AppiumBy.IOS_PREDICATE, predicate_expression)
         """
+        safe_text = str(expected_toast).replace("\\", "\\\\").replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type IN {cls._TEXT_TYPES} AND (label CONTAINS '{expected_toast}' OR name CONTAINS '{expected_toast}' OR value CONTAINS '{expected_toast}')",
+            f"type == 'XCUIElementTypeStaticText' AND (label CONTAINS '{safe_text}' OR name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}')",
         )

@@ -37,18 +37,20 @@ class DeviceBase(ElementBase):
         locator = self._resolve_locator(CommonLocator.TOAST_MSG)
         logger.info(f"{LogIcon.WAIT} 开始监听提示框 (期望值: '{expected_toast}', 超时: {timeout}s)")
 
-        # 0. 鸿蒙极速原生通道：指定期望文案时优先用 uitest 原生 BY.text 直查（~0.3s/次），
-        #    规避 0.85s 整树 XPath 拖过 Toast 短暂存活期，进而避免触发 OCR 截屏污染会话流
-        if self._platform_name == "harmonyos" and expected_toast:
-            from locators.common.hos_by import HosBy
-
-            fast_locator = HosBy.text(expected_toast)
-            fast_end = time.time() + min(timeout, 2.5)
+        # 0. iOS / 鸿蒙极速原生通道：指定期望文案时优先走各端原生直查定位器（IOS_PREDICATE / HosBy），
+        #    规避慢速整树 XPath 或无图标胶囊 Toast 失配导致耗尽超时、错过 Toast 存活窗口；
+        #    不设 2.5s 硬截断，完整覆盖调用方传入的 timeout（兼容图片/视频“上传中”后再弹出结果 Toast），仅留 0.5s 兜底
+        use_fast_native = self._platform_name in ("harmonyos", "ios") and bool(expected_toast)
+        if use_fast_native:
+            fast_locator = self._resolve_locator(CommonLocator.get_dynamic_toast_msg(expected_toast))
+            fast_end = time.time() + max(timeout - 0.5, 0.5)
             while time.time() < fast_end:
                 try:
                     elems = self.driver.find_elements(*fast_locator)
                     if elems:
-                        logger.info(f"{LogIcon.SUCCESS} basePage-get_toast [harmonyos] 原生通道捕获预期提示框: {expected_toast}")
+                        logger.info(
+                            f"{LogIcon.SUCCESS} basePage-get_toast [{self._platform_name}] 原生通道捕获预期提示框: {expected_toast}"
+                        )
                         return True
                 except FATAL_DRIVER_EXCEPTIONS:
                     raise
@@ -57,7 +59,7 @@ class DeviceBase(ElementBase):
                 time.sleep(0.1)
 
         # 1. 优先通道：XML 定位器快速轮询探测
-        end_time = time.time() + (0.5 if (self._platform_name == "harmonyos" and expected_toast) else timeout)
+        end_time = time.time() + (0.5 if use_fast_native else timeout)
         while time.time() < end_time:
             try:
                 element = WebDriverWait(self.driver, 0.4, 0.05).until(

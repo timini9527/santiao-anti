@@ -103,7 +103,7 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         f"{_MEDIA_CELL_PREFIX}"
         " and not(.//XCUIElementTypeStaticText[contains(@name, ':')])"
         " and not(.//XCUIElementTypeStaticText[@name='长图' or @name='GIF' or @name='动图'])]"
-        "/XCUIElementTypeOther/XCUIElementTypeImage[@name='' and @visible='true']",
+        "/XCUIElementTypeOther/XCUIElementTypeImage[(not(@name) or @name='') and @visible='true']",
     )
     PHOTO_CHECK_BUTTON_NOT_MEDIA = (                                                     # 仅纯图片勾选框 (排除拍照格、视频与长图/GIF)
         AppiumBy.XPATH,
@@ -116,7 +116,7 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         AppiumBy.XPATH,
         f"{_MEDIA_CELL_PREFIX}"
         " and not(.//XCUIElementTypeStaticText[contains(@name, ':')])]"
-        "/XCUIElementTypeOther/XCUIElementTypeImage[@name='' and @visible='true']",
+        "/XCUIElementTypeOther/XCUIElementTypeImage[(not(@name) or @name='') and @visible='true']",
     )
     PHOTO_CHECK_BUTTON_NOT_VIDEO = (                                                     # 不含视频勾选框 (排除拍照格与视频)
         AppiumBy.XPATH,
@@ -124,17 +124,24 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         " and not(.//XCUIElementTypeStaticText[contains(@name, ':')])]"
         "/XCUIElementTypeOther/XCUIElementTypeButton[@visible='true']",
     )
-    PHOTO_VIDEO_ITEM = (                                                                 # 仅视频缩略图 (原生 Class Chain)
+    PHOTO_VIDEO_ITEM = (                                                                 # 仅视频缩略图 (VideoSendIcon 图标或时长 ":" 双特征，原生 Class Chain)
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeCollectionView[`visible == 1`]"
-        "/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND visible == 1 AND name CONTAINS ':'$]"
+        "/XCUIElementTypeCell[$((type == 'XCUIElementTypeImage' AND name CONTAINS 'VideoSendIcon')"
+        " OR (type == 'XCUIElementTypeStaticText' AND name CONTAINS ':')) AND visible == 1$]"
         "/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`]",
     )
-    PHOTO_CHECK_BUTTON_VIDEO = (                                                         # 仅视频勾选框 (原生 Class Chain)
-        AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]"
-        "/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND visible == 1 AND name CONTAINS ':'$]"
-        "/XCUIElementTypeOther/XCUIElementTypeButton[`visible == 1`]",
+    _VIDEO_CELL_COND = (
+        ".//XCUIElementTypeImage[contains(@name, 'VideoSendIcon')]"
+        " or .//XCUIElementTypeStaticText[contains(@name, ':')]"
+    )
+    PHOTO_CHECK_BUTTON_VIDEO = (                                                         # 仅视频勾选/点击目标 (兼容聊天相册带勾选圈与动态相册无勾选圈点缩略图)
+        AppiumBy.XPATH,
+        f"//XCUIElementTypeCollectionView[@visible='true']/XCUIElementTypeCell[{_VIDEO_CELL_COND}]"
+        "/XCUIElementTypeOther/XCUIElementTypeButton[@visible='true']"
+        f" | //XCUIElementTypeCollectionView[@visible='true']/XCUIElementTypeCell[({_VIDEO_CELL_COND})"
+        " and not(XCUIElementTypeOther/XCUIElementTypeButton)]"
+        "/XCUIElementTypeOther/XCUIElementTypeImage[(not(@name) or @name='') and @visible='true']",
     )
     PHOTO_IMAGE_LONG_WEBP_GIF_ITEM = (                                                   # 长图/GIF 缩略图 (原生 Class Chain)
         AppiumBy.IOS_CLASS_CHAIN,

@@ -384,11 +384,8 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeButton' AND (name CONTAINS '清空' OR name CONTAINS '记录')",
     )
 
-    # 会话删除确认弹窗 - 确认删除
-    CONVERSATION_DELETE_DIALOG_CONFIRM = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name IN {'删除', '确认删除', '确定'}",
-    )
+    # 会话删除确认弹窗 - 确认删除 (复用通用弹窗确认按钮，自带最顶层 [-1] 防误点)
+    CONVERSATION_DELETE_DIALOG_CONFIRM = _CommonLocatorIos.DIALOG_CONFIRM_BTN
 
     # 会话删除确认弹窗 - 取消 (复用通用弹窗取消按钮，自带 visible == 1 防误点)
     CONVERSATION_DELETE_DIALOG_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN

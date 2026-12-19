@@ -158,13 +158,29 @@ class _CommonLoactroAndroid:
             ),
         )
 
+    @classmethod
+    def get_dynamic_toast_msg(cls, expected_toast: str) -> tuple[str, str]:
+        """根据预期文本动态模糊匹配 Android Toast 提示内容（与 iOS / 鸿蒙同名工厂方法保持三端对称）。"""
+        text = str(expected_toast)
+        if "'" not in text:
+            literal = f"'{text}'"
+        elif '"' not in text:
+            literal = f'"{text}"'
+        else:
+            parts = text.split("'")
+            literal = "concat(" + ", \"'\", ".join(f"'{p}'" for p in parts) + ")"
+        return (
+            AppiumBy.XPATH,
+            f"//*[contains(@text, {literal}) or contains(@content-desc, {literal})]",
+        )
+
 
 from core.locator_manager import DynamicLocatorMeta
 from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class CommonLocator(_CommonLocatorIos, _CommonLoactroAndroid, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
+class CommonLocator(_CommonLoactroAndroid, _CommonLocatorIos, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端公共定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _CommonLoactroAndroid

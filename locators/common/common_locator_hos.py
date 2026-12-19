@@ -92,9 +92,9 @@ class _CommonLocatorHos:
 
     # 二次弹窗标题 (Dialog 作用域内原生直查首个 Text)
     DIALOG_CONFIRM_TITLE = HosBy.within_type("Dialog", target_type="Text")
-    # 二次弹窗确认按钮 (Dialog 作用域内原生正则直查，兼容确定/确认退出/删除/清空)
+    # 二次弹窗确认按钮 (Dialog 作用域内原生正则直查，对齐 iOS 新版 UI 常见确认文案)
     DIALOG_CONFIRM_BTN = HosBy.in_dialog_text(
-        "^(确定|确认退出|删除|清空)$",
+        "^(确定|确认|确认退出|删除|确认删除|退出|退出登录|清空|放弃|不保存)$",
         match_pattern=HosBy.MATCH_REGEXP,
     )
     BTN_CONFIRM = DIALOG_CONFIRM_BTN
@@ -155,6 +155,15 @@ class _CommonLocatorHos:
         :return: (strategy, selector)
         """
         return HosBy.in_dialog_text(action_text)
+
+    @classmethod
+    def get_dynamic_toast_msg(cls, expected_toast: str) -> Tuple[str, str]:
+        """
+        根据预期文本动态模糊匹配鸿蒙 Toast / PromptAction 提示内容（原生 uitest 文本包含直查）
+        :param expected_toast: 预期的 Toast 文本片段
+        :return: (strategy, selector)
+        """
+        return HosBy.text_contains(expected_toast)
 
 
 

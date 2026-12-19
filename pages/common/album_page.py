@@ -10,6 +10,16 @@ from locators.common.album_locator import CommonAlbumLocator
 class CommonAlbumPage(BasePage):
     """系统相册与图片/视频选择的通用页面操作类 (可用于个人头像、群头像、聊天发图、发朋友圈等)"""
 
+    def _order_album_elements(self, elems: List[WebElement]) -> List[WebElement]:
+        """统一三端相册媒体顺序为从新到旧（iOS 相册默认滚在底部、最新在最下，需倒序对齐 Android/鸿蒙）。"""
+        if not elems:
+            return []
+        return list(reversed(elems)) if self._platform_name == "ios" else elems
+
+    def _get_album_next_page_swipe_type(self) -> str:
+        """获取相册向更早媒体翻页的手势方向（iOS 从底部向上翻需下滑 down，Android/鸿蒙需上滑 up）。"""
+        return "down" if self._platform_name == "ios" else "up"
+
     # 相册-获取当前屏幕显示的所有相册照片/视频缩略图元素列表
     def get_album_images(self) -> List[WebElement]:
         """
@@ -19,7 +29,7 @@ class CommonAlbumPage(BasePage):
         """
         images = self.find_elements(CommonAlbumLocator.PHOTO_ITEM, timeout=3, expect_missing=True)
         logger.info(f"{LogIcon.CAMERA} [CommonAlbumPage] 获取到相册图片数量: {len(images)}")
-        return images if images else []
+        return self._order_album_elements(images)
 
     # 相册-获取当前已选中的图片数量
     def get_selected_count(self) -> int:
@@ -74,7 +84,9 @@ class CommonAlbumPage(BasePage):
         if self.is_element_exist(CommonAlbumLocator.PHOTO_CHECK_BUTTON_CONTAINER, timeout=1):
             locator = CommonAlbumLocator.PHOTO_CHECK_BUTTON_CONTAINER
             
-        check_btns = self.find_elements(locator, timeout=2, expect_missing=True)
+        check_btns = self._order_album_elements(
+            self.find_elements(locator, timeout=2, expect_missing=True)
+        )
         if not check_btns:
             raise RuntimeError("❌ [CommonAlbumPage] 未能在相册中找到任何勾选数字圈！")
             
@@ -95,7 +107,7 @@ class CommonAlbumPage(BasePage):
         logger.info(f"{LogIcon.CAMERA} [CommonAlbumPage] 准备选取相册图片，选图策略为: [{strategy}]")
         
         if strategy == "absolute_last":
-            self.swipe_page_quickly(slid_type='up', max_swipes=5)
+            self.swipe_page_quickly(slid_type=self._get_album_next_page_swipe_type(), max_swipes=5)
             time.sleep(0.5)
 
         images = self.get_album_images()
@@ -291,14 +303,14 @@ class CommonAlbumPage(BasePage):
             CommonAlbumLocator.PHOTO_ONLY_IMAGE_ITEM, condition=cond, timeout=3, expect_missing=True
         )
         logger.info(f"{LogIcon.CAMERA} [CommonAlbumPage] 获取到仅图片元素数量: {len(images)}")
-        return images if images else []
+        return self._order_album_elements(images)
 
     # 相册-仅获取相册中的视频元素列表
     def get_album_only_videos(self) -> List[WebElement]:
         """ 仅获取相册中的视频元素列表 """
         videos = self.find_elements(CommonAlbumLocator.PHOTO_ONLY_VIDEO_ITEM, timeout=3, expect_missing=True)
         logger.info(f"{LogIcon.FIND} 🎥 [CommonAlbumPage] 获取到仅视频元素数量: {len(videos)}")
-        return videos if videos else []
+        return self._order_album_elements(videos)
 
     # 相册-仅勾选纯图片按钮
     def click_only_photo_checkbox_by_index(self, index: int = 0, max_swipes: int = 5) -> None:
@@ -306,22 +318,27 @@ class CommonAlbumPage(BasePage):
         按照索引仅勾选纯图片按钮 (支持首屏无纯图片时自动滑动翻页检索)
         Args:
             index: 纯图片索引，0 为第一张
-            max_swipes: 首屏未找到时最大向上滑动查找屏数，默认 5 屏
+            max_swipes: 首屏未找到时最大滑动查找屏数，默认 5 屏
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选纯图片第 {index + 1} 张 (最大滑动探测: {max_swipes} 屏)")
         cond = "presence" if self._platform_name == "ios" else "visibility"
-        check_btns = self.find_elements(
-            CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+        swipe_dir = self._get_album_next_page_swipe_type()
+        check_btns = self._order_album_elements(
+            self.find_elements(
+                CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+            )
         )
 
         swipe_count = 0
         while not check_btns and swipe_count < max_swipes:
             swipe_count += 1
-            logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 当前页面未检测到纯图片，执行手指上滑翻页检索 (第 {swipe_count}/{max_swipes} 屏)...")
-            self.swipe_page(slid_type="up", duration=600, times=1, toptime=50)
+            logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 当前页面未检测到纯图片，执行翻页检索 (方向={swipe_dir}, 第 {swipe_count}/{max_swipes} 屏)...")
+            self.swipe_page(slid_type=swipe_dir, duration=600, times=1, toptime=50)
             time.sleep(0.5)
-            check_btns = self.find_elements(
-                CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+            check_btns = self._order_album_elements(
+                self.find_elements(
+                    CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_MEDIA, condition=cond, timeout=2, expect_missing=True
+                )
             )
             if check_btns:
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 滑动后成功检测到 {len(check_btns)} 个纯图片资源！")
@@ -343,18 +360,28 @@ class CommonAlbumPage(BasePage):
         按照索引仅勾选视频按钮 (支持当前页无视频时自动滑动翻页检索)
         Args:
             index: 视频索引，0 为第一个
-            max_swipes: 当前页面未找到视频时，最大向上滑动检索屏数 (默认 6 屏)
+            max_swipes: 当前页面未找到视频时，最大滑动检索屏数 (默认 6 屏)
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选视频第 {index + 1} 个 (最大滑动探测: {max_swipes} 屏)")
-        check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_VIDEO, timeout=2, expect_missing=True)
+        cond = "presence" if self._platform_name == "ios" else "visibility"
+        swipe_dir = self._get_album_next_page_swipe_type()
+        check_btns = self._order_album_elements(
+            self.find_elements(
+                CommonAlbumLocator.PHOTO_CHECK_BUTTON_VIDEO, condition=cond, timeout=2, expect_missing=True
+            )
+        )
 
         swipe_count = 0
         while not check_btns and swipe_count < max_swipes:
             swipe_count += 1
-            logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 当前页面未检测到视频，执行手指上滑翻页检索 (第 {swipe_count}/{max_swipes} 屏)...")
-            self.swipe_page(slid_type="up", duration=600, times=1, toptime=50)
+            logger.info(f"{LogIcon.ACTION} [CommonAlbumPage] 当前页面未检测到视频，执行翻页检索 (方向={swipe_dir}, 第 {swipe_count}/{max_swipes} 屏)...")
+            self.swipe_page(slid_type=swipe_dir, duration=600, times=1, toptime=50)
             time.sleep(0.5)
-            check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_VIDEO, timeout=2, expect_missing=True)
+            check_btns = self._order_album_elements(
+                self.find_elements(
+                    CommonAlbumLocator.PHOTO_CHECK_BUTTON_VIDEO, condition=cond, timeout=2, expect_missing=True
+                )
+            )
             if check_btns:
                 logger.info(f"{LogIcon.SUCCESS} [CommonAlbumPage] 滑动翻页后成功检测到 {len(check_btns)} 个视频资源！")
                 break
@@ -378,8 +405,10 @@ class CommonAlbumPage(BasePage):
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选非视频媒体第 {index + 1} 个")
         cond = "presence" if self._platform_name == "ios" else "visibility"
-        check_btns = self.find_elements(
-            CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, condition=cond, timeout=3, expect_missing=True
+        check_btns = self._order_album_elements(
+            self.find_elements(
+                CommonAlbumLocator.PHOTO_CHECK_BUTTON_NOT_VIDEO, condition=cond, timeout=3, expect_missing=True
+            )
         )
         if not check_btns:
             raise RuntimeError("❌ [CommonAlbumPage] 未能在相册中找到任何非视频媒体勾选圈！")
@@ -399,7 +428,9 @@ class CommonAlbumPage(BasePage):
             index: 长图/WebP/GIF元素索引
         """
         logger.info(f"{LogIcon.SETUP} [CommonAlbumPage] 准备勾选长图/WebP/GIF媒体第 {index + 1} 个")
-        check_btns = self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_LONG_WEBP_GIF, timeout=3, expect_missing=True)
+        check_btns = self._order_album_elements(
+            self.find_elements(CommonAlbumLocator.PHOTO_CHECK_BUTTON_LONG_WEBP_GIF, timeout=3, expect_missing=True)
+        )
         if not check_btns:
             raise RuntimeError("❌ [CommonAlbumPage] 未能在相册中找到任何长图/WebP/GIF等特定勾选圈！")
             
