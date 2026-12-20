@@ -63,8 +63,8 @@ class _ChatPanelLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatPanelLocator(
-    _ChatPanelLocatorAndroid,
     _ChatPanelLocatorIos,
+    _ChatPanelLocatorAndroid,
     _ChatPanelLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

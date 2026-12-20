@@ -187,8 +187,8 @@ from locators.friend.profile.contact_detail_locator_ios import _ContactDetailLoc
 
 
 class ContactDetailLocator(
-    _ContactDetailLocatorAndroid,
     _ContactDetailLocatorIos,
+    _ContactDetailLocatorAndroid,
     _ContactDetailLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

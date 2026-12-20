@@ -65,7 +65,7 @@ class _SideSlipLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeStaticText' AND (name BEGINSWITH 'ID:')"
     )
-    BAR_ID = (                                                                      # id箭头图标
+    IV_NAV_ID_ARROW = (                                                             # 三条号右侧箭头图标
         AppiumBy.ACCESSIBILITY_ID, "ic_r_arrow_sm"
     )
 
@@ -75,6 +75,7 @@ class _SideSlipLocatorIos(_CommonLocatorIos):
     NAV_ITEM_VIP = (AppiumBy.ACCESSIBILITY_ID, "会员中心")                          # 【会员中心】条目
     NAV_ITEM_NICE_NO = (AppiumBy.ACCESSIBILITY_ID, "靓号商城")                      # 【靓号商城】条目
     NAV_ITEM_DYNAMIC = (AppiumBy.ACCESSIBILITY_ID, "我的动态")                      # 【我的动态】条目
+    NAV_ITEM_CIRCLE = (AppiumBy.ACCESSIBILITY_ID, "我的圈子")                       # 【我的圈子】条目
     NAV_ITEM_COLLECT = (AppiumBy.ACCESSIBILITY_ID, "我的收藏")                      # 【我的收藏】条目
     NAV_ITEM_SETTINGS = (AppiumBy.ACCESSIBILITY_ID, "设置中心")                     # 【设置中心】条目
     NAV_ITEM_SECURITY = (AppiumBy.ACCESSIBILITY_ID, "安全中心")                     # 【安全中心】条目
@@ -82,7 +83,7 @@ class _SideSlipLocatorIos(_CommonLocatorIos):
     # 通用菜单项文本定位
     TV_MENU_TITLE = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name IN {'会员中心', '靓号商城', '我的动态', '我的收藏', '设置中心', '安全中心'}",
+        "type == 'XCUIElementTypeStaticText' AND name IN {'会员中心', '靓号商城', '我的动态', '我的圈子', '我的收藏', '设置中心', '安全中心'}",
     )
 
     # =========================================================================
@@ -91,6 +92,7 @@ class _SideSlipLocatorIos(_CommonLocatorIos):
     TV_VIP_TITLE = NAV_ITEM_VIP                                                     # 【会员中心】标题 ("会员中心")
     TV_NICE_NO_TITLE = NAV_ITEM_NICE_NO                                             # 【靓号商城】标题 ("靓号商城")
     TV_DYNAMIC_TITLE = NAV_ITEM_DYNAMIC                                             # 【我的动态】标题 ("我的动态")
+    TV_CIRCLE_TITLE = NAV_ITEM_CIRCLE                                               # 【我的圈子】标题 ("我的圈子")
     TV_COLLECT_TITLE = NAV_ITEM_COLLECT                                             # 【我的收藏】标题 ("我的收藏")
     TV_SETTINGS_TITLE = NAV_ITEM_SETTINGS                                           # 【设置中心】标题 ("设置中心")
     TV_SECURITY_TITLE = NAV_ITEM_SECURITY                                           # 【安全中心】标题 ("安全中心")
@@ -102,9 +104,11 @@ class _SideSlipLocatorIos(_CommonLocatorIos):
         "vip": "会员中心",
         "nice_no": "靓号商城",
         "dynamic": "我的动态",
+        "circle": "我的圈子",
         "collect": "我的收藏",
         "settings": "设置中心",
         "security": "安全中心",
+        "security_center": "安全中心",
     }
 
     @classmethod

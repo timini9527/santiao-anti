@@ -102,6 +102,10 @@ class HomePage(BasePage):
                 raise_exception=False,
                 expect_missing=True,
             ) is not None:
+                if self._platform_name == "android":
+                    # Android DrawerLayout 展开动画 (~300ms) 期间抽屉项已提前可见，
+                    # 需等待抽屉完全静止再执行后续点击，避免动画抢点落空
+                    time.sleep(0.4)
                 return
 
             if attempt == 0:

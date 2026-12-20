@@ -77,6 +77,9 @@ class _SideSlipLocatorHos(_CommonLocatorHos):
     # 【我的动态】条目整行
     NAV_ITEM_DYNAMIC = HosBy.type_text("Text", "我的动态")
 
+    # 【我的圈子】条目整行
+    NAV_ITEM_CIRCLE = HosBy.type_text("Text", "我的圈子")
+
     # 【我的收藏】条目整行
     NAV_ITEM_COLLECT = HosBy.type_text("Text", "我的收藏")
 
@@ -90,11 +93,12 @@ class _SideSlipLocatorHos(_CommonLocatorHos):
     TV_VIP_TITLE = HosBy.type_text("Text", "会员中心")
     TV_NICE_NO_TITLE = HosBy.type_text("Text", "靓号商城")
     TV_DYNAMIC_TITLE = HosBy.type_text("Text", "我的动态")
+    TV_CIRCLE_TITLE = HosBy.type_text("Text", "我的圈子")
     TV_COLLECT_TITLE = HosBy.type_text("Text", "我的收藏")
     TV_SETTINGS_TITLE = HosBy.type_text("Text", "设置中心")
     TV_SECURITY_TITLE = HosBy.type_text("Text", "安全中心")
     TV_MENU_TITLE = HosBy.text_regex(
-        "^(会员中心|靓号商城|我的动态|我的收藏|设置中心|安全中心)$",
+        "^(会员中心|靓号商城|我的动态|我的圈子|我的收藏|设置中心|安全中心)$",
         comp_type="Text",
     )
 
@@ -107,9 +111,11 @@ class _SideSlipLocatorHos(_CommonLocatorHos):
         "vip": "会员中心",
         "nice_no": "靓号商城",
         "dynamic": "我的动态",
+        "circle": "我的圈子",
         "collect": "我的收藏",
         "settings": "设置中心",
         "security": "安全中心",
+        "security_center": "安全中心",
     }
 
     @classmethod

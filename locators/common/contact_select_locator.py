@@ -80,8 +80,8 @@ from locators.common.contact_select_locator_ios import _ContactSelectLocatorIos
 
 
 class ContactSelectLocator(
-    _ContactSelectLocatorAndroid,
     _ContactSelectLocatorIos,
+    _ContactSelectLocatorAndroid,
     _ContactSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

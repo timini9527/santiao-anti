@@ -1,9 +1,9 @@
 from appium.webdriver.common.appiumby import AppiumBy
-from locators.common.common_locator import CommonLocator, _CommonLoactroAndroid
+from locators.common.common_locator import _CommonLoactroAndroid
 
 
-class _OtherLocator(CommonLocator):
-    """个人资料子页与二维码页定位器 (TOP_TV_TITLE / TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / TOAST_MSG 直接继承 CommonLocator)"""
+class _OtherLocatorAndroid(_CommonLoactroAndroid):
+    """Android 平台个人资料子页与二维码页定位器 (TOP_TV_TITLE / TOP_IV_BACK_BTN / TOP_IV_ACTION_BTN / TOAST_MSG 直接继承 _CommonLoactroAndroid)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
@@ -43,5 +43,26 @@ class _OtherLocator(CommonLocator):
 
     # 所在地地区列表项名称
     AREA_NAME = (AppiumBy.ID, f'{PACKAGE_ID}/area_name')
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.personal.other_locator_hos import _OtherLocatorHos
+from locators.personal.other_locator_ios import _OtherLocatorIos
+
+
+class _OtherLocator(
+    _OtherLocatorIos,
+    _OtherLocatorAndroid,
+    _OtherLocatorHos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端个人资料子页与二维码页定位器 (自动代理至 Android / 鸿蒙 / iOS 实现类)"""
+
+    _android_cls = _OtherLocatorAndroid
+    _harmony_cls = _OtherLocatorHos
+    _ios_cls = _OtherLocatorIos
 
 

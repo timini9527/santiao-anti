@@ -6,20 +6,25 @@ Santiao Anti 三端自动化静态质量巡检门禁脚本（零外部依赖，�
 2. locators/ 目录下零同类属性重复覆盖、零通用定位器同名重声明、零与通用定位器同值重复定义、零包名/Bundle ID 硬编码、零策略/语法错误（含 f-string 动态定位器）及跨端串味、零未使用的定位器导入；
 3. tests/ 目录下零同类同名用例覆盖、零 _has_entered_* 脆弱布尔锁、零直连 AppiumBy/By/locators 定位泄漏、零未注册 pytest marker、零活跃空壳 pass 用例与空串 Toast 假绿断言；
 4. tests/ 活跃（非 skip）用例调用 Page 方法时零 AttributeError 缺失方法；
-5. pages/ 与 utils/ 目录下零新增 ANDROID_UIAUTOMATOR / press_keycode / @resource-id / android.widget.* 硬耦合；
-6. pages/ 与 business_helpers/ 目录下零缺失的 *Locator.ATTR 死引用；
-7. pages/ 目录下零绕过实例平台解析的 .find_element(*...) / .find_elements(*...) 解包调用、零将 WebElement 误传给定位器入口（self.click/send_keys 等）、零裸 self.driver.swipe(、零裸 get_attribute("content-desc") / 裸元素 get_attribute("text"|"checked")、零未使用的定位器导入。
+5. tests/ 变更文件（或 --test-files / --all-tests 指定范围）严格用例规范门禁：禁止 try/except、禁止返回非 None 值、类间 3 空行与用例间 2 空行、Allure 5 项元数据与 allure.step、参数化入参与 -> None 注解、禁止多层嵌套 try...finally；
+6. pages/ 与 utils/ 目录下零新增 ANDROID_UIAUTOMATOR / press_keycode / @resource-id / android.widget.* 硬耦合；
+7. pages/ 与 business_helpers/ 目录下零缺失的 *Locator.ATTR 死引用；
+8. pages/ 目录下零绕过实例平台解析的 .find_element(*...) / .find_elements(*...) 解包调用、零将 WebElement 误传给定位器入口（self.click/send_keys 等）、零裸 self.driver.swipe(、零裸 get_attribute("content-desc") / 裸元素 get_attribute("text"|"checked")、零未使用的定位器导入。
 
 用法：
     python scripts/static_quality_gate.py
+    python scripts/static_quality_gate.py --test-files tests/smoke_test/test_smoke_personal.py
+    python scripts/static_quality_gate.py --all-tests
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import configparser
 import pathlib
 import re
+import subprocess
 import sys
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -301,6 +306,203 @@ def _has_skip_decorator(decorators: list[ast.expr]) -> bool:
     return any("skip" in ast.unparse(d).lower() for d in decorators)
 
 
+def _get_changed_test_files() -> set[pathlib.Path]:
+    """通过 git status 识别当前工作区新增或修改的 tests/**/*.py 文件（排除 conftest.py）。"""
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain", "-uall", "--", "tests"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if proc.returncode != 0:
+        return set()
+
+    changed: set[pathlib.Path] = set()
+    for raw_line in proc.stdout.splitlines():
+        if len(raw_line) < 4:
+            continue
+        status = raw_line[:2]
+        if "D" in status:
+            continue
+        rel_str = raw_line[3:].strip()
+        if " -> " in rel_str:
+            rel_str = rel_str.split(" -> ", 1)[1].strip()
+        rel_str = rel_str.strip('"')
+        candidate = (PROJECT_ROOT / rel_str).resolve()
+        if candidate.is_file() and candidate.suffix == ".py" and candidate.name != "conftest.py":
+            changed.add(candidate)
+    return changed
+
+
+def _resolve_strict_test_targets(
+    strict_test_files: set[pathlib.Path] | None = None,
+    strict_all_tests: bool = False,
+) -> set[pathlib.Path]:
+    """解析本次需要执行严格用例规范门禁的 tests/**/*.py 目标集合。"""
+    if strict_all_tests:
+        return {p.resolve() for p in _iter_py_files(PROJECT_ROOT / "tests") if p.name != "conftest.py"}
+    if strict_test_files is not None:
+        return {p.resolve() for p in strict_test_files if p.is_file()}
+    return _get_changed_test_files()
+
+
+def _extract_parametrize_arg_names(decorators: list[ast.expr]) -> set[str]:
+    """提取 @pytest.mark.parametrize 声明的参数名集合，用于精准校验参数化入参类型注解。"""
+    arg_names: set[str] = set()
+    for dec in decorators:
+        if not isinstance(dec, ast.Call):
+            continue
+        if "parametrize" not in ast.unparse(dec.func):
+            continue
+        first_arg: ast.expr | None = dec.args[0] if dec.args else None
+        if first_arg is None:
+            for kw in dec.keywords:
+                if kw.arg == "argnames":
+                    first_arg = kw.value
+                    break
+        if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+            for name in first_arg.value.split(","):
+                cleaned = name.strip()
+                if cleaned:
+                    arg_names.add(cleaned)
+        elif isinstance(first_arg, (ast.List, ast.Tuple)):
+            for elt in first_arg.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    cleaned = elt.value.strip()
+                    if cleaned:
+                        arg_names.add(cleaned)
+    return arg_names
+
+
+def _count_preceding_blank_lines(lines: list[str], first_lineno: int) -> int:
+    """统计指定起始行（1-based）上方紧邻的连续空行数。"""
+    blanks = 0
+    idx = first_lineno - 2
+    while idx >= 0 and lines[idx].strip() == "":
+        blanks += 1
+        idx -= 1
+    return blanks
+
+
+def _walk_own_body(node: ast.AST, try_finally_depth: int = 0) -> list[tuple[ast.AST, int]]:
+    """遍历测试函数自身语句树（不进入嵌套子函数/lambda/类定义），同步记录 try...finally 嵌套深度。"""
+    results: list[tuple[ast.AST, int]] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        next_depth = try_finally_depth
+        if isinstance(child, ast.Try) and child.finalbody:
+            next_depth = try_finally_depth + 1
+        results.append((child, next_depth))
+        results.extend(_walk_own_body(child, next_depth))
+    return results
+
+
+def _check_strict_test_file(
+    rel: pathlib.Path,
+    tree: ast.Module,
+    text: str,
+) -> list[str]:
+    """对目标测试文件执行 AGENTS.md §3/§5 严格用例规范校验。"""
+    violations: list[str] = []
+    lines = text.splitlines()
+
+    def _audit_test_fn(
+        fn: ast.FunctionDef | ast.AsyncFunctionDef,
+        owner_prefix: str,
+        owner_decs: list[str],
+        owner_skipped: bool,
+    ) -> None:
+        if owner_skipped or _has_skip_decorator(fn.decorator_list):
+            return
+        dec_texts = owner_decs + [ast.unparse(d) for d in fn.decorator_list]
+        body_src = ast.unparse(fn)
+        qual = f"{owner_prefix}{fn.name}"
+
+        # 1. Allure 规范：epic / feature / story / title(含 dynamic.title) / severity / step
+        for meta_tag in ("allure.epic", "allure.feature", "allure.story", "allure.severity"):
+            if not any(meta_tag in d for d in dec_texts):
+                violations.append(f"[TEST_MISSING_ALLURE] {rel}:{fn.lineno}: {qual} 缺少 @{meta_tag} 元数据")
+        if not any("allure.title" in d for d in dec_texts) and "allure.dynamic.title" not in body_src:
+            violations.append(
+                f"[TEST_MISSING_ALLURE] {rel}:{fn.lineno}: {qual} 缺少 @allure.title 或 allure.dynamic.title"
+            )
+        if "allure.step" not in body_src:
+            violations.append(f"[TEST_MISSING_ALLURE] {rel}:{fn.lineno}: {qual} 缺少 with allure.step(...) 步骤包装")
+
+        # 2. 类型注解：要求 -> None 及参数化入参注解
+        if not (isinstance(fn.returns, ast.Constant) and fn.returns.value is None):
+            violations.append(f"[TEST_MISSING_ANNOTATION] {rel}:{fn.lineno}: {qual} 必须标注返回注解 '-> None'")
+        param_names = _extract_parametrize_arg_names(fn.decorator_list)
+        for arg in fn.args.args:
+            if arg.arg in param_names and arg.annotation is None:
+                violations.append(
+                    f"[TEST_MISSING_ANNOTATION] {rel}:{fn.lineno}: {qual} 参数化入参 '{arg.arg}' 缺少类型注解"
+                )
+
+        # 3. 语句体检查：禁用 try/except、禁用非 None 返回、禁止多层嵌套 try...finally
+        for sub, tf_depth in _walk_own_body(fn):
+            if isinstance(sub, ast.Return) and sub.value is not None:
+                if not (isinstance(sub.value, ast.Constant) and sub.value.value is None):
+                    violations.append(f"[TEST_RETURN_VAL] {rel}:{sub.lineno}: {qual} 严禁返回非 None 值")
+            elif isinstance(sub, ast.Try):
+                if sub.handlers:
+                    violations.append(f"[TEST_TRY_EXCEPT] {rel}:{sub.lineno}: {qual} 用例体内严禁使用 try / except")
+                if sub.finalbody and tf_depth > 1:
+                    violations.append(
+                        f"[TEST_TRY_FINALLY] {rel}:{sub.lineno}: {qual} 仅允许单层 try...finally，禁止多层嵌套"
+                    )
+
+    # 类间 3 空行检查 + 类内测试用例检查
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    for ci, cls in enumerate(classes):
+        if ci > 0:
+            first_l = min([cls.lineno] + [d.lineno for d in cls.decorator_list])
+            blanks = _count_preceding_blank_lines(lines, first_l)
+            if blanks != 3:
+                violations.append(
+                    f"[TEST_BLANK_CLASS] {rel}:{first_l}: 类 {cls.name} 之前空行数为 {blanks}（规范要求精确 3 空行）"
+                )
+        cls_skipped = _has_skip_decorator(cls.decorator_list)
+        cls_decs = [ast.unparse(d) for d in cls.decorator_list]
+        tests = [
+            s for s in cls.body
+            if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name.startswith("test_")
+        ]
+        for ti, fn in enumerate(tests):
+            if ti > 0:
+                first_l = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
+                blanks = _count_preceding_blank_lines(lines, first_l)
+                if blanks != 2:
+                    violations.append(
+                        f"[TEST_BLANK_TEST] {rel}:{first_l}: 用例 {cls.name}.{fn.name} 之前空行数为 {blanks}（规范要求精确 2 空行）"
+                    )
+            _audit_test_fn(fn, f"{cls.name}.", cls_decs, cls_skipped)
+
+    # 顶层独立 test_* 函数检查
+    top_tests = [
+        s for s in tree.body
+        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name.startswith("test_")
+    ]
+    for ti, fn in enumerate(top_tests):
+        if ti > 0:
+            first_l = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
+            blanks = _count_preceding_blank_lines(lines, first_l)
+            if blanks != 2:
+                violations.append(
+                    f"[TEST_BLANK_TEST] {rel}:{first_l}: 用例 {fn.name} 之前空行数为 {blanks}（规范要求精确 2 空行）"
+                )
+        _audit_test_fn(fn, "", [], False)
+
+    return violations
+
+
 def _iter_non_docstring_str_constants(tree: ast.Module) -> list[ast.Constant]:
     """收集模块中除文档字符串外的全部字符串常量（含 f-string 片段）。"""
     docstring_ids: set[int] = set()
@@ -400,9 +602,13 @@ def _check_locator_tuple_strategy(node: ast.Tuple, rel: pathlib.Path, file_name:
     return issues
 
 
-def run_gate() -> list[str]:
+def run_gate(
+    strict_test_files: set[pathlib.Path] | None = None,
+    strict_all_tests: bool = False,
+) -> list[str]:
     """执行全部静态质量卡口校验并返回违规明细列表（空列表表示全部通过）。"""
     violations: list[str] = []
+    target_strict_tests = _resolve_strict_test_targets(strict_test_files, strict_all_tests)
     registered_markers = _load_registered_markers()
     page_method_index = _build_page_class_method_index()
     locator_member_index = _build_locator_class_member_index()
@@ -598,6 +804,10 @@ def run_gate() -> list[str]:
             if _FAKE_GREEN_TOAST_RE.search(stripped):
                 violations.append(f"[FAKE_GREEN_ASSERT] {rel}:{lineno}: {stripped}")
 
+        # 3d. 对变动（或显式指定）的 tests/ 文件执行严格用例规范门禁
+        if test_file.resolve() in target_strict_tests:
+            violations.extend(_check_strict_test_file(rel, tree, text))
+
     # 4. pages/ 与 utils/ 平台硬耦合检查
     for sub in ("pages", "utils"):
         for py_file in _iter_py_files(PROJECT_ROOT / sub):
@@ -674,14 +884,39 @@ def run_gate() -> list[str]:
     return violations
 
 
-def main() -> int:
-    violations = run_gate()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Santiao Anti 三端自动化静态质量门禁")
+    parser.add_argument(
+        "--test-files",
+        nargs="+",
+        default=None,
+        help="显式指定需要执行严格用例规范门禁的测试文件路径（默认自动检查 git 变更的 tests/**/*.py）",
+    )
+    parser.add_argument(
+        "--all-tests",
+        action="store_true",
+        help="对全仓所有 tests/**/*.py 文件启用严格用例规范门禁",
+    )
+    args = parser.parse_args(argv)
+
+    explicit_tests: set[pathlib.Path] | None = None
+    if args.test_files:
+        explicit_tests = {
+            (PROJECT_ROOT / p if not pathlib.Path(p).is_absolute() else pathlib.Path(p)).resolve()
+            for p in args.test_files
+        }
+
+    target_strict = _resolve_strict_test_targets(explicit_tests, args.all_tests)
+    violations = run_gate(strict_test_files=target_strict)
     if violations:
         print(f"STATIC QUALITY GATE FAILED ({len(violations)} violation(s)):")
         for item in violations:
             print(f"  - {item}")
         return 1
-    print("STATIC QUALITY GATE PASSED: 0 violations across syntax / locators / tests / pages / utils.")
+    print(
+        "STATIC QUALITY GATE PASSED: 0 violations across syntax / locators / tests / pages / utils"
+        f" (strict test rules checked: {len(target_strict)} file(s))."
+    )
     return 0
 
 

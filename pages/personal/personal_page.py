@@ -30,9 +30,13 @@ class PersonalPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击头像")
         self.click(_PersonalLocator.ME_INFO)
 
-    # 个人信息 - 点击昵称
+    # 个人信息 - 点击昵称进入编辑页（iOS 端点击昵称文本无法触发编辑，需点击右侧编辑按钮）
     def click_nickname(self) -> None:
-        """ 点击昵称 """
+        """点击昵称进入编辑页（iOS 端点击编辑按钮，Android / 鸿蒙端点击昵称）"""
+        if self._platform_name == "ios":
+            logger.info(f"{LogIcon.SETUP} [iOS] 点击昵称编辑按钮")
+            self.click(_PersonalLocator.ME_EDIT, force_wait=True)
+            return
         logger.info(f"{LogIcon.SETUP} 点击昵称")
         self.click(_PersonalLocator.ME_NICKNAME, force_wait=True)
 
@@ -90,10 +94,29 @@ class PersonalPage(BasePage):
         logger.info(f"{LogIcon.SETUP} 点击所在地")
         self.click(_PersonalLocator.ME_LOCATION_TEXT)
 
+    _DETAIL_ROW_TITLES = ("手机号", "三条ID", "我的二维码", "性别", "邮箱", "所在地")
+
     # 个人信息 - 获取详细值 0-手机号，1-三条ID，2-二维码，3-性别，4-邮箱，5-所在地
     def get_detail_value(self, index: int) -> str:
         """ 获取详细值 0-手机号，1-三条ID，2-二维码，3-性别，4-邮箱，5-所在地 """
         logger.info(f"{LogIcon.FIND} 🧐 [Action - Personal] 获取详细值 [index={index}]")
+        if self._platform_name in ("ios", "harmonyos"):
+            if index < 0 or index >= len(self._DETAIL_ROW_TITLES):
+                raise IndexError(f"索引 {index} 越界，有效范围：0-{len(self._DETAIL_ROW_TITLES) - 1}")
+            if index == 2:
+                return ""
+            row_title = self._DETAIL_ROW_TITLES[index]
+            value = self.get_attribute(
+                _PersonalLocator.get_detail_value_locator(row_title),
+                "text",
+                timeout=1.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            value = "" if value == "None" or value is None else value
+            logger.info(f"{LogIcon.FIND} 获取详细值 [{index}-{row_title}]: '{value}'")
+            return value
+
         try:
             values = self.find_elements(_PersonalLocator.DETAIL_VALUE, timeout=1.5)
 

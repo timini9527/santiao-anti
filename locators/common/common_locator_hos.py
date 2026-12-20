@@ -71,7 +71,8 @@ class _CommonLocatorHos:
         AppiumBy.XPATH,
         "(//NavDestination//Row[1]//Image)[last()] "
         "| (//Navigation//Row[1]//Image)[last()] "
-        "| //NavDestinationContent//Stack/Row//Text[@text='确定']",
+        "| //NavDestinationContent//Stack/Row//Text[@text='确定'] "
+        "| //NavDestinationContent//*[(self::Text or self::Button) and @text='保存二维码']",
     )
     TOP_IV_CONFIRM_BTN = RIGHT_TOP_BUTTON_ID
     TOP_IV_ACTION_BTN = RIGHT_TOP_BUTTON_ID

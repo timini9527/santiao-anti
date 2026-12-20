@@ -25,7 +25,7 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用返回键 (Top Navigation Bar & Back Actions)
     # --------------------------------------------------------------------------
-    # 顶部左上角全局返回按钮 (兼顾自定义顶栏 name="返回"/"ic arrow left black"、原生 NavigationBar 与聊天页顶栏，严禁混入首页抽屉按钮)
+    # 顶部左上角全局返回按钮 (兼顾自定义顶栏 name="返回"/"ic arrow left black"、原生 NavigationBar、聊天页顶栏及无名自定义顶栏返回键，严禁混入首页抽屉按钮)
     LEFT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
@@ -33,6 +33,7 @@ class _CommonLocatorIos:
             " | //XCUIElementTypeNavigationBar/XCUIElementTypeButton[1]"
             " | //XCUIElementTypeOther[XCUIElementTypeImage[@name='ic_header_loading']]"
             "/preceding-sibling::XCUIElementTypeOther[1]//XCUIElementTypeButton[1]"
+            " | //XCUIElementTypeButton[@visible='true' and (not(@name) or @name='') and number(@x) <= 30 and number(@y) <= 60]"
         ),
     )
 
@@ -66,14 +67,14 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 3. 顶部右上角功能/操作按钮 (Top Right Action Buttons)
     # --------------------------------------------------------------------------
-    # 顶部右上角通用操作按钮 (兼容原生 NavigationBar 与自定义顶栏的确定/完成/发送/保存/发表/发布按钮)
+    # 顶部右上角通用操作按钮 (兼容原生 NavigationBar 与自定义顶栏的确定/完成/发送/保存/保存二维码/发表/发布按钮)
     RIGHT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,
         (
             "(//XCUIElementTypeNavigationBar//XCUIElementTypeButton)[last()]"
             " | //XCUIElementTypeButton[("
-            "@name='确定' or @name='完成' or @name='发送' or @name='保存' or @name='发表' or @name='发布'"
-            " or @label='确定' or @label='完成' or @label='发送' or @label='保存' or @label='发表' or @label='发布'"
+            "@name='确定' or @name='完成' or @name='发送' or @name='保存' or @name='保存二维码' or @name='发表' or @name='发布'"
+            " or @label='确定' or @label='完成' or @label='发送' or @label='保存' or @label='保存二维码' or @label='发表' or @label='发布'"
             ") and @visible='true']"
         ),
     )

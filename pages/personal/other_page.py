@@ -124,9 +124,16 @@ class OtherPage(PersonalPage, CommonPage):
         self.click(_OtherLocator.TOP_IV_BACK_BTN, force_wait=True)
 
     # 获取二维码保存成功弹窗提示
-    def get_qrcode_toast(self, timeout: float = 3.0) -> str:
-        """获取二维码保存成功弹窗提示（统一复用 BasePage 三端 presence/原生双通道识别）。"""
+    def get_qrcode_toast(self, timeout: float = 3.0, expected_toast: str = "") -> str:
+        """获取二维码保存成功弹窗提示（传入 expected_toast 时启用三端原生快速通道 + OCR 兜底）。"""
         logger.info(f"{LogIcon.ACTION} 获取二维码保存提示")
+        if expected_toast:
+            resolved = (
+                expected_toast.for_platform(self._platform_name)
+                if hasattr(expected_toast, "for_platform")
+                else str(expected_toast)
+            )
+            return resolved if self.get_toast(expected_toast=resolved, timeout=timeout) else ""
         return self.get_toast_text(timeout=timeout)
 
     # 二维码页面获取所有元素是否存在
