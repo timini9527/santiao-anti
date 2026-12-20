@@ -67,15 +67,14 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 3. 顶部右上角功能/操作按钮 (Top Right Action Buttons)
     # --------------------------------------------------------------------------
-    # 顶部右上角通用操作按钮 (兼容原生 NavigationBar 与自定义顶栏的确定/完成/发送/保存/保存二维码/发表/发布按钮)
+    # 顶部右上角通用操作按钮 (原生 IOS_PREDICATE 极速通道，覆盖确定/完成/发送/保存/保存二维码/发表/发布，不限 enabled 以兼容禁用态检测)
     RIGHT_TOP_BUTTON_ID = (
-        AppiumBy.XPATH,
+        AppiumBy.IOS_PREDICATE,
         (
-            "(//XCUIElementTypeNavigationBar//XCUIElementTypeButton)[last()]"
-            " | //XCUIElementTypeButton[("
-            "@name='确定' or @name='完成' or @name='发送' or @name='保存' or @name='保存二维码' or @name='发表' or @name='发布'"
-            " or @label='确定' or @label='完成' or @label='发送' or @label='保存' or @label='保存二维码' or @label='发表' or @label='发布'"
-            ") and @visible='true']"
+            "type == 'XCUIElementTypeButton' AND visible == 1 AND ("
+            "name IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布'}"
+            " OR label IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布'}"
+            ")"
         ),
     )
 

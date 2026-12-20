@@ -32,11 +32,11 @@ class _PersonalLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeOther[$type == 'XCUIElementTypeButton' AND name == 'ic change avatar'$][-1]",
     )
 
-    # 头部昵称文本与编辑按钮 (node_308 -> node_309 StaticText + node_310 Button[ic modify information])
+    # 头部昵称文本与编辑按钮 (node_298 Table -> node_301 顶部信息卡片内唯一 StaticText: node_309)
     ME_NICKNAME = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeOther[$type == 'XCUIElementTypeButton' AND name == 'ic modify information' AND visible == 1$][-1]"
-        "/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeOther[`visible == 1`][1]"
+        "/**/XCUIElementTypeStaticText[`visible == 1`][1]",
     )
     ME_EDIT = (AppiumBy.ACCESSIBILITY_ID, "ic modify information")
 

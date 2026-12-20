@@ -147,9 +147,10 @@ class TestOther:
             qr_nickname = self.otherPage.get_qrcode_nickname()
             assert qr_nickname == expected_nickname, f"❌ 二维码页昵称 '{qr_nickname}' 与个人信息页昵称 '{expected_nickname}' 不一致"
         with allure.step('步骤3：点击保存二维码并校验 Toast 提示'):
+            expected_toast = ToastMsg.SAVED_TO_ALBUM.for_platform(self.otherPage.platform)
             self.otherPage.click_save_qrcode()
-            toast_msg = self.otherPage.get_qrcode_toast(expected_toast=ToastMsg.SAVED_TO_ALBUM)
-            assert ToastMsg.SAVED_TO_ALBUM in toast_msg, f"❌ 保存二维码失败，实际 Toast 提示: '{toast_msg}'"
+            toast_msg = self.otherPage.get_qrcode_toast(expected_toast=expected_toast)
+            assert expected_toast in toast_msg, f"❌ 保存二维码失败，实际 Toast 提示: '{toast_msg}'"
         with allure.step('步骤4：闭环返回个人资料主页面'):
             self.otherPage.click_qrcode_back()
 

@@ -17,10 +17,11 @@ class OtherPage(PersonalPage, CommonPage):
 
     # 修改昵称
     def change_nickname(self, nickname: str) -> None:
-        """修改昵称"""
+        """修改昵称（iOS 顶部完成按钮不被键盘遮挡，且 WDA 无参 hide_keyboard 会误触完成/回车提前提交）"""
         logger.info(f"{LogIcon.ACTION} 修改昵称为: {nickname}")
         self.send_keys(_OtherLocator.EDIT_NICKNAME, nickname)
-        self.hide_keyboard_robust()
+        if self._platform_name != "ios":
+            self.hide_keyboard_robust()
 
     # 获取昵称
     def get_nickname(self) -> str:
@@ -65,11 +66,12 @@ class OtherPage(PersonalPage, CommonPage):
 
     # 修改三条ID
     def change_st_id(self, new_id: str) -> None:
-        """修改三条ID"""
+        """修改三条ID（iOS 跳过 hide_keyboard，避免 WDA 误触顶部完成/回车提前提交）"""
         logger.info(f"{LogIcon.ACTION} 修改三条ID为: {new_id}")
         self.click(_OtherLocator.CHANGE_ST_ID)
         self.send_keys(_OtherLocator.EDIT_ST_ID, new_id)
-        self.hide_keyboard_robust()
+        if self._platform_name != "ios":
+            self.hide_keyboard_robust()
     
     def get_texts(self) -> list[str]:
         """获取所有文本"""
@@ -144,9 +146,9 @@ class OtherPage(PersonalPage, CommonPage):
         使用 raise_exception=False 静默探测，避免元素缺失触发误报截图与错误日志
         """
         logger.info(f"{LogIcon.ACTION} 检查二维码页面核心元素是否存在")
-        title_elem = self.find_element(_OtherLocator.TOP_TV_TITLE, timeout=2, raise_exception=False)
+        title_elem = self.find_element(_OtherLocator.ME_QRCODE_TITLE, timeout=2, raise_exception=False)
         if not title_elem:
-            title_elem = self.find_element(_OtherLocator.ME_QRCODE_TITLE, timeout=1, raise_exception=False)
+            title_elem = self.find_element(_OtherLocator.TOP_TV_TITLE, timeout=1, raise_exception=False)
 
         qrcode_elem = self.find_element(_OtherLocator.ME_QRCODE, timeout=2, raise_exception=False)
         save_elem = self.find_element(_OtherLocator.TOP_IV_ACTION_BTN, timeout=2, raise_exception=False)
@@ -203,10 +205,11 @@ class OtherPage(PersonalPage, CommonPage):
 
     # 修改邮箱
     def change_email(self, email: str) -> None:
-        """修改邮箱"""
+        """修改邮箱（iOS 跳过 hide_keyboard，避免 WDA 误触顶部完成/回车提前提交）"""
         logger.info(f"{LogIcon.ACTION} 修改邮箱为: {email}")
         self.send_keys(_OtherLocator.EDIT_EMAIL, email)
-        self.hide_keyboard_robust()
+        if self._platform_name != "ios":
+            self.hide_keyboard_robust()
 
     # 选择地区
     def select_area(self, area_name: str, max_retry: int = 10) -> None:
