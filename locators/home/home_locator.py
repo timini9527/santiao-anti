@@ -19,12 +19,12 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
 
     # 顶部右上角菜单 + 按钮
     RIGHT_MENU = (AppiumBy.ID, f'{PACKAGE_ID}/iv_plus')
-    # 展开 发起群聊
-    EXPAND_START_GROUP_CHAT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_create_groups')
-    # 展开 添加朋友
-    EXPAND_ADD_FRIEND = (AppiumBy.ID, f'{PACKAGE_ID}/tv_add_friends')
-    # 展开 扫一扫
-    EXPAND_SCAN = (AppiumBy.ID, f'{PACKAGE_ID}/tv_scan')
+    # 展开 发起群聊（外层 clickable="true" 整行容器）
+    EXPAND_START_GROUP_CHAT = (AppiumBy.ID, f'{PACKAGE_ID}/cl_create_group_section')
+    # 展开 添加朋友（外层 clickable="true" 整行容器）
+    EXPAND_ADD_FRIEND = (AppiumBy.ID, f'{PACKAGE_ID}/cl_add_friends')
+    # 展开 扫一扫（外层 clickable="true" 整行容器）
+    EXPAND_SCAN = (AppiumBy.ID, f'{PACKAGE_ID}/cl_scan')
 
     # 底部
     BOTTOM_ID = f'{PACKAGE_ID}/compose_bottom_bar'
@@ -402,7 +402,7 @@ from locators.home.home_locator_hos import _HomeLocatorHos
 from locators.home.home_locator_ios import _HomeLocatorIos
 
 
-class HomeLocator(_HomeLocatorIos, _HomeLocatorAndroid, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
+class HomeLocator(_HomeLocatorAndroid, _HomeLocatorIos, _HomeLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端主页与会话列表定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _HomeLocatorAndroid

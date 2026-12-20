@@ -139,9 +139,24 @@ class HomePage(BasePage):
 
     # 主页 - 点击 + 号按钮
     def click_add_button(self, timeout: int = 2) -> None:
-        """ 主页 - 点击 + 号按钮 """
+        """主页 - 点击 + 号按钮（Android 端校验下拉菜单是否展开，未弹出时通过坐标强点补点一次）"""
         logger.info(f"{LogIcon.ACTION} 主页 - 点击 + 号（右上角菜单）按钮")
         self.click(HomeLocator.RIGHT_MENU, force_wait=True, timeout=timeout)
+        if self._platform_name != "android":
+            return
+
+        if self.find_element(
+            HomeLocator.EXPAND_START_GROUP_CHAT,
+            timeout=0.8,
+            raise_exception=False,
+            expect_missing=True,
+        ) is not None:
+            return
+
+        logger.warning(f"{LogIcon.WARN} 首次点击右上角 + 菜单未展开，改用坐标强点补点一次...")
+        plus_btn = self.find_element(HomeLocator.RIGHT_MENU, timeout=1, raise_exception=False, expect_missing=True)
+        if plus_btn is not None:
+            self.tap_point(click_elem=plus_btn, duration=80)
 
     # 主页 - 点击 发起群聊
     def click_start_group_chat(self, timeout: int = 2) -> None:

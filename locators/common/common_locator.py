@@ -26,6 +26,7 @@ class _CommonLoactroAndroid:
             f" or @resource-id='{PACKAGE_ID}/action_detail_back'"
             f" or @resource-id='{PACKAGE_ID}/ps_iv_left_back'"
             f" or @resource-id='{PACKAGE_ID}/bt_back'"
+            f" or @resource-id='{PACKAGE_ID}/back_button'"
             f" or @content-desc='转到上一层级']"
         ),
     )
@@ -47,6 +48,7 @@ class _CommonLoactroAndroid:
             f" or @resource-id='{PACKAGE_ID}/set_name'"
             f" or @resource-id='{PACKAGE_ID}/toolbar_title'"
             f" or @resource-id='{PACKAGE_ID}/ps_tv_title']"
+            f" | //*[@resource-id='{PACKAGE_ID}/back_button']/preceding-sibling::android.widget.TextView[1]"
         ),
     )
 
@@ -180,7 +182,7 @@ from locators.common.common_locator_hos import _CommonLocatorHos
 from locators.common.common_locator_ios import _CommonLocatorIos
 
 
-class CommonLocator(_CommonLocatorIos, _CommonLoactroAndroid, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
+class CommonLocator(_CommonLoactroAndroid, _CommonLocatorIos, _CommonLocatorHos, metaclass=DynamicLocatorMeta):
     """跨端公共定位器（支持 IDE Ctrl + 鼠标左键直接跳转定义，运行时按设备平台动态分发）"""
 
     _android_cls = _CommonLoactroAndroid

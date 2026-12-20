@@ -70,8 +70,8 @@ from locators.personal.personal_locator_ios import _PersonalLocatorIos
 
 
 class _PersonalLocator(
-    _PersonalLocatorIos,
     _PersonalLocatorAndroid,
+    _PersonalLocatorIos,
     _PersonalLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

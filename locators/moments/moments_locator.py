@@ -179,8 +179,8 @@ from locators.moments.moments_locator_ios import _MomentsLocatorIos
 
 
 class _MomentsLocator(
-    _MomentsLocatorIos,
     _MomentsLocatorAndroid,
+    _MomentsLocatorIos,
     _MomentsLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

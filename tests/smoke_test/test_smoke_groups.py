@@ -110,6 +110,7 @@ class TestSmokeGroupCreate(BaseSmokeGroupSingle):
             count = self.chatPage.get_group_number_count()
             check.equal(count, expected_count, f'❌ 群聊人数不为 {expected_count}，实际人数: {count}')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
@@ -419,6 +420,7 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
         self.chatPage.click_more_button()
         self.groupSettingPage.wait_for_setting_page_load()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -445,6 +447,7 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
             member_names = self.groupManagerPage.get_member_names()
             check.is_not_in(PRIVATE_USER1.name, member_names, '❌ [Action-groupManagerPage] 移除管理员失败')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
@@ -468,6 +471,7 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
             self.chatPage.back_to_chat_page()
             cmd_texts = self.chatPage.get_cmd_notification_texts(index=-1)
             check.is_in(CmdMsg.GROUP_MUTE_ALL_OFF, cmd_texts, '❌ [Action-groupManagerPage] 全员禁言开关未关闭')
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)

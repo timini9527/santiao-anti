@@ -12,15 +12,21 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     SEARCH_ICON = (AppiumBy.ID, f"{PACKAGE_ID}/iv_search_icon")     # 搜索图标
 
     # 列表容器
-    CONTACT_LIST_RV = (AppiumBy.ID, f"{PACKAGE_ID}/rv_friends")     # RecyclerView 列表
-    
-    # 好友条目元素（转发图片页面）
+    RV_FRIENDS_ID = f"{PACKAGE_ID}/rv_friends"
+    RV_FRIENDS = (AppiumBy.ID, RV_FRIENDS_ID)                       # 好友列表
+    CONTACT_LIST_RV = RV_FRIENDS                                    # RecyclerView 列表
+
+    # 好友条目元素（转发图片页面与选择好友页面）
     RECYCLER_VIEW = (AppiumBy.ID, f"{PACKAGE_ID}/recycler_view")    # RecyclerView 列表
     CONTACT_FIRST_CHAR = (AppiumBy.ID, f"{PACKAGE_ID}/tv_char")     # 首字母排序字符
     CONTACT_AVATAR = (AppiumBy.ID, f"{PACKAGE_ID}/iv_avatar")       # 头像
-    CONTACT_ITEM_ROW = (AppiumBy.ID, f"{PACKAGE_ID}/cl_top")        # 单个好友行容器
     CONTACT_NAME_ID = f"{PACKAGE_ID}/tv_name"
     CONTACT_NAME = (AppiumBy.ID, CONTACT_NAME_ID)                   # 好友姓名/群名称
+    CONTACT_ITEM_ROW = (                                            # 单个好友行容器（兼容旧版 cl_top 与新版 rv_friends 含 tv_name 行，排除字母分组头）
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/cl_top"]'
+        f' | //*[@resource-id="{RV_FRIENDS_ID}"]/android.view.ViewGroup[.//*[@resource-id="{CONTACT_NAME_ID}"]]',
+    )
 
     # 右侧索引栏 (二次弹窗容器/标题/确认/取消直接继承 _CommonLoactroAndroid.DIALOG_*)
     INDEX_BAR = (AppiumBy.ID, f"{PACKAGE_ID}/slider_index_bar")     # 字母索引栏 (A-Z)
@@ -32,8 +38,6 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
     FRIEND_RV = (AppiumBy.ID, FRIEND_RV_ID)                                     # 好友列表
     FRIEND_NAME_ID = f"{PACKAGE_ID}/friend_name"
     FRIEND_NAME = (AppiumBy.ID, FRIEND_NAME_ID)                                 # 好友名字
-    RV_FRIENDS_ID = f"{PACKAGE_ID}/rv_friends"
-    RV_FRIENDS = (AppiumBy.ID, RV_FRIENDS_ID)                                   # 好友列表
 
 
     # 好友选择页面（创建群聊/转发）
@@ -45,7 +49,7 @@ class _ContactSelectLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.XPATH,
         f'//*[@resource-id="{RV_FRIENDS_ID}"]/android.view.ViewGroup'
         f'[not(.//*[@resource-id="{CONTACT_NAME_ID}" and (@text="Abel 江湖" or @text="black")])]'
-        f'//*[@resource-id="{CB_SELECT_ID}" and @checked="false"]'
+        f'//*[@resource-id="{CB_SELECT_ID}" and @checked="false" and @enabled="true"]'
     )
     # 好友已勾选    
     CB_SELECT_CHECKED = (AppiumBy.XPATH, f'//*[@resource-id="{RV_FRIENDS_ID}"]/android.view.ViewGroup/*[@resource-id="{CB_SELECT_ID}" and @checked="true"]')        
@@ -80,8 +84,8 @@ from locators.common.contact_select_locator_ios import _ContactSelectLocatorIos
 
 
 class ContactSelectLocator(
-    _ContactSelectLocatorIos,
     _ContactSelectLocatorAndroid,
+    _ContactSelectLocatorIos,
     _ContactSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):
