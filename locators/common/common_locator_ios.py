@@ -67,13 +67,15 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 3. 顶部右上角功能/操作按钮 (Top Right Action Buttons)
     # --------------------------------------------------------------------------
-    # 顶部右上角通用操作按钮 (原生 IOS_PREDICATE 极速通道，覆盖确定/完成/发送/保存/保存二维码/发表/发布，不限 enabled 以兼容禁用态检测)
+    # 顶部右上角通用操作按钮 (原生 IOS_PREDICATE 极速通道，覆盖确定/完成/发送/保存/保存二维码/发表/发布/编辑及带计数后缀的下一步(N)/确定(N)/完成(N)，不限 enabled 以兼容禁用态检测)
     RIGHT_TOP_BUTTON_ID = (
         AppiumBy.IOS_PREDICATE,
         (
             "type == 'XCUIElementTypeButton' AND visible == 1 AND ("
-            "name IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布'}"
-            " OR label IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布'}"
+            "name IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布', '编辑'}"
+            " OR name BEGINSWITH '下一步' OR name BEGINSWITH '确定(' OR name BEGINSWITH '完成('"
+            " OR label IN {'确定', '完成', '发送', '保存', '保存二维码', '发表', '发布', '编辑'}"
+            " OR label BEGINSWITH '下一步'"
             ")"
         ),
     )
@@ -232,12 +234,13 @@ class _CommonLocatorIos:
     @classmethod
     def get_dynamic_toast_msg(cls, expected_toast: str) -> Tuple[str, str]:
         """
-        根据预期文本动态模糊匹配 iOS Toast 静态文本提示内容（仅限 StaticText 防误命中输入框占位符）
+        根据预期文本动态模糊匹配当前可见的 iOS Toast 静态文本提示内容（仅限可见 StaticText，防误命中输入框占位符或后台页残影）
         :param expected_toast: 预期的 Toast 文本片段
         :return: (AppiumBy.IOS_PREDICATE, predicate_expression)
         """
         safe_text = str(expected_toast).replace("\\", "\\\\").replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (label CONTAINS '{safe_text}' OR name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}')",
+            f"type == 'XCUIElementTypeStaticText' AND visible == 1 "
+            f"AND (label CONTAINS '{safe_text}' OR name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}')",
         )

@@ -3100,7 +3100,7 @@
             "name": "test_change_nickname",
             "display_name": "修改昵称",
             "params": [],
-            "priority": "P2"
+            "priority": "P1"
           },
           {
             "name": "test_phone_toggle_display",
@@ -3157,7 +3157,7 @@
             "name": "test_crawl_and_save_area_to_csv",
             "display_name": "从APP端自动爬取全部省市数据并导出保存至CSV文件",
             "params": [],
-            "priority": "P2"
+            "priority": "P3"
           }
         ]
       }

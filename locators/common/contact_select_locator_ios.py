@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-iOS 平台通用好友/群聊选择组件元素定位器 (XCUITest / WebDriverAgent 原生架构)
-按 ACCESSIBILITY_ID > IOS_PREDICATE > IOS_CLASS_CHAIN > XPATH 优先级组织（TODO: 需对照真机 DOM 复核）。
+iOS 平台通用好友/群聊选择组件元素定位器 (XCUITest / WebDriverAgent 原生架构，已对照真机 DOM 校准)
+按 ACCESSIBILITY_ID > IOS_PREDICATE > IOS_CLASS_CHAIN > XPATH 优先级组织。
 """
 from typing import Tuple
 
@@ -32,29 +32,37 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeImage' AND (name CONTAINS 'search' OR label CONTAINS '搜索')",
     )
 
-    # 列表容器
+    # 顶部已选好友头像横向栏 (与下方好友列表 Table 严格隔离)
+    SELECTED_AVATAR_LIST = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeCollectionView[`visible == 1`][1]",
+    )
+    SELECTED_AVATAR_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeCollectionView[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`]",
+    )
+
+    # 好友列表容器 (仅锁定 XCUIElementTypeTable，避免误中顶部已选头像 CollectionView)
     CONTACT_LIST_RV = (
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeTable', 'XCUIElementTypeCollectionView'} AND visible == 1",
+        "type == 'XCUIElementTypeTable' AND visible == 1",
     )
     RECYCLER_VIEW = CONTACT_LIST_RV
 
-    # 好友条目元素 (限定 visible == 1 过滤屏外缓存 Cell)
+    # 好友条目元素 (限定在 Table 内且 visible == 1，隔离顶部已选头像栏与屏外缓存 Cell)
     CONTACT_FIRST_CHAR = (
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeOther[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`]",
     )
-    CONTACT_CHECK = (
-        AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeButton[`visible == 1`]",
-    )
-    CONTACT_AVATAR = (
-        AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeImage[`visible == 1`]",
-    )
     CONTACT_ITEM_ROW = (
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
+    )
+    # iOS 真机好友行 Cell 内不暴露独立勾选 Button，点击整行 Cell 即完成勾选/取消勾选
+    CONTACT_CHECK = CONTACT_ITEM_ROW
+    CONTACT_AVATAR = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeImage[`visible == 1`]",
     )
     CONTACT_NAME_ID = "tv_name"
     CONTACT_NAME = (
@@ -78,26 +86,24 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
     RV_FRIENDS_ID = "rv_friends"
     RV_FRIENDS = CONTACT_LIST_RV
 
-    # 好友选择勾选按钮
+    # 好友选择勾选行 (iOS Cell 无子 Button，统一锚定 Table 内可见好友 Cell，排除系统号)
     CB_SELECT_ID = "cb_select"
-    CB_SELECT = CONTACT_CHECK
+    CB_SELECT = CONTACT_ITEM_ROW
     CB_SELECT_NO_CHECK = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[not(.//XCUIElementTypeStaticText[@label='Abel 江湖' or @label='black'])]"
-        "//XCUIElementTypeButton[@value!='1' or not(@value)]",
+        "//XCUIElementTypeTable[@visible='true']/XCUIElementTypeCell[@visible='true' "
+        "and not(.//XCUIElementTypeStaticText[@name='Abel 江湖' or @name='black'])]",
     )
-    CB_SELECT_CHECKED = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND (value == '1' OR selected == 1)",
-    )
+    CB_SELECT_CHECKED = SELECTED_AVATAR_ITEM
 
     @classmethod
     def get_contact_by_name(cls, name: str) -> Tuple[str, str]:
-        """通过好友名称精确获取 iOS 可见好友条目定位器。"""
-        safe_name = str(name).replace("'", "\\'")
+        """通过好友名称精确获取 iOS 好友列表内可见好友条目（限定 Table/Cell，隔离顶栏、分组字母头与右侧索引栏）。"""
+        safe_name = str(name).replace("\\", "\\\\").replace("'", "\\'")
         return (
-            AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND (label == '{safe_name}' OR name == '{safe_name}') AND visible == 1",
+            AppiumBy.IOS_CLASS_CHAIN,
+            f"**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]"
+            f"/XCUIElementTypeStaticText[`(name == '{safe_name}' OR label == '{safe_name}') AND visible == 1`]",
         )
 
     @classmethod
@@ -112,9 +118,10 @@ class _ContactSelectLocatorIos(_CommonLocatorIos):
 
     @classmethod
     def get_checkbox_by_contact_name(cls, name: str) -> Tuple[str, str]:
-        """通过好友名称定位该行内的 iOS 勾选按钮。"""
+        """通过好友名称定位好友列表内对应的可点击好友行 Cell（iOS 点击整行即勾选）。"""
+        safe_name = str(name).replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//XCUIElementTypeStaticText[@label='{name}' or @name='{name}']]"
-            f"//XCUIElementTypeButton[1]",
+            f"//XCUIElementTypeTable[@visible='true']/XCUIElementTypeCell[@visible='true' "
+            f"and .//XCUIElementTypeStaticText[@name='{safe_name}' or @label='{safe_name}']]",
         )

@@ -275,19 +275,19 @@ class TestGroupSetting:
         pytest.param('empty', '', 'confirm', '群名称不能为空', '', False, False, id='群名称设置为空'),
         pytest.param('success', '新群聊名称', 'confirm', '', '新群聊名称', True, False, id='群名称正常修改'),
         pytest.param('cancel', '企图修改群名称但取消', 'cancel', '', '', False, False, id='修改群名称并取消'),
-        pytest.param('limit_20', '一二三四五六七八九十一二三四五六七八九十', 'confirm', '', '一二三四五六七八九十一二三四五六七八九十', True, False, id='群名称上限20个字'),
-        pytest.param('limit_20_over', '一二三四五六七八九十一二三四五六七八九十超限', 'confirm', '', '一二三四五六七八九十一二三四五六七八九十', True, False, id='群名称超限20字截断'),
+        pytest.param('limit_10', '一二三四五六七八九十', 'confirm', '', '一二三四五六七八九十', True, False, id='群名称上限10个字'),
+        pytest.param('limit_10_over', '一二三四五六七八九十超限', 'confirm', '', '一二三四五六七八九十', True, False, id='群名称超限10字截断'),
         pytest.param('sensitive', '习近平', 'confirm', '操作不成功，请换个名称！', '', False, True, id='群名称包含敏感词')
     ])
     @pytest.mark.parametrize('chat_strategy', [pytest.param(GROUP_STRATEGY, id='群聊-群名称功能')])
-    def test_group_name_validation(self, scenario, input_name, action, expected_toast, expected_result, should_change, last_case, chat_strategy):
-        """验证群聊名称的修改规则，包含空输入、字数上限20个字截断、敏感词拦截、取消修改与环境恢复"""
+    def test_group_name_validation(self, scenario, input_name, action, expected_toast, expected_result, should_change, last_case, chat_strategy) -> None:
+        """验证群聊名称的修改规则，包含空输入、字数上限10个字截断、敏感词拦截、取消修改与环境恢复"""
         self._enter_group_setting_page(chat_strategy.name)
         with allure.step('2. 获取修改前的群名称'):
             old_group_name = self.groupSettingPage.get_nva_group_name()
         with allure.step(f"3. 触发修改群名称，输入: '{input_name}' 并执行【{action}】"):
             self.groupSettingPage.click_group_name()
-            is_dialog = self.groupSettingPage.wait_for_remark_dialog_load(nva_text='群聊名称')
+            is_dialog = self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
             check.is_true(is_dialog, '❌ 群名称编辑弹窗未加载')
             self.groupSettingPage.input_remark_content(input_name)
             if action == 'confirm':
@@ -298,7 +298,7 @@ class TestGroupSetting:
             if expected_toast:
                 toast_text = self.groupSettingPage.get_toast()
                 check.is_in(expected_toast, toast_text, f"❌ 未能监测到预期的 Toast 提示: '{expected_toast}', 实际: '{toast_text}'")
-                if self.groupSettingPage.wait_for_remark_dialog_load(nva_text='群聊名称'):
+                if self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称'):
                     self.groupSettingPage.click_tv_cancel_button()
             if not should_change:
                 current_name = self.groupSettingPage.get_nva_group_name()
@@ -309,7 +309,7 @@ class TestGroupSetting:
         with allure.step('5. 恢复初始群名称'):
             if last_case:
                 self.groupSettingPage.click_group_name()
-                self.groupSettingPage.wait_for_remark_dialog_load(nva_text='群聊名称')
+                self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
                 self.groupSettingPage.input_remark_content(chat_strategy.name)
                 self.groupSettingPage.click_tv_confirm_button()
 
@@ -335,12 +335,14 @@ class TestGroupSetting:
                 self.groupAvatarPage.click_group_avatar_pick_gallery()
                 self.groupAvatarPage.wait_album_panel_load()
                 self.groupAvatarPage.click_album_image_by_index(index=0)
-                toast_text = self.groupAvatarPage.get_toast()
-                check.equal(ToastMsg.AVATAR_UPDATE_SUCCESS, toast_text, f'❌ 未弹出【头像更新成功】提示，实际:【{toast_text}】')
+                feedback_ok = self.groupAvatarPage.verify_avatar_update_feedback(timeout=5.0)
+                check.is_true(feedback_ok, f'❌ 未检测到群头像更新反馈提示【{ToastMsg.AVATAR_UPDATE_SUCCESS}】')
                 self.groupAvatarPage.wait_group_avatar_page_load()
             with allure.step('3. 校验群头像哈希已发生物理变更'):
                 self.groupAvatarPage.click_back_to_group_setting()
+                self.groupAvatarPage.wait_for_setting_page_load()
                 self.groupAvatarPage.click_group_avatar()
+                self.groupAvatarPage.wait_group_avatar_page_load()
                 new_hash = self.groupAvatarPage.get_group_avatar_hash()
                 is_similar = ImageComparator.is_hash_similar(old_hash, new_hash, threshold=10)
                 check.is_false(is_similar, '❌ 修改前后的群头像哈希相似度过高，群头像可能更新失败')

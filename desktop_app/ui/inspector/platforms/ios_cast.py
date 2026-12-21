@@ -698,7 +698,7 @@ def _apply_wda_mjpeg_settings(wda_url: str, framerate: int = 20) -> None:
                 "animationCoolOffTimeout": 0,
                 "useFirstMatch": True,
                 "snapshotMaxDepth": 25,
-                "snapshotMaxChildren": 25,
+                "snapshotMaxChildren": 60,
                 "boundElementsByIndex": True,
             }
         }).encode("utf-8")

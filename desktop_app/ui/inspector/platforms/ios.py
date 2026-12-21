@@ -488,8 +488,8 @@ def dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
                     logger.debug(f"[iOS DOM抓取] 创建轻量 WDA 会话失败，降级根 /source: {e}")
 
             if sid:
-                # 抓 DOM 期间临时把 MJPEG 降频至 1fps，并限制 snapshotMaxChildren=25 过滤屏幕外冗余列表项，
-                # 实测保留全部真实 visible 属性的同时耗时从 8.4s 降至 ~3s
+                # 抓 DOM 期间临时把 MJPEG 降频至 1fps，并将 snapshotMaxChildren=60 与自动化驱动对齐，
+                # 完整覆盖一屏 30~40 格相册/九宫格列表同时过滤屏外冗余项
                 if _post_wda_settings(
                     sid,
                     {
@@ -498,7 +498,7 @@ def dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
                         "animationCoolOffTimeout": 0,
                         "useFirstMatch": True,
                         "snapshotMaxDepth": 25,
-                        "snapshotMaxChildren": 25,
+                        "snapshotMaxChildren": 60,
                         "boundElementsByIndex": True,
                     },
                 ):

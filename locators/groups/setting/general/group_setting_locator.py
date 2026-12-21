@@ -1,10 +1,10 @@
 from appium.webdriver.common.appiumby import AppiumBy
 from locators.common.common_locator import _CommonLoactroAndroid
-from locators.chat.setting.chat_setting_locator import ChatSettingLocator
+from locators.chat.setting.chat_setting_locator import _ChatSettingLocatorAndroid
 
 
-class _GroupSettingLocator(ChatSettingLocator):
-    """新版群聊设置/群详情页面定位器 (顶部导航栏与通用弹窗定位器直接继承 ChatSettingLocator / CommonLocator)"""
+class _GroupSettingLocatorAndroid(_ChatSettingLocatorAndroid):
+    """Android 平台新版群聊设置/群详情页面定位器 (顶部导航栏与通用弹窗定位器直接继承 _ChatSettingLocatorAndroid / _CommonLoactroAndroid)"""
 
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
@@ -53,6 +53,7 @@ class _GroupSettingLocator(ChatSettingLocator):
     # =========================================================================
     GROUP_ANNOUNCEMENT_CARD = (AppiumBy.ID, f"{PACKAGE_ID}/announcement_card")                          # 群公告容器
     GROUP_ANNOUNCEMENT_TITLE = (AppiumBy.ID, f"{PACKAGE_ID}/group_announcement_title")                  # 群公告标题/文本
+    GROUP_ANNOUNCEMENT_DESC = (AppiumBy.ID, f"{PACKAGE_ID}/group_announcement_desc")                    # 群公告内容摘要
     GROUP_ACTIVE_CARD = (AppiumBy.ID, f"{PACKAGE_ID}/group_active_card")                                # 群活跃度容器
     GROUP_ACTIVE_VALUE = (AppiumBy.ID, f"{PACKAGE_ID}/group_active_value")                              # 群活跃度值
 
@@ -91,7 +92,28 @@ class _GroupSettingLocator(ChatSettingLocator):
     # 12. 动态定位器
     # =========================================================================
     @classmethod
-    def get_member_avatar_by_name(cls, name: str) -> tuple:
+    def get_member_avatar_by_name(cls, name: str) -> tuple[str, str]:
         """通过成员名称定位其头像"""
         return (AppiumBy.XPATH, f"//*[@resource-id='{cls.FRIEND_NAME_ID}' and contains(@text, '{name}')]/preceding-sibling::*[@resource-id='{cls.FRIEND_HEADER_ID}']")
+
+
+# =========================================================================
+# 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
+# =========================================================================
+from core.locator_manager import DynamicLocatorMeta
+from locators.groups.setting.general.group_setting_locator_hos import _GroupSettingLocatorHos
+from locators.groups.setting.general.group_setting_locator_ios import _GroupSettingLocatorIos
+
+
+class _GroupSettingLocator(
+    _GroupSettingLocatorIos,
+    _GroupSettingLocatorAndroid,
+    _GroupSettingLocatorHos,
+    metaclass=DynamicLocatorMeta,
+):
+    """跨端新版群聊设置/群详情页面定位器代理"""
+
+    _android_cls = _GroupSettingLocatorAndroid
+    _harmony_cls = _GroupSettingLocatorHos
+    _ios_cls = _GroupSettingLocatorIos
 

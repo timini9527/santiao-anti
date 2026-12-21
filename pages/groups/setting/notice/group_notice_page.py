@@ -1,5 +1,6 @@
 import time
 from core.logger_utils import logger, LogIcon
+from locators.groups.setting.general.group_setting_locator import _GroupSettingLocator
 from locators.groups.setting.notice.group_notice_locator import _GroupNoticeLocator
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 
@@ -30,9 +31,9 @@ class GroupNoticePage(GroupSettingPage):
 
     # 获取当前展示的群公告内容
     def get_notice_content(self) -> str | None:
-        """群公告 - 获取当前展示的群公告内容"""
+        """群公告 - 获取群设置页当前展示的群公告摘要内容"""
         logger.info(f"{LogIcon.FIND} 📖 [Action] GroupNoticePage - 获取群公告内容")
-        res = self.get_attribute(_GroupNoticeLocator.NOTICE_CONTENT_DISPLAY, "text", timeout=2, raise_exception=False)
+        res = self.get_attribute(_GroupSettingLocator.GROUP_ANNOUNCEMENT_DESC, "text", timeout=2, raise_exception=False)
         return res
 
     # 点击返回

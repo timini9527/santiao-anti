@@ -24,8 +24,8 @@ class _MediaSelectLocatorAndroid(_CommonAlbumLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class MediaSelectLocator(
-    _MediaSelectLocatorAndroid,
     _MediaSelectLocatorIos,
+    _MediaSelectLocatorAndroid,
     _MediaSelectLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

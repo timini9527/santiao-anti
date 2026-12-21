@@ -142,10 +142,55 @@ class GroupManagerPage(BasePage):
         else:
             logger.error(f"{LogIcon.FAIL} 未找到【发言管理】按钮")
 
+    # 群管理-等待禁言设置二级页加载
+    def wait_for_mute_settings_page_load(self, timeout: int = 10, raise_exception: bool = False) -> bool:
+        """等待【禁言设置】二级页加载完成"""
+        res = self.wait_for_element_text(
+            _GroupManagerLocator.TOP_TV_TITLE,
+            expected_text="禁言设置",
+            timeout=timeout,
+            raise_exception=raise_exception,
+        )
+        if res:
+            logger.info(f"{LogIcon.WAIT} 禁言设置页面 - 加载完成")
+        else:
+            logger.warning(f"{LogIcon.WARN} 禁言设置页面 - 未加载完成")
+        return res
+
+    # 群管理-点击禁言设置入口
+    def click_group_mute_settings(self) -> bool:
+        """群管理-点击【禁言设置】二级入口（新版 UI）"""
+        logger.info(f"{LogIcon.SETUP} 点击【禁言设置】")
+        element = self._scroll_find_element(_GroupManagerLocator.GROUP_MUTE_SETTINGS, max_swipes=2)
+        if element:
+            self.click_element(element, desc="禁言设置")
+            logger.info(f"{LogIcon.SUCCESS} 成功点击【禁言设置】")
+            return self.wait_for_mute_settings_page_load(timeout=5, raise_exception=False)
+        logger.warning(f"{LogIcon.WARN} 未找到【禁言设置】入口")
+        return False
+
+    # 兼容新旧 UI：若目标禁言控件不在当前屏且存在新版【禁言设置】入口，则自动进入二级页
+    def _ensure_mute_settings_ready(self, target_locator: Optional[tuple] = None) -> None:
+        """兼容新旧 UI 自适应路由：已在禁言设置页或旧版平铺页时零开销放行，新版群管理主页则自动进入【禁言设置】二级页。"""
+        if target_locator is not None:
+            if self.find_element(target_locator, timeout=0.5, raise_exception=False, expect_missing=True) is not None:
+                return
+        mute_entry = self.find_element(
+            _GroupManagerLocator.GROUP_MUTE_SETTINGS,
+            timeout=0.8,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if mute_entry is not None:
+            logger.info(f"{LogIcon.ACTION} 检测到新版【禁言设置】二级入口，自动点击进入...")
+            self.click_element(mute_entry, desc="禁言设置")
+            self.wait_for_mute_settings_page_load(timeout=5, raise_exception=False)
+
     # 群管理-点击指定成员禁言
     def click_mute_member(self) -> None:
-        """群管理-点击指定成员禁言"""
+        """群管理-点击指定成员禁言（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 点击【指定成员禁言】")
+        self._ensure_mute_settings_ready(_GroupManagerLocator.GROUP_MEMBER_MUTE)
         element = self._scroll_find_element(_GroupManagerLocator.GROUP_MEMBER_MUTE)
         if element:
             self.click_element(element, desc="指定成员禁言")
@@ -333,8 +378,9 @@ class GroupManagerPage(BasePage):
     
     # Switch - 获取全员禁言开关
     def get_all_member_mute_state(self) -> str:
-        """Switch - 获取【全员禁言】开关状态（若不在当前屏则自动滑动查找）"""
+        """Switch - 获取【全员禁言】开关状态（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 获取【全员禁言】开关状态")
+        self._ensure_mute_settings_ready(_GroupManagerLocator.ALL_MEMBER_MUTE_SWITCH)
         element = self._scroll_find_element(_GroupManagerLocator.ALL_MEMBER_MUTE_SWITCH)
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【全员禁言】开关")
@@ -345,7 +391,7 @@ class GroupManagerPage(BasePage):
     
     # Switch - 点击全员禁言开关
     def click_all_member_mute_switch(self, checked_str: str = "true") -> bool:
-        """Switch - 点击【全员禁言】开关（若不在当前屏则自动滑动查找）"""
+        """Switch - 点击【全员禁言】开关（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 准备设置【全员禁言】开关为: {checked_str}")
         init_state = self.get_all_member_mute_state()
         if init_state == checked_str:
@@ -423,8 +469,9 @@ class GroupManagerPage(BasePage):
 
     # Switch - 获取新成员进群自动禁言开关状态
     def get_new_member_auto_mute_state(self) -> str:
-        """Switch - 获取【新成员进群自动禁言】开关状态（若不在当前屏则自动滑动查找）"""
+        """Switch - 获取【新成员进群自动禁言】开关状态（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 获取【新成员进群自动禁言】开关状态")
+        self._ensure_mute_settings_ready(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_SWITCH)
         element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_SWITCH)
         if not element:
             logger.error(f"{LogIcon.FAIL} 滑动未找到【新成员进群自动禁言】开关")
@@ -435,7 +482,7 @@ class GroupManagerPage(BasePage):
 
     # Switch - 点击新成员进群自动禁言开关
     def click_new_member_auto_mute_switch(self, checked_str: str = "true") -> bool:
-        """Switch - 点击【新成员进群自动禁言】开关（若不在当前屏则自动滑动查找）"""
+        """Switch - 点击【新成员进群自动禁言】开关（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 准备设置【新成员进群自动禁言】开关为: {checked_str}")
         init_state = self.get_new_member_auto_mute_state()
         if init_state == checked_str:
@@ -453,8 +500,9 @@ class GroupManagerPage(BasePage):
 
     # 持续时长 - 点击新成员自动禁言时长设置项
     def click_new_member_auto_mute_duration(self) -> None:
-        """点击【新成员进群自动禁言】时长设置项唤起底部弹窗（若不在当前屏则自动滑动查找）"""
+        """点击【新成员进群自动禁言】时长设置项唤起底部弹窗（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.SETUP} 点击【新成员进群自动禁言】时长设置项")
+        self._ensure_mute_settings_ready(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_DURATION_VALUE)
         element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_DURATION_VALUE)
         if not element:
             element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE)
@@ -466,8 +514,9 @@ class GroupManagerPage(BasePage):
 
     # 持续时长 - 获取当前展示的时长值文本
     def get_new_member_auto_mute_duration_value(self) -> str:
-        """获取当前展示的【新成员进群自动禁言】时长文本"""
+        """获取当前展示的【新成员进群自动禁言】时长文本（兼容新版【禁言设置】二级页与旧版平铺页）"""
         logger.info(f"{LogIcon.FIND} 获取当前新成员自动禁言时长文本")
+        self._ensure_mute_settings_ready(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_DURATION_VALUE)
         element = self._scroll_find_element(_GroupManagerLocator.NEW_MEMBER_AUTO_MUTE_DURATION_VALUE)
         if element:
             text = self.read_element_attr(element, "text")

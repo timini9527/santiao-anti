@@ -60,26 +60,103 @@ class GroupSettingPage(BasePage):
         logger.info(f"{LogIcon.SUCCESS} 获取群成员头像成功，共 {len(elements)} 个")
         return elements
 
+    # 群成员-iOS 成员网格【+】/【-】槽位坐标推算（iOS DOM 未暴露加减图标节点，按 5 列等距网格几何推算）
+    def _resolve_ios_member_grid_slot(
+        self,
+        member_elements: list[WebElement],
+        slot_offset: int,
+    ) -> Optional[tuple[int, int]]:
+        """根据 iOS 群成员网格中可见昵称节点矩形，动态推算紧随末位成员之后的【+】(0) /【-】(1) 图标中心坐标。"""
+        rects: list[dict[str, float]] = []
+        for element in member_elements:
+            rect = self.get_element_rect(element)
+            if rect and float(rect.get("width", 0) or 0) > 0 and float(rect.get("height", 0) or 0) > 0:
+                rects.append(
+                    {
+                        "x": float(rect["x"]),
+                        "y": float(rect["y"]),
+                        "width": float(rect["width"]),
+                        "height": float(rect["height"]),
+                    }
+                )
+        if not rects:
+            return None
+
+        rects.sort(key=lambda r: (round(r["y"] / 20.0), r["x"]))
+        first = rects[0]
+        base_x = first["x"] + first["width"] / 2.0
+        base_y = first["y"]
+
+        col_step = 71.0
+        for item in rects[1:]:
+            if abs(item["y"] - base_y) <= 15.0 and item["x"] > first["x"]:
+                col_step = (item["x"] + item["width"] / 2.0) - base_x
+                break
+
+        row_step = 78.0
+        for item in rects[1:]:
+            if item["y"] - base_y > 20.0:
+                row_step = item["y"] - base_y
+                break
+
+        avatar_y_offset = row_step * 0.36
+        slot_idx = len(rects) + slot_offset
+        if slot_idx >= 10:
+            logger.warning(f"{LogIcon.WARN} [ios] 推算群成员网格槽位 {slot_idx} 超出 2 行 10 格上限，拒绝越界点击")
+            return None
+        target_row, target_col = divmod(slot_idx, 5)
+        tap_x = round(base_x + target_col * col_step)
+        tap_y = round(base_y + target_row * row_step - avatar_y_offset)
+        if tap_x <= 0 or tap_y <= 0:
+            return None
+
+        # 校验目标坐标必须严格落在群成员卡片容器内，防止无【-】按钮或单行布局时越界误点下方【群公告】
+        member_card = self.find_element(_GroupSettingLocator.MEMBER_LIST, timeout=1, raise_exception=False)
+        card_rect = self.get_element_rect(member_card) if member_card is not None else None
+        if card_rect and float(card_rect.get("width", 0) or 0) > 0 and float(card_rect.get("height", 0) or 0) > 0:
+            left = float(card_rect["x"])
+            top = float(card_rect["y"])
+            right = left + float(card_rect["width"])
+            bottom = top + float(card_rect["height"])
+            if not (left < tap_x < right and top < tap_y < bottom):
+                logger.warning(
+                    f"{LogIcon.WARN} [ios] 推算槽位坐标 ({tap_x}, {tap_y}) 超出群成员卡片边界 "
+                    f"[{left:.0f},{top:.0f}][{right:.0f},{bottom:.0f}]，拒绝越界点击"
+                )
+                return None
+
+        return tap_x, tap_y
+
     # 群成员-点击群成员头像【+】按钮 (管理员/群主倒数第二个为+号，非管理员倒数第一个为+号)
     def click_add_friend_header(self, is_admin: Optional[bool] = None, fallback_last: bool = True) -> bool:
         """
         点击群成员【+】添加成员按钮
         - 默认或具有群主/管理员权限时：倒数第二个为【+】按钮 (存在【-】移除按钮)
         - 非管理员权限时：倒数第一个为【+】按钮 (无【-】移除按钮)
+        - iOS 端 DOM 未暴露【+】/【-】节点，自动基于 5 列成员网格几何推算紧随末位成员的【+】圆心坐标点击
         
         :param is_admin: 是否为群主或管理员权限。若为 None 则优先根据页面【群管理】入口自动识别；未识别到时默认视为 True。
         :param fallback_last: 管理员模式下头像数量不足 2 个时是否容错点击末尾按钮，默认 True。
         :return: 是否成功点击到【+】添加成员按钮。
         """
         logger.info(f"{LogIcon.SETUP} 点击群成员【+】添加成员按钮")
-        if is_admin is None:
-            is_admin = self.is_group_manager_visible()
-            logger.info(f"{LogIcon.SETUP} 未显式指定角色，自动识别管理员权限: {is_admin}")
-
         headers = self.get_friend_headers()
         if not headers:
             logger.warning(f"{LogIcon.WARN} 群成员头像列表为空，未能点击【+】按钮")
             return False
+
+        if self._platform_name == "ios":
+            slot = self._resolve_ios_member_grid_slot(headers, slot_offset=0)
+            if not slot:
+                logger.warning(f"{LogIcon.WARN} [ios] 无法推算群成员【+】按钮坐标")
+                return False
+            self.click_by_coordinate(slot[0], slot[1])
+            logger.info(f"{LogIcon.SUCCESS} [ios] 已按成员网格坐标点击【+】添加成员按钮: {slot}")
+            return True
+
+        if is_admin is None:
+            is_admin = self.is_group_manager_visible()
+            logger.info(f"{LogIcon.SETUP} 未显式指定角色，自动识别管理员权限: {is_admin}")
 
         target_index = -2 if is_admin else -1
         if abs(target_index) <= len(headers):
@@ -96,10 +173,21 @@ class GroupSettingPage(BasePage):
 
     # 群成员-点击群成员头像【-】移除成员按钮
     def click_remove_friend_header(self) -> None:
-        """点击群成员【-】移除成员按钮 (具有群主/管理员权限时倒数第1个按钮)"""
+        """点击群成员【-】移除成员按钮 (具有群主/管理员权限时倒数第1个按钮；iOS 按成员网格槽位坐标点击)"""
         logger.info(f"{LogIcon.SETUP} 点击群成员【-】移除成员按钮")
         headers = self.get_friend_headers()
-        if not headers or len(headers) < 2:
+        if not headers:
+            logger.warning(f"{LogIcon.WARN} 群成员头像列表为空，未能找到【-】按钮")
+            return
+        if self._platform_name == "ios":
+            slot = self._resolve_ios_member_grid_slot(headers, slot_offset=1)
+            if not slot:
+                logger.warning(f"{LogIcon.WARN} [ios] 无法推算群成员【-】按钮坐标")
+                return
+            self.click_by_coordinate(slot[0], slot[1])
+            logger.info(f"{LogIcon.SUCCESS} [ios] 已按成员网格坐标点击【-】移除成员按钮: {slot}")
+            return
+        if len(headers) < 2:
             logger.warning(f"{LogIcon.WARN} 群成员头像列表不足，未能找到【-】按钮")
             return
         self.click_element(headers[-1], desc="群成员【-】移除成员按钮")
@@ -188,10 +276,14 @@ class GroupSettingPage(BasePage):
     # 3. 基础信息设置项 (群头像、群名称、群备注)
     # =========================================================================
     # 基础信息-点击群头像
-    def click_group_avatar(self) -> None:
+    def click_group_avatar(self, timeout: int = 5) -> None:
         """点击群头像"""
         logger.info(f"{LogIcon.SUCCESS} 点击【群头像】")
-        self.click(_GroupSettingLocator.GROUP_HEADER)
+        if self._platform_name == "ios":
+            avatar_ele = self.find_element(_GroupSettingLocator.GROUP_HEADER, condition="presence", timeout=timeout)
+            self.click_element(avatar_ele, desc="群头像")
+            return
+        self.click(_GroupSettingLocator.GROUP_HEADER, timeout=timeout)
 
     # 基础信息-点击群聊名称行
     def click_group_name(self) -> None:
@@ -465,6 +557,8 @@ class GroupSettingPage(BasePage):
     def click_tv_confirm_button(self) -> None:
         """点击弹窗【确认】按钮"""
         logger.info(f"{LogIcon.SUCCESS} 点击弹窗【确认】")
+        if self._platform_name == 'ios':
+            time.sleep(1.5)
         self.click(_GroupSettingLocator.DIALOG_CONFIRM_BTN)
 
     # 通用弹窗-点击弹窗【取消】按钮

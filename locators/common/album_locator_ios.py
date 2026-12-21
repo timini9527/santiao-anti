@@ -40,10 +40,10 @@ class _CommonAlbumLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeCollectionView' AND visible == 1",
     )
     PHOTO_ITEM_ID = "photo_item"
-    PHOTO_ITEM = (                                                                       # 照片/视频缩略图 (跳过拍照入口与勾选角标图标)
+    PHOTO_ITEM = (                                                                       # 照片/视频缩略图 (跳过拍照入口与勾选角标图标；仅容器层校验 visible 避免对 30+ 节点触发 60+ 次 WDA hit-test)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]"
-        "/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`]",
+        "**/XCUIElementTypeCollectionView[`visible == 1`]/XCUIElementTypeCell"
+        "/XCUIElementTypeOther/XCUIElementTypeImage[`name == nil OR name == ''`]",
     )
     PHOTO_VIDEO_DURATTON_VIEW_ID = "video_duration"
     PHOTO_VIDEO_DURATION_VIEW = (                                                        # 视频时长标签 (如 3:07 / 0:03)

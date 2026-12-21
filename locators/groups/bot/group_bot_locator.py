@@ -11,15 +11,16 @@ class _GroupBotLocator(CommonLocator):
     # 群详情/群管理中的入口
     GROUP_BOT_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("群助手")')
 
-    # 群助手页面
-    GROUP_BOT_RECYCLER_VIEW = (AppiumBy.ID, f'{PACKAGE_ID}/recycler')
+    # 群助手页面 / 群组基础功能列表容器
+    GROUP_BOT_RECYCLER_VIEW_ID = f'{PACKAGE_ID}/recycler'
+    GROUP_BOT_RECYCLER_VIEW = (AppiumBy.ID, GROUP_BOT_RECYCLER_VIEW_ID)
 
     # 是否具有群助手权限标识
     HAS_GROUP_BOT_PERMISSION = (AppiumBy.XPATH, f'//*[@resource-id="{PACKAGE_ID}/layout_tips"]//following-sibling::android.widget.TextView')
     
     # 群助手功能列表入口
     KEYWORD_BLOCK_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("禁止发送关键词")')
-    SPEECH_MANAGE_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("发言管理")')
+    SPEECH_MANAGE_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("群组基础功能")')
     JOIN_VERIFY_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("进群验证")')
     AUTO_CLEAN_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("自动清理成员")')
     WELCOME_ENTRY = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("进群欢迎语")')
@@ -95,36 +96,52 @@ class _GroupBotLocator(CommonLocator):
     ADD_WARNING_MSG_BTN = (AppiumBy.ANDROID_UIAUTOMATOR, 'new UiSelector().text("添加警告语")')
     
 
-    # 5. 发言管理
+    # 5. 群组基础功能
     # 整个页面容器
-    ACTION_BAR_ROOT = (AppiumBy.ID, f'{PACKAGE_ID}/action_bar_root')                    
-    FRAGMENT_CONTAINER_VIEW = (AppiumBy.ID, f'{PACKAGE_ID}/fragment_container_view')
+    ACTION_BAR_ROOT = (AppiumBy.ID, f'{PACKAGE_ID}/action_bar_root')
+    GROUP_ASSISTANT_NAV_HOST = (AppiumBy.ID, f'{PACKAGE_ID}/group_assistant_nav_host')
 
-    TV_STATUS = (AppiumBy.ID, f'{PACKAGE_ID}/tv_status')        # 发言管理
-    SB_STATUS = (AppiumBy.ID, f'{PACKAGE_ID}/sb_status')        # 发言管理总开关
+    TV_STATUS = (AppiumBy.ID, f'{PACKAGE_ID}/tv_status')        # 群组基础功能总开关标题
+    SB_STATUS = (AppiumBy.ID, f'{PACKAGE_ID}/sb_status')        # 群组基础功能总开关
     
-    SB_OPTION_ID = f'{PACKAGE_ID}/sb_option'                    # 发言管理各功能的switch开关
+    SB_OPTION_ID = f'{PACKAGE_ID}/sb_option'                    # 群组基础功能各限制项 Switch 开关
     SB_OPTION = (AppiumBy.ID, SB_OPTION_ID)
 
-    # 动态匹配switch的xpath
+    # 动态匹配列表内 switch 的 xpath（限定 recycler 作用域）
     @classmethod
-    def sb_option_unchecked_by_status(cls, checked: bool) -> tuple:
-        """通过开关的状态进行查询的xpath（获取对应状态的 switch 元素）"""
+    def sb_option_unchecked_by_status(cls, checked: bool) -> tuple[str, str]:
+        """通过开关的状态进行查询的 xpath（获取对应状态的 switch 元素）"""
         status_str = "true" if checked else "false"
-        return (AppiumBy.XPATH, f'//*[@resource-id="{cls.SB_OPTION_ID}" and @checked="{status_str}"]')
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.GROUP_BOT_RECYCLER_VIEW_ID}"]'
+            f'//*[@resource-id="{cls.SB_OPTION_ID}" and @checked="{status_str}"]',
+        )
 
-    # 动态匹配文本标题的xpath
+    # 动态匹配列表内文本标题的 xpath（限定 recycler 作用域，隔离顶栏同名 tv_title）
     @classmethod
-    def tv_title_by_switch_status(cls, checked: bool) -> tuple:
-        """通过开关的状态进行查询的xpath（获取对应状态的文本标题元素）"""
+    def tv_title_by_switch_status(cls, checked: bool) -> tuple[str, str]:
+        """通过开关的状态进行查询的 xpath（获取对应状态的限制项文本标题元素）"""
         status_str = "true" if checked else "false"
-        return (AppiumBy.XPATH, f'//*[@resource-id="{cls.SB_OPTION_ID}" and @checked="{status_str}"]/preceding-sibling::*[@resource-id="{cls.TV_TITLE_ID}"]')
-    
-    # 动态匹配指定名称限制项的switch开关
+        title_id = _CommonLoactroAndroid.TOP_TV_TITLE_ID
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.GROUP_BOT_RECYCLER_VIEW_ID}"]'
+            f'//*[@resource-id="{cls.SB_OPTION_ID}" and @checked="{status_str}"]'
+            f'/preceding-sibling::*[@resource-id="{title_id}"]',
+        )
+
+    # 动态匹配指定名称限制项的 switch 开关（限定 recycler 作用域，隔离顶栏同名 tv_title）
     @classmethod
-    def SPEECH_MANAGE_SWITCH(cls, item_name: str) -> tuple:
+    def SPEECH_MANAGE_SWITCH(cls, item_name: str) -> tuple[str, str]:
         """根据限制项文本名称动态定位对应行右侧紧邻的 Switch 开关（利用同级 following-sibling 轴精确定位）"""
-        return (AppiumBy.XPATH, f"//*[@resource-id='{cls.TV_TITLE_ID}' and contains(@text, '{item_name}')]/following-sibling::*[@resource-id='{cls.SB_OPTION_ID}']")
+        title_id = _CommonLoactroAndroid.TOP_TV_TITLE_ID
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.GROUP_BOT_RECYCLER_VIEW_ID}"]'
+            f'//*[@resource-id="{title_id}" and contains(@text, "{item_name}")]'
+            f'/following-sibling::*[@resource-id="{cls.SB_OPTION_ID}"]',
+        )
 
 
     # 6. 自动清理成员页面元素

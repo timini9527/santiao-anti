@@ -60,18 +60,19 @@ class BaseSmokeGroupSingle:
         self.panelPageR = ChatPanelPage(driver)
         self.longPressPageR = ChatLongPressPage(driver)
 
-    def _open_start_group_chat(self):
+    def _open_start_group_chat(self) -> None:
         """在首页点击加号并进入发起群聊页面"""
+        self.mainPage.go_to_main_page()
         self.homePage.click_add_button()
         self.homePage.click_start_group_chat()
 
-    def _enter_group_setting(self):
+    def _enter_group_setting(self) -> None:
         """进入群详情设置页"""
+        self.mainPage.go_to_main_page()
         self.chatListPage.enter_chat(GROUP_STRATEGY.name)
-        self.chatPage.wait_for_chat_page_load(timeout=1, raise_exception=False)
+        assert self.chatPage.wait_for_chat_page_load(timeout=5, raise_exception=False), f'❌ 未能进入测试群聊: {GROUP_STRATEGY.name}'
         self.chatPage.click_more_button()
-        self.groupSettingPage.wait_for_setting_page_load()
-
+        assert self.groupSettingPage.wait_for_setting_page_load(timeout=8), '❌ 未能进入群聊设置页'
 
 
 
@@ -85,7 +86,8 @@ class TestSmokeGroupCreate(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('群聊创建')
     @allure.title('通过首页右上角发起群聊 (小群:2人) - 正常建群流程-状态：已完成')
-    def test_group_create_success(self):
+    def test_group_create_success(self) -> None:
+        """从首页右上角发起群聊并勾选 2 名好友，校验建群后进入群聊且群名与人数正确。"""
         friend_list = [PRIVATE_USER1.name, PRIVATE_USER2.name]
         expected_count = len(friend_list) + 1
 
@@ -93,14 +95,15 @@ class TestSmokeGroupCreate(BaseSmokeGroupSingle):
             self._open_start_group_chat()
 
         with allure.step('2. 在通讯录列表中勾选多个好友并完成'):
-            self.contactSelectPage.wait_for_contact_and_group_select_page_load()
+            assert self.contactSelectPage.wait_for_contact_and_group_select_page_load(timeout=8), '❌ 未能进入发起群聊选人页面'
             for contact in friend_list:
-                self.contactSelectPage.click_contact_by_name(contact)
+                selected = self.contactSelectPage.click_contact_by_name(contact)
+                assert selected, f'❌ 发起群聊时未能找到并勾选好友: {contact}'
             self.contactSelectPage.click_action_button()
 
         with allure.step('3. 验证是否成功进入了群聊天页面'):
-            is_in_chat = self.chatPage.wait_for_chat_page_load()
-            check.is_true(is_in_chat, '❌ 建群后未能成功进入聊天页面')
+            is_in_chat = self.chatPage.wait_for_chat_page_load(timeout=8)
+            assert is_in_chat, '❌ 建群后未能成功进入聊天页面'
 
         with allure.step('4. 验证群聊名称成功生成且非空'):
             group_name = self.chatPage.get_group_name()
@@ -116,100 +119,93 @@ class TestSmokeGroupCreate(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('群聊创建')
     @allure.title('通过好友发起群聊 - 取消建群流程-状态：已完成')
-    def test_create_group_cancel(self):
+    def test_create_group_cancel(self) -> None:
+        """从单聊设置页进入添加成员选人页后逐级返回取消建群，校验仍停留在原单聊页面。"""
         with allure.step('1. 进入好友聊天界面'):
             self.chatListPage.enter_session(PRIVATE_USER1.name, match_type='exact')
-            is_in_chat = self.chatPage.wait_for_chat_page_load()
-            check.is_true(is_in_chat, '❌ 未能成功进入聊天页面')
+            assert self.chatPage.wait_for_chat_page_load(timeout=8), '❌ 未能成功进入单聊页面'
 
         with allure.step("2. 在聊天界面点击右上角'...' -> 添加成员"):
             self.chatPage.click_more_button()
-            self.chatSettingPage.wait_for_setting_page_load()
+            assert self.chatSettingPage.wait_for_setting_page_load(timeout=8), '❌ 未能进入单聊设置页'
             self.chatSettingPage.click_add_friend()
 
         with allure.step('3. 进入好友选择页后规范分层返回以取消建群'):
-            is_select_page = self.contactSelectPage.wait_for_contact_and_group_select_page_load()
-            check.is_true(is_select_page, '❌ 未能进入好友选择页')
+            assert self.contactSelectPage.wait_for_contact_and_group_select_page_load(timeout=8), '❌ 未能进入好友选择页'
             self.contactSelectPage.click_back()
-            self.chatSettingPage.wait_for_setting_page_load()
+            assert self.chatSettingPage.wait_for_setting_page_load(timeout=8), '❌ 取消建群返回后未能回到单聊设置页'
             self.chatSettingPage.click_iv_back_button()
 
         with allure.step('4. 验证仍安全停留在原好友单聊页面'):
-            is_in_chat = self.chatPage.wait_for_chat_page_load()
-            check.is_true(is_in_chat, '❌ 取消建群后未能返回聊天页面')
-            title = self.chatPage.get_top_name()
+            assert self.chatPage.wait_for_chat_page_load(timeout=8), '❌ 取消建群后未能返回聊天页面'
+            title = self.chatPage.get_top_name() or ''
             check.is_in(PRIVATE_USER1.name, title, f'❌ 取消建群后聊天标题不正确，实际标题: {title}')
             check.is_false(self.groupCreatePage.is_chat_group(title), f'❌ 取消建群后不应进入群聊，实际标题: {title}')
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
     @allure.story('发布群公告')
     @allure.title('发布新群公告 - 正常发布流程-状态：已完成')
-    def test_group_publish_notice_success(self):
-        original_notice = ''
+    def test_group_publish_notice_success(self) -> None:
+        """在测试群聊发布新群公告，校验群设置页公告摘要同步更新，最后线性还原原公告内容。"""
         new_notice = f"冒烟测试公告_{datetime.now().strftime('%m%d_%H%M%S')}"
-        published = False
 
-        try:
-            with allure.step('1. 进入群聊并进入设置页'):
-                self._enter_group_setting()
+        with allure.step('1. 进入群聊并进入设置页，记录原群公告'):
+            self._enter_group_setting()
+            original_notice = self.groupNoticePage.get_notice_content() or ''
 
-            with allure.step('2. 进入群公告并获取原公告'):
-                raw_notice = self.groupNoticePage.get_notice_content()
-                self.groupSettingPage.click_group_notice()
-                self.groupNoticePage.wait_for_notice_page_load()
-                original_notice = raw_notice if raw_notice else ''
-                if original_notice:
-                    self.groupNoticePage.click_publish_btn()
-
-            with allure.step(f"3. 输入动态群公告内容并发布: '{new_notice}'"):
-                self.groupNoticePage.input_notice_content(new_notice)
+        with allure.step('2. 进入群公告页面并切换至编辑态'):
+            self.groupSettingPage.click_group_notice()
+            assert self.groupNoticePage.wait_for_notice_page_load(timeout=8), '❌ 未能进入群公告页面'
+            if original_notice:
                 self.groupNoticePage.click_publish_btn()
-                published = True
 
-            with allure.step('4. 验证群公告页面内容成功更新'):
-                current_notice = self.groupNoticePage.get_notice_content()
-                check.equal(current_notice, new_notice, f'❌ 发布后公告内容校验不一致，预期: {new_notice}, 实际: {current_notice}')
+        with allure.step(f"3. 输入动态群公告内容并发布: '{new_notice}'"):
+            self.groupNoticePage.input_notice_content(new_notice)
+            self.groupNoticePage.click_publish_btn()
+            assert self.groupSettingPage.wait_for_setting_page_load(timeout=8), '❌ 发布群公告后未能返回群设置页'
 
-        finally:
-            if published:
-                with allure.step('5. 原地环境恢复：还原初始群公告'):
-                    try:
-                        if not self.groupNoticePage.wait_for_notice_page_load(timeout=1):
-                            self.groupSettingPage.click_group_notice()
-                            self.groupNoticePage.wait_for_notice_page_load()
-                        self.groupNoticePage.click_publish_btn()
-                        self.groupNoticePage.input_notice_content(original_notice)
-                        self.groupNoticePage.click_publish_btn()
-                    except Exception:
-                        pass
+        with allure.step('4. 验证群设置页群公告摘要成功更新'):
+            current_notice = self.groupNoticePage.get_notice_content() or ''
+            check.equal(current_notice, new_notice, f'❌ 发布后公告内容校验不一致，预期: {new_notice}, 实际: {current_notice}')
+
+        with allure.step('5. 还原初始群公告内容'):
+            self.groupSettingPage.click_group_notice()
+            assert self.groupNoticePage.wait_for_notice_page_load(timeout=8), '❌ 还原公告时未能进入群公告页面'
+            self.groupNoticePage.click_publish_btn()
+            self.groupNoticePage.input_notice_content(original_notice)
+            self.groupNoticePage.click_publish_btn()
+            self.groupSettingPage.wait_for_setting_page_load(timeout=8)
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
     @allure.story('发布群公告')
     @allure.title('发布新群公告 - 取消发布流程-状态：已完成')
-    def test_group_publish_notice_cancel(self):
-        with allure.step('1. 进入群聊并进入设置页'):
+    def test_group_publish_notice_cancel(self) -> None:
+        """编辑群公告后点击返回取消发布，校验退回群设置页且原公告内容未被修改。"""
+        with allure.step('1. 进入群聊并进入设置页，记录原群公告'):
             self._enter_group_setting()
+            original_notice = self.groupNoticePage.get_notice_content() or ''
 
         with allure.step('2. 进入群公告并开启编辑'):
-            raw_desc = self.groupNoticePage.get_notice_content()
             self.groupSettingPage.click_group_notice()
-            self.groupNoticePage.wait_for_notice_page_load()
-            desc = raw_desc if raw_desc else ''
-            if desc:
+            assert self.groupNoticePage.wait_for_notice_page_load(timeout=8), '❌ 未能进入群公告页面'
+            if original_notice:
                 self.groupNoticePage.click_publish_btn()
 
         with allure.step('3. 输入待测的群公告内容并点击返回取消'):
             notice_content = f"待取消公告_{datetime.now().strftime('%H%M%S')}"
             self.groupNoticePage.input_notice_content(notice_content)
             self.groupNoticePage.click_back_button()
+            assert self.groupSettingPage.wait_for_setting_page_load(timeout=8), '❌ 取消发布点击返回后未能回到群设置页'
 
         with allure.step('4. 验证公告内容未发生改变'):
             current_notice = self.groupNoticePage.get_notice_content() or ''
-            check.equal(current_notice, desc, f'❌ 取消保存后，公告内容不应改变，预期为: {desc}, 实际为: {current_notice}')
+            check.equal(current_notice, original_notice, f'❌ 取消保存后，公告内容不应改变，预期为: {original_notice}, 实际为: {current_notice}')
             check.not_equal(current_notice, notice_content, '❌ 取消保存后，公告内容不应包含未保存的编辑内容')
 
 
@@ -249,8 +245,10 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
             check.equal(group_name_on_card, group_name, '❌ 二维码卡片上显示的群名称与当前群聊不一致')
         with allure.step('4. 测试保存群二维码到本地'):
             self.groupQrCodePage.click_save_qrcode()
-            toast = self.groupQrCodePage.get_toast()
-            check.is_in(ToastMsg.SAVED_TO_ALBUM, toast, '❌ 保存二维码的提示信息有误')
+            check.is_true(
+                self.groupQrCodePage.verify_toast_exist(ToastMsg.SAVED_TO_ALBUM),
+                '❌ 未捕获到保存群二维码成功提示',
+            )
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -259,7 +257,7 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
     @allure.title('群聊名称修改校验-状态：已完成')
     def test_change_group_name_success(self):
         original_name = None
-        new_name = f"群聊_{datetime.now().strftime('%m%d_%H%M%S')}"
+        new_name = f"群聊{datetime.now().strftime('%H%M%S')}"
         changed = False
         try:
             with allure.step('1. 进入群设置并记录原群名称'):
@@ -307,12 +305,13 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
                 self.groupAvatarPage.click_group_avatar_pick_gallery()
                 self.groupAvatarPage.wait_album_panel_load()
                 self.groupAvatarPage.click_album_image_by_index(index=0)
-                toast_text = self.groupAvatarPage.get_toast()
-                check.equal(ToastMsg.AVATAR_UPDATE_SUCCESS, toast_text, f'❌ 未弹出【{ToastMsg.AVATAR_UPDATE_SUCCESS}】提示,实际:【{toast_text}】')
+                feedback_ok = self.groupAvatarPage.verify_avatar_update_feedback(timeout=5.0)
+                check.is_true(feedback_ok, f'❌ 未检测到群头像更新反馈提示【{ToastMsg.AVATAR_UPDATE_SUCCESS}】')
                 self.groupAvatarPage.wait_group_avatar_page_load()
                 modified = True
             with allure.step('3. 验证头像是否变更'):
                 self.groupAvatarPage.click_back_to_group_setting()
+                self.groupAvatarPage.wait_for_setting_page_load()
                 self.groupAvatarPage.click_group_avatar()
                 self.groupAvatarPage.wait_group_avatar_page_load()
                 new_hash = self.groupAvatarPage.get_group_avatar_hash()
@@ -321,14 +320,8 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
         finally:
             if modified:
                 with allure.step('4. 环境安全重置原头像'):
-                    try:
-                        self._open_avatar_select_panel()
-                        self.groupAvatarPage.click_group_avatar_pick_gallery()
-                        self.groupAvatarPage.wait_album_panel_load()
-                        self.groupAvatarPage.click_album_image_by_index(index=-1)
-                        self.groupAvatarPage.wait_group_avatar_page_load()
-                    except Exception:
-                        pass
+                    self.groupAvatarPage.reset_group_avatar_safely(index=-1)
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)

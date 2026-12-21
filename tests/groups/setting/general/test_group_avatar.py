@@ -76,8 +76,8 @@ class TestGroupAvatar:
 
         with allure.step('3. 从系统相册选择第一张照片并等待返回大图页'):
             self.groupAvatarPage.click_album_image_by_index(index=0)
-            toast_text = self.groupAvatarPage.get_toast()
-            check.equal(ToastMsg.AVATAR_UPDATE_SUCCESS, toast_text, f'❌ 未弹出【{ToastMsg.AVATAR_UPDATE_SUCCESS}】提示, 实际:【{toast_text}】')
+            feedback_ok = self.groupAvatarPage.verify_avatar_update_feedback(timeout=5.0)
+            check.is_true(feedback_ok, f'❌ 未检测到群头像更新反馈提示【{ToastMsg.AVATAR_UPDATE_SUCCESS}】')
             self.groupAvatarPage.wait_group_avatar_page_load()
         with allure.step('4. 获取修改群头像之后的图像哈希值，校验头像已发生变更'):
             new_hash = self.groupAvatarPage.get_group_avatar_hash()
@@ -122,8 +122,8 @@ class TestGroupAvatar:
                 self.groupAvatarPage.click_camera_switch()
             self.groupAvatarPage.click_capture_photo()
             self.groupAvatarPage.click_confirm()
-            toast_state = self.groupAvatarPage.get_toast(ToastMsg.AVATAR_UPDATE_SUCCESS, timeout=5)
-            check.is_true(toast_state, f'❌ 未弹出【头像更新成功】提示')
+            feedback_ok = self.groupAvatarPage.verify_avatar_update_feedback(timeout=5.0)
+            check.is_true(feedback_ok, f'❌ 未检测到群头像更新反馈提示【{ToastMsg.AVATAR_UPDATE_SUCCESS}】')
             self.groupAvatarPage.wait_group_avatar_page_load()
         with allure.step('4. 获取修改后的图像哈希值，校验头像已成功发生物理变更'):
             new_hash = self.groupAvatarPage.get_group_avatar_hash()
