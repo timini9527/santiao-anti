@@ -85,8 +85,8 @@ class _PrivacyProtectionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class PrivacyProtectionLocator(
-    _PrivacyProtectionLocatorAndroid,
     _PrivacyProtectionLocatorIos,
+    _PrivacyProtectionLocatorAndroid,
     _PrivacyProtectionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

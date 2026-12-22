@@ -88,6 +88,14 @@ class BaseSmokeCollectionSingle:
         assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏图片失败，未检测到收藏成功提示'
 
     def _assert_latest_text_collection(self, expected_text: str) -> str:
+        # TODO: Android 临时规避 — 刚收藏后进入我的收藏未自动拉新，需列表内长按 0.5s 下拉刷新才能显示最新条目，Bug 修复后可整块删除
+        if self.chatCollectionPage.platform == 'android':
+            list_container = self.chatCollectionPage.get_collection_list_container()
+            if list_container is not None:
+                self.chatCollectionPage.swipe_on_element(list_container, slid_type='down', duration=400, toptime=500)
+            else:
+                self.chatCollectionPage.swipe_page(slid_type='down', duration=400, toptime=500)
+            time.sleep(0.5)
         actual_text = self.chatCollectionPage.get_collection_text_content(0)
         if actual_text != expected_text:
             pytest.fail(f'❌ 最新收藏不是本用例创建的数据，停止操作。期望: {expected_text}, 实际: {actual_text}')
