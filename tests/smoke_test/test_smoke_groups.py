@@ -362,6 +362,7 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
                     except Exception:
                         pass
 
+
     @pytest.mark.p0
     @allure.severity(allure.severity_level.BLOCKER)
     @pytest.mark.smoke
@@ -453,7 +454,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
         with allure.step('2. 回到聊天页面中，并校验全员禁言开启状态'):
             self.chatPage.back_to_chat_page()
             cmd_texts = self.chatPage.get_cmd_notification_texts(index=-1)
-            check.is_in(CmdMsg.GROUP_MUTE_ALL_ON, cmd_texts, '❌ [Action-groupManagerPage] 全员禁言开关未开启')
+            expected_on = CmdMsg.GROUP_MUTE_ALL_ON.for_platform(self.chatPage.platform)
+            check.is_in(expected_on, cmd_texts, f'❌ [Action-groupManagerPage] 全员禁言开关未开启，期望包含【{expected_on}】，实际:【{cmd_texts}】')
         with allure.step('3. 再次点击开关恢复至初始状态'):
             self._enter_group_setting_back()
             self.groupSettingPage.click_group_manager()
@@ -463,7 +465,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
         with allure.step('4. 回到聊天页面中，并校验全员禁言关闭后Banner消息'):
             self.chatPage.back_to_chat_page()
             cmd_texts = self.chatPage.get_cmd_notification_texts(index=-1)
-            check.is_in(CmdMsg.GROUP_MUTE_ALL_OFF, cmd_texts, '❌ [Action-groupManagerPage] 全员禁言开关未关闭')
+            expected_off = CmdMsg.GROUP_MUTE_ALL_OFF.for_platform(self.chatPage.platform)
+            check.is_in(expected_off, cmd_texts, f'❌ [Action-groupManagerPage] 全员禁言开关未关闭，期望包含【{expected_off}】，实际:【{cmd_texts}】')
 
 
     @pytest.mark.p1
@@ -478,7 +481,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
         with allure.step('2. 回到聊天页面中，并校验禁止互相加好友开启状态'):
             self.chatPage.back_to_chat_page()
             cmd_texts = self.chatPage.get_cmd_notification_texts(index=-1)
-            check.is_in(CmdMsg.GROUP_FORBID_ADD_FRIEND_ON, cmd_texts, '❌ [Action-groupManagerPage] 禁止群成员互相加好友开关未开启')
+            expected_on = CmdMsg.GROUP_FORBID_ADD_FRIEND_ON.for_platform(self.chatPage.platform)
+            check.is_in(expected_on, cmd_texts, f'❌ [Action-groupManagerPage] 禁止群成员互相加好友开关未开启，期望包含【{expected_on}】，实际:【{cmd_texts}】')
         with allure.step('3. 再次点击开关恢复至初始状态'):
             self._enter_group_setting_back()
             self.groupSettingPage.click_group_manager()
@@ -488,7 +492,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
         with allure.step('4. 回到聊天页面中，并校验关闭后的Banner消息'):
             self.chatPage.back_to_chat_page()
             cmd_texts = self.chatPage.get_cmd_notification_texts(index=-1)
-            check.is_in(CmdMsg.GROUP_FORBID_ADD_FRIEND_OFF, cmd_texts, '❌ [Action-groupManagerPage] 禁止群成员互相加好友开关未关闭')
+            expected_off = CmdMsg.GROUP_FORBID_ADD_FRIEND_OFF.for_platform(self.chatPage.platform)
+            check.is_in(expected_off, cmd_texts, f'❌ [Action-groupManagerPage] 禁止群成员互相加好友开关未关闭，期望包含【{expected_off}】，实际:【{cmd_texts}】')
 
 
 

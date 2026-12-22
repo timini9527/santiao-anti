@@ -234,13 +234,15 @@ class _CommonLocatorIos:
     @classmethod
     def get_dynamic_toast_msg(cls, expected_toast: str) -> Tuple[str, str]:
         """
-        根据预期文本动态模糊匹配当前可见的 iOS Toast 静态文本提示内容（仅限可见 StaticText，防误命中输入框占位符或后台页残影）
+        根据预期文本动态模糊匹配当前可见的 iOS Toast 静态文本提示内容（仅限可见 StaticText，防误命中输入框占位符或后台页残影；
+        将字符串 CONTAINS 置于 visible == 1 之前利用 NSPredicate 短路求值，避免对复杂页面上百个 StaticText 逐一执行昂贵 hit-test）
         :param expected_toast: 预期的 Toast 文本片段
         :return: (AppiumBy.IOS_PREDICATE, predicate_expression)
         """
         safe_text = str(expected_toast).replace("\\", "\\\\").replace("'", "\\'")
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeStaticText' AND visible == 1 "
-            f"AND (label CONTAINS '{safe_text}' OR name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}')",
+            f"type == 'XCUIElementTypeStaticText' "
+            f"AND (label CONTAINS '{safe_text}' OR name CONTAINS '{safe_text}' OR value CONTAINS '{safe_text}') "
+            f"AND visible == 1",
         )

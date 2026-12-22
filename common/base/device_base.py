@@ -22,14 +22,18 @@ class DeviceBase(ElementBase):
     """Toast 双通道识别、剪贴板、网络模拟、系统截屏与 UI 文本清洗基类。"""
 
     @allure.step("获取当前屏幕匹配所有 Toast 弹窗内容")
-    def get_toast(self, expected_toast: str = "", timeout: float = 3.0) -> Union[str, bool]:
+    def get_toast(
+        self,
+        expected_toast: str = "",
+        timeout: float = 3.0,
+        enable_ocr_fallback: bool = False,
+    ) -> Union[str, bool]:
         """
-        获取当前屏幕上显示的任意 Toast 文本的内容 (支持 XML + OCR 降级双通道检测)。
+        获取当前屏幕上显示的任意 Toast 文本的内容（严格遵守全局 timeout 预算，可选开启 OCR 兜底）。
         :param expected_toast: 期望的 Toast 内容。为空时返回捕获到的文本字符串；不为空时返回布尔值(True/False)。
-        :param timeout: 超时时间（秒）
+        :param timeout: 总超时时间（秒）
+        :param enable_ocr_fallback: 是否在 XML 超时未命中后执行一次全屏 OCR 兜底扫描，默认 False（Toast 存活窗口短，超时后 OCR 基本必扑空且存在误匹配风险）
         """
-        from utils.cv_recognition.ocr_utils import OcrUtils
-
         if hasattr(expected_toast, "for_platform"):
             expected_toast = expected_toast.for_platform(self._platform_name)
 
@@ -37,13 +41,15 @@ class DeviceBase(ElementBase):
         locator = self._resolve_locator(CommonLocator.TOAST_MSG)
         logger.info(f"{LogIcon.WAIT} 开始监听提示框 (期望值: '{expected_toast}', 超时: {timeout}s)")
 
+        deadline = time.time() + max(float(timeout), 0.0)
+
         # 0. iOS / 鸿蒙极速原生通道：指定期望文案时优先走各端原生直查定位器（IOS_PREDICATE / HosBy），
         #    规避慢速整树 XPath 或无图标胶囊 Toast 失配导致耗尽超时、错过 Toast 存活窗口；
-        #    不设 2.5s 硬截断，完整覆盖调用方传入的 timeout（兼容图片/视频“上传中”后再弹出结果 Toast），仅留 0.5s 兜底
+        #    仅在总超时 > 1.0s 时预留 0.5s 给通用通道，若单次请求已耗尽全局 deadline 则直接终止不再补跑慢速 XPath
         use_fast_native = self._platform_name in ("harmonyos", "ios") and bool(expected_toast)
         if use_fast_native:
             fast_locator = self._resolve_locator(CommonLocator.get_dynamic_toast_msg(expected_toast))
-            fast_end = time.time() + max(timeout - 0.5, 0.5)
+            fast_end = deadline - 0.5 if timeout > 1.0 else deadline
             while time.time() < fast_end:
                 try:
                     elems = self.driver.find_elements(*fast_locator)
@@ -56,13 +62,17 @@ class DeviceBase(ElementBase):
                     raise
                 except Exception:
                     pass
+                if time.time() >= fast_end:
+                    break
                 time.sleep(0.1)
 
-        # 1. 优先通道：XML 定位器快速轮询探测
-        end_time = time.time() + (0.5 if use_fast_native else timeout)
-        while time.time() < end_time:
+        # 1. 通用通道：严格受全局 deadline 约束的 XML 定位器快速轮询探测
+        while time.time() < deadline:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
             try:
-                element = WebDriverWait(self.driver, 0.4, 0.05).until(
+                element = WebDriverWait(self.driver, min(0.4, remaining), 0.05).until(
                     EC.presence_of_element_located(locator)
                 )
                 try:
@@ -88,10 +98,14 @@ class DeviceBase(ElementBase):
                 raise
             except Exception:
                 pass
+            if time.time() >= deadline:
+                break
             time.sleep(0.05)
 
-        # 2. 兜底通道：当 XML 快速轮询结束后，如果指定了 expected_toast 且未能在 XML 中捕获，才执行一次 OCR 降级扫描
-        if expected_toast:
+        # 2. 可选兜底通道：仅当调用方显式开启 enable_ocr_fallback=True 时执行一次 OCR 降级扫描
+        if expected_toast and enable_ocr_fallback:
+            from utils.cv_recognition.ocr_utils import OcrUtils
+
             logger.info(f"{LogIcon.WAIT} XML 快速探测结束，未匹配到目标，开始执行 OCR 兜底扫描...")
             try:
                 ocr = OcrUtils(self.driver, base_page=self)
@@ -105,7 +119,8 @@ class DeviceBase(ElementBase):
             except Exception as e:
                 logger.debug(f"{LogIcon.WARN} OCR 提示框扫描异常: {e}")
 
-        logger.warning(f"{LogIcon.WARN} basePage-get_toast 未能捕获到预期【{expected_toast}】的提示框 (XML和OCR通道均未命中)")
+        channel_desc = "(XML和OCR通道均未命中)" if (expected_toast and enable_ocr_fallback) else "(原生/XML通道未命中)"
+        logger.warning(f"{LogIcon.WARN} basePage-get_toast 未能捕获到预期【{expected_toast}】的提示框 {channel_desc}")
         return False if expected_toast else ""
 
     @allure.step("获取 Toast 弹窗文本")
@@ -121,16 +136,26 @@ class DeviceBase(ElementBase):
         return ""
 
     @allure.step("校验 Toast 弹窗是否存在")
-    def verify_toast_exist(self, expected_toast: str, timeout: float = 3.0) -> bool:
+    def verify_toast_exist(
+        self,
+        expected_toast: str,
+        timeout: float = 3.0,
+        enable_ocr_fallback: bool = False,
+    ) -> bool:
         """
         在指定时间内校验是否存在包含指定期望文本的 Toast 弹窗（确保仅返回 bool）。
         :param expected_toast: 期望的 Toast 文本内容
         :param timeout: 超时时间（秒）
+        :param enable_ocr_fallback: 是否在 XML 超时后执行 OCR 兜底扫描，默认 False
         :return: 存在且匹配返回 True，超时未命中返回 False
         """
         if not expected_toast:
             return False
-        res = self.get_toast(expected_toast=expected_toast, timeout=timeout)
+        res = self.get_toast(
+            expected_toast=expected_toast,
+            timeout=timeout,
+            enable_ocr_fallback=enable_ocr_fallback,
+        )
         return bool(res)
 
     @allure.step("读取手机剪贴板内容")

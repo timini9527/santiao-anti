@@ -26,7 +26,7 @@ class _GroupManagerLocatorHos(_CommonLocatorHos):
         AppiumBy.XPATH,
         "//NavDestinationContent//*[(self::Row or self::Column) and .//Text[@text='提升群活跃']]//Text[@text!='' and @text!='提升群活跃'][1]",
     )
-    IT_GROUP_MANAGER = HosBy.type_text("Text", "管理员")                                # 管理员
+    IT_GROUP_MANAGER = HosBy.text_regex(r"^(设置管理员|管理员)$", comp_type="Text")      # 设置管理员 / 管理员（向 iOS 新版 UI 对齐）
     ADD_GROUP_ASSISTANT = HosBy.text_regex(r"^(群助手|添加群助手)$", comp_type="Text")  # 群助手
     IT_GROUP_HANDS_TITLE = ADD_GROUP_ASSISTANT                                          # 群助手标题
     IT_GROUP_HANDS_STATUS = (                                                           # 群助手状态
@@ -74,7 +74,10 @@ class _GroupManagerLocatorHos(_CommonLocatorHos):
     JOIN_TO_GROUP_VERIFY_SWITCH = HosBy.after_text("进群验证", "Toggle")                # 进群验证开关
     ALL_MEMBER_MUTE_SWITCH = HosBy.after_text("全员禁言", "Toggle")                     # 全员禁言开关
     NEW_MEMBER_AUTO_MUTE_SWITCH = HosBy.after_text("新人进群自动禁言", "Toggle")        # 新成员进群自动禁言开关
-    UN_ADD_FRIEND_EACH_OTHER_SWITCH = HosBy.after_text("禁止群成员互相加好友", "Toggle")  # 禁止群成员互相加好友开关
+    UN_ADD_FRIEND_EACH_OTHER_SWITCH = (                                                 # 禁止互加好友 / 禁止群成员互相加好友开关
+        AppiumBy.XPATH,
+        "//NavDestinationContent//*[(self::Row or self::Column) and .//Text[@text='禁止互加好友' or @text='禁止群成员互相加好友']]//Toggle[1]",
+    )
 
     # =========================================================================
     # 3. 成员选择 / 删除成员 / 管理员列表相关
@@ -88,7 +91,7 @@ class _GroupManagerLocatorHos(_CommonLocatorHos):
 
     IC_LAYOUT = (AppiumBy.XPATH, "//NavDestinationContent//List//ListItem")             # 权限行容器
     SURE_BTN = HosBy.text_regex(r"^(移除管理员|取消管理员)$", comp_type="Text")         # 移除管理员按钮
-    TV_CONTENT = _CommonLocatorHos.DIALOG_CONFIRM_BTN                                   # 二次弹窗移除按钮
+    TV_CONTENT = HosBy.text_regex(r"^(移除管理员|移除|确认移除|确定|确认)$", comp_type="Text")  # 二次确认移除按钮（向 iOS 新版 UI 对齐）
 
     @classmethod
     def get_member_by_text(cls, name: str) -> Tuple[str, str]:

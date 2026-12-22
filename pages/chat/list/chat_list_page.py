@@ -55,7 +55,6 @@ class ChatListPage(ChatPage):
             ios_locator = HL.get_session_title_by_name(target_name, match_type=match_type)
             return self.find_element(
                 ios_locator,
-                condition="presence",
                 timeout=timeout,
                 raise_exception=False,
                 expect_missing=True,

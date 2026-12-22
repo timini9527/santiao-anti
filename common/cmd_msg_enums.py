@@ -45,4 +45,7 @@ class CmdMsg(StrEnum):
 
 
 # 仅登记与默认文案不一致的平台特例，避免枚举名出现 _HOS / _IOS 后缀膨胀
-_PLATFORM_CMD_OVERRIDES: dict[tuple[CmdMsg, str], str] = {}
+_PLATFORM_CMD_OVERRIDES: dict[tuple[CmdMsg, str], str] = {
+    (CmdMsg.GROUP_MUTE_ALL_ON, "ios"): "开启群禁言",
+    (CmdMsg.GROUP_MUTE_ALL_OFF, "ios"): "关闭群禁言",
+}

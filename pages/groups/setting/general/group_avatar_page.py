@@ -184,7 +184,7 @@ class GroupAvatarPage(GroupSettingPage):
         if self._platform_name == "ios":
             uploading_text = ToastMsg.AVATAR_UPDATE_SUCCESS.for_platform("ios")
             uploading_locator = CommonLocator.get_dynamic_toast_msg(uploading_text)
-            if self.is_element_exist(uploading_locator, timeout=min(timeout, 0.8), condition="presence"):
+            if self.is_element_exist(uploading_locator, timeout=min(timeout, 0.8)):
                 self.wait_until_element_disappear(uploading_locator, timeout=max(timeout, 10.0))
             else:
                 logger.info(f"{LogIcon.WAIT} [ios] 未捕获到瞬时【{uploading_text}】提示（可能已上传完成），交由后续头像哈希对比校验")

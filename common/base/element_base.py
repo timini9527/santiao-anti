@@ -434,14 +434,19 @@ class ElementBase(BasePageCore):
                 return ""
             return str(element.get_attribute("resource-id") or "")
         if self._platform_name == "ios" and attr == "checked":
-            # iOS 原生 Switch 及自定义按钮开关（如 ic switch c）通过 value("1"/"0"/"") 或 selected 表达选中态
+            # iOS 原生 Switch 及自定义按钮开关（如 ic switch c / ic switch o）通过 value、selected 或图标名表达选中态
             val = str(element.get_attribute("value") or "").strip().lower()
             if val in ("1", "true"):
                 return "true"
             if val in ("0", "false"):
                 return "false"
             selected = str(element.get_attribute("selected") or "").strip().lower()
-            return "true" if selected in ("1", "true") else "false"
+            if selected in ("1", "true"):
+                return "true"
+            name_attr = str(element.get_attribute("name") or "").strip().lower()
+            if name_attr in ("ic switch o", "ic switch open", "ic switch on", "ic_switch_o", "ic_switch_open", "ic_switch_on"):
+                return "true"
+            return "false"
         val = element.get_attribute(attr)
         return "" if val is None else str(val)
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 iOS 平台群管理、删除/选择成员、管理员、进群申请、禁言设置与群黑名单定位器 (XCUITest / WebDriverAgent 原生架构)
-其中成员搜索与列表（删除成员/选择成员）已对照真机 DOM 校准；其余群管理子项按新版 iOS 规范对称补齐，后续可随真机 XML 微调。
+群管理主页、群管理员列表页、设置管理员（权限配置）页与成员搜索/删除页均已对照真机 DOM 校准；其余二级子页按新版 iOS 规范对称补齐，后续可随真机 XML 微调。
 """
 from typing import Tuple
 
@@ -21,15 +21,19 @@ class _GroupManagerLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         "type IN {'XCUIElementTypeTable', 'XCUIElementTypeScrollView'} AND visible == 1",
     )
-    VIEW_UPDATE_GROUP = (AppiumBy.ACCESSIBILITY_ID, "升级群组")                          # 升级群组
-    IMPROVE_GROUP_ACTIVITY = (AppiumBy.ACCESSIBILITY_ID, "提升群活跃")                   # 提升群活跃
+    VIEW_UPDATE_GROUP = (AppiumBy.ACCESSIBILITY_ID, "升级群组")                          # 升级群组 (node_19)
+    # 以下 IMPROVE_GROUP_ACTIVITY / GROUP_ACTIVE_* 在 iOS 新版群管理页已取消，保留字段维持三端对称
+    IMPROVE_GROUP_ACTIVITY = (AppiumBy.ACCESSIBILITY_ID, "提升群活跃")                   # 提升群活跃 (兼容保留)
     GROUP_ACTIVE_POINT_TITLE = IMPROVE_GROUP_ACTIVITY                                   # 提升群活跃标题
     GROUP_ACTIVITY_POINTS = (                                                           # 今日活跃点文本
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '提升群活跃' AND visible == 1$]"
         "/XCUIElementTypeStaticText[`visible == 1 AND name != '提升群活跃'`][1]",
     )
-    IT_GROUP_MANAGER = (AppiumBy.ACCESSIBILITY_ID, "管理员")                            # 管理员
+    IT_GROUP_MANAGER = (                                                                # 设置管理员 / 管理员 (node_21: "设置管理员")
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND name IN {'设置管理员', '管理员'} AND visible == 1",
+    )
     ADD_GROUP_ASSISTANT = (                                                             # 群助手 / 添加群助手
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeStaticText' AND name IN {'群助手', '添加群助手'} AND visible == 1",
@@ -86,89 +90,112 @@ class _GroupManagerLocatorIos(_CommonLocatorIos):
         "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} "
         "AND name IN {'解散群组', '解散该群', '解散群聊'} AND visible == 1",
     )
-    SWITCH_BTN = (                                                                      # 通用原生开关
+    SWITCH_BTN = (                                                                      # 通用开关 (兼容原生 Switch 与群管理自定义 Button "ic switch c/o")
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND visible == 1",
+        "(type == 'XCUIElementTypeSwitch' OR (type == 'XCUIElementTypeButton' AND name BEGINSWITH 'ic switch')) AND visible == 1",
     )
 
-    # 具有 Switch 开关的配置项
-    GROUP_RANK_SWITCH = (                                                               # 公开群开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name CONTAINS '公开群' AND visible == 1",
+    # 具有 Switch 开关的配置项 (iOS 群管理页已对照真机 DOM 校准：开关为自定义 XCUIElementTypeButton "ic switch c/o")
+    GROUP_RANK_SWITCH = (                                                               # 公开群开关 (兼容保留)
+        AppiumBy.XPATH,
+        "//XCUIElementTypeSwitch[contains(@name, '公开群') and @visible='true']"
+        " | //XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '公开群')]]"
+        "//*[(self::XCUIElementTypeSwitch or self::XCUIElementTypeButton) and @visible='true'][last()]",
     )
-    GROUP_ID_SEARCH_SWITCH = (                                                          # 群ID搜索开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND (name CONTAINS '群ID' OR name CONTAINS '群号') AND visible == 1",
+    GROUP_ID_SEARCH_SWITCH = (                                                          # 群ID搜索开关 (node_40: Button "ic switch c")
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '群ID搜索'$]"
+        "/XCUIElementTypeButton[`visible == 1`][-1]",
     )
-    JOIN_TO_GROUP_VERIFY_SWITCH = (                                                     # 进群验证开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name CONTAINS '进群验证' AND visible == 1",
+    JOIN_TO_GROUP_VERIFY_SWITCH = (                                                     # 进群验证开关 (兼容保留)
+        AppiumBy.XPATH,
+        "//XCUIElementTypeSwitch[contains(@name, '进群验证') and @visible='true']"
+        " | //XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '进群验证')]]"
+        "//*[(self::XCUIElementTypeSwitch or self::XCUIElementTypeButton) and @visible='true'][last()]",
     )
-    ALL_MEMBER_MUTE_SWITCH = (                                                          # 全员禁言开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name == '全员禁言' AND visible == 1",
+    ALL_MEMBER_MUTE_SWITCH = (                                                          # 全员禁言开关 (兼容原生 Switch 与自定义 Button 开关)
+        AppiumBy.XPATH,
+        "//XCUIElementTypeSwitch[@name='全员禁言' and @visible='true']"
+        " | //XCUIElementTypeCell[.//XCUIElementTypeStaticText[@name='全员禁言']]"
+        "//*[(self::XCUIElementTypeSwitch or self::XCUIElementTypeButton) and @visible='true'][last()]",
     )
-    NEW_MEMBER_AUTO_MUTE_SWITCH = (                                                     # 新成员进群自动禁言开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name CONTAINS '自动禁言' AND visible == 1",
+    NEW_MEMBER_AUTO_MUTE_SWITCH = (                                                     # 新成员进群自动禁言开关 (兼容原生 Switch 与自定义 Button 开关)
+        AppiumBy.XPATH,
+        "//XCUIElementTypeSwitch[contains(@name, '自动禁言') and @visible='true']"
+        " | //XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '自动禁言')]]"
+        "//*[(self::XCUIElementTypeSwitch or self::XCUIElementTypeButton) and @visible='true'][last()]",
     )
-    UN_ADD_FRIEND_EACH_OTHER_SWITCH = (                                                 # 禁止群成员互相加好友开关
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND (name CONTAINS '互相加好友' OR name CONTAINS '互加好友') AND visible == 1",
+    UN_ADD_FRIEND_EACH_OTHER_SWITCH = (                                                 # 禁止互加好友开关 (node_49: Button "ic switch c")
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND (name == '禁止互加好友' OR name CONTAINS '互加好友')$]"
+        "/XCUIElementTypeButton[`visible == 1`][-1]",
     )
 
     # =========================================================================
-    # 3. 成员选择 / 删除成员 / 管理员列表相关 (已对照真机【删除成员】XML 校准)
+    # 3. 成员选择 / 删除成员 / 群管理员列表相关 (已对照真机【删除成员】与【群管理员】XML 校准)
     # =========================================================================
-    SEARCH_EDIT_TEXT = (                                                                # 搜索群成员输入框 (node_20: TextField "搜索群成员")
+    SEARCH_EDIT_TEXT = (                                                                # 搜索群成员/管理员输入框 (TextField "搜索群成员"/"搜索")
         AppiumBy.IOS_PREDICATE,
         "type IN {'XCUIElementTypeSearchField', 'XCUIElementTypeTextField'} AND visible == 1",
     )
-    EDIT_SEARCH = SEARCH_EDIT_TEXT                                                      # 管理员搜索框
-    MEMBER_TYPE = (                                                                     # 角色标签标识 (node_31: "群管理", node_43: "群主")
+    EDIT_SEARCH = SEARCH_EDIT_TEXT                                                      # 管理员搜索框 (node_18: TextField "搜索")
+    MEMBER_TYPE = (                                                                     # 角色标签标识 (node_29: "群主", node_35/41: "群管理")
         AppiumBy.IOS_PREDICATE,
         "type == 'XCUIElementTypeStaticText' AND name IN {'群主', '群管理', '管理员', '群成员'} AND visible == 1",
     )
-    IT_ADD_FRIEND = (                                                                   # 新增管理员入口
+    IT_ADD_FRIEND = (                                                                   # 添加/新增管理员入口 (node_24: "添加管理员"，自动跳过 node_43 不可见副本)
         AppiumBy.IOS_PREDICATE,
         "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} "
         "AND name IN {'添加管理员', '新增管理员'} AND visible == 1",
     )
-    TV_FRIEND_NAME = (                                                                  # 列表成员名称 (每行 Cell 首个可见 StaticText，排除右侧角色标签)
+    TV_FRIEND_NAME = (                                                                  # 列表成员名称 (每行 Cell 内非角色标签的可见 StaticText；不加末尾 [1] 避免 WDA Class Chain 全局截断为单条)
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell"
+        "/XCUIElementTypeStaticText[`NOT (name IN {'群主', '群管理', '管理员', '群成员'}) AND visible == 1`]",
     )
-    TV_FRIEND_HEADER = TV_FRIEND_NAME                                                   # 成员头像/条目 (iOS Cell 仅暴露文本节点)
+    TV_FRIEND_HEADER = TV_FRIEND_NAME                                                   # 成员头像/条目 (兼容【群管理员】与【删除成员】两页统一点击)
 
-    # 管理员内部权限管理
-    IC_LAYOUT = (                                                                       # 权限条目容器
+    # 管理员内部权限管理 (已对照真机【设置管理员】XML 校准：权限项均为原生 XCUIElementTypeSwitch value="1"/"0")
+    IC_LAYOUT = (                                                                       # 权限条目容器 (node_26~node_53 可见 Cell)
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]",
     )
-    SURE_BTN = (                                                                        # 移除管理员按钮
+    SURE_BTN = (                                                                        # 底部固定【移除管理员】按钮 (node_90: Button bounds=[24,758][366,802])
         AppiumBy.IOS_PREDICATE,
-        "type IN {'XCUIElementTypeButton', 'XCUIElementTypeStaticText'} "
-        "AND name IN {'移除管理员', '取消管理员'} AND visible == 1",
+        "type == 'XCUIElementTypeButton' AND name IN {'移除管理员', '取消管理员'} AND visible == 1",
     )
-    TV_CONTENT = _CommonLocatorIos.DIALOG_CONFIRM_BTN                                   # 二次弹窗确认移除按钮
+    TV_CONTENT = (                                                                      # 二次确认底部面板【移除管理员】项 (Table/Cell/StaticText "移除管理员"，严格隔离底层固定 Button)
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell"
+        "/XCUIElementTypeStaticText[`name IN {'移除管理员', '移除', '确认移除'} AND visible == 1`][-1]",
+    )
 
     @classmethod
     def get_member_by_text(cls, name: str) -> Tuple[str, str]:
-        """通过姓名在成员列表 Table/Cell 内精准定位目标成员（隔离顶部搜索框、字母分组头与右侧索引栏）"""
+        """通过姓名在成员/管理员列表 Table/Cell 内精准定位目标成员（隔离顶部搜索框、添加管理员头与右侧索引栏）"""
         safe_name = str(name).replace("\\", "\\\\").replace("'", "\\'")
         return (
             AppiumBy.IOS_CLASS_CHAIN,
-            f"**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell[`visible == 1`]"
+            f"**/XCUIElementTypeTable[`visible == 1`]/XCUIElementTypeCell"
             f"/XCUIElementTypeStaticText[`(name == '{safe_name}' OR label == '{safe_name}') AND visible == 1`]",
         )
 
     @classmethod
     def get_switch_by_checked_value(cls, checked: str) -> Tuple[str, str]:
-        """通过开关值状态定位原生 Switch（true -> '1'，false -> '0'）"""
-        val = "1" if str(checked).strip().lower() in ("true", "1") else "0"
+        """通过开关值状态定位开关（兼容原生 XCUIElementTypeSwitch 与自定义 ic switch c/o 按钮）"""
+        is_on = str(checked).strip().lower() in ("true", "1")
+        if is_on:
+            return (
+                AppiumBy.IOS_PREDICATE,
+                "((type == 'XCUIElementTypeSwitch' AND value == '1') "
+                "OR (type == 'XCUIElementTypeButton' AND name IN {'ic switch o', 'ic switch open', 'ic switch on', 'ic_switch_o'})) "
+                "AND visible == 1",
+            )
         return (
             AppiumBy.IOS_PREDICATE,
-            f"type == 'XCUIElementTypeSwitch' AND value == '{val}' AND visible == 1",
+            "((type == 'XCUIElementTypeSwitch' AND value == '0') "
+            "OR (type == 'XCUIElementTypeButton' AND name IN {'ic switch c', 'ic_switch_c'})) "
+            "AND visible == 1",
         )
 
     # =========================================================================
