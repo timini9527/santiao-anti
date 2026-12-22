@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+from typing import Optional
 from common.base_page import BasePage
 from core.logger_utils import logger, LogIcon
 from locators.groups.setting.qrcode.group_qrcode_locator import _GroupQrCodeLocator
@@ -54,6 +56,59 @@ class GroupQrCodePage(BasePage):
         logger.info(f"{LogIcon.FIND} 📖 [Action] GroupQrCodePage - 获取有效期文字")
         res = self.get_attribute(_GroupQrCodeLocator.QR_TIME_TIPS, "text")
         return res or ""
+
+    # 校验群二维码有效期文案是否与目标有效期一致
+    @staticmethod
+    def verify_validity_text(
+        validity_type: str,
+        validity_text: str,
+        now: Optional[datetime] = None,
+    ) -> tuple[bool, str]:
+        """
+        解析并校验二维码有效期截止文案是否符合预期类型。
+        :param validity_type: 有效期类型（'30m'/'2h'/'24h'/'7d'/'30d'/'90d'/'forever'）
+        :param validity_text: 页面展示的原始有效期文案
+        :param now: 基准时间（默认当前系统时间，便于离线单测注入）
+        :return: (是否校验通过, 说明信息)
+        """
+        logger.info(f"{LogIcon.FIND} 验证有效期文本: '{validity_text}', 预期类型: '{validity_type}'")
+        if validity_type == "forever":
+            if "永久" in validity_text:
+                return True, f"永久有效期匹配: {validity_text}"
+            return False, f"有效期文本 '{validity_text}' 中未包含 '永久'"
+
+        delta_map = {
+            "30m": timedelta(minutes=30),
+            "2h": timedelta(hours=2),
+            "24h": timedelta(days=1),
+            "7d": timedelta(days=7),
+            "30d": timedelta(days=30),
+            "90d": timedelta(days=90),
+        }
+        if validity_type not in delta_map:
+            return False, f"未知有效期类型: {validity_type}"
+
+        base_time = now or datetime.now()
+        expire_time = base_time + delta_map[validity_type]
+        expected_month_day = f"{expire_time.month}月{expire_time.day}日"
+        expected_month_day_alt = f"{expire_time.month}月{expire_time.day}日前"
+        if expected_month_day not in validity_text and expected_month_day_alt not in validity_text:
+            return False, f"月份和日期 '{expected_month_day}' 不在有效期文案 '{validity_text}' 中"
+
+        if validity_type in ("30m", "2h", "24h"):
+            # 允许 ±1 分钟跨分钟/跨小时误差
+            time_matched = False
+            for offset_min in (0, -1, 1):
+                candidate = expire_time + timedelta(minutes=offset_min)
+                p1 = f"{candidate.hour:02d}:{candidate.minute:02d}"
+                p2 = f"{candidate.hour}:{candidate.minute:02d}"
+                if p1 in validity_text or p2 in validity_text:
+                    time_matched = True
+                    break
+            if not time_matched:
+                return False, f"时间 '{expire_time.hour:02d}:{expire_time.minute:02d}' 不在有效期文案 '{validity_text}' 中"
+
+        return True, f"有效期文案匹配: {validity_text}"
 
     # 点击修改有效日期入口
     def click_change_date_row(self) -> None:

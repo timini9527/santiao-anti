@@ -15,13 +15,12 @@ from pages.groups.setting.manager.group_manager_page import GroupManagerPage
 from pages.groups.setting.general.group_avatar_page import GroupAvatarPage
 from pages.groups.bot.group_bot_page import GroupBotPage
 from pages.common.contact_select_page import ContactSelectPage
-from pages.common.session_select_page import SessionSelectPage
-from pages.chat.core.chat_panel_page import ChatPanelPage
-from pages.chat.core.chat_long_press_page import ChatLongPressPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, GROUP_STRATEGY
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from common.cmd_msg_enums import CmdMsg
 from common.toast_enums import ToastMsg
 from utils.cv_recognition.screenshot_utils import ImageComparator
+
 
 class BaseSmokeGroupSingle:
     """群聊单端测试基类，收敛 Page 实例化及常用辅助方法"""
@@ -32,10 +31,12 @@ class BaseSmokeGroupSingle:
         yield
         try:
             self.mainPage.go_to_main_page()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
-    def init_single_pages(self, driver):
+    def init_single_pages(self, driver) -> None:
         """显式初始化单端（及双端发送端）页面对象，确保 IDE 静态推导与跳转"""
         self.mainPage = MainPage(driver)
         self.homePage = HomePage(driver)
@@ -50,15 +51,12 @@ class BaseSmokeGroupSingle:
         self.contactSelectPage = ContactSelectPage(driver)
         self.chatSettingPage = ChatSettingPage(driver)
         self.groupNoticePage = GroupNoticePage(driver)
-        self.selectPage = SessionSelectPage(driver)
 
-    def init_receiver_pages(self, driver):
+    def init_receiver_pages(self, driver) -> None:
         """显式初始化双端接收端页面对象，确保 IDE 静态推导与跳转"""
         self.mainPageR = MainPage(driver)
         self.chatListPageR = ChatListPage(driver)
         self.chatPageR = ChatPage(driver)
-        self.panelPageR = ChatPanelPage(driver)
-        self.longPressPageR = ChatLongPressPage(driver)
 
     def _open_start_group_chat(self) -> None:
         """在首页点击加号并进入发起群聊页面"""
@@ -215,11 +213,11 @@ class TestSmokeGroupCreate(BaseSmokeGroupSingle):
 class TestSmokeGroupManage(BaseSmokeGroupSingle):
     """群名称、头像、二维码以及成员管理等日常管理冒烟用例"""
 
-    def _enter_group(self):
+    def _enter_group(self) -> None:
         self.chatListPage.enter_chat(GROUP_STRATEGY.name)
         self.chatPage.wait_for_chat_page_load(timeout=3, raise_exception=False)
 
-    def _open_avatar_select_panel(self):
+    def _open_avatar_select_panel(self) -> None:
         self.groupAvatarPage.click_confirm_change_group_avatar()
         self.groupAvatarPage.wait_for_album_dialog()
 
@@ -228,7 +226,8 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('保存二维码')
     @allure.title('保存与分享群二维码功能-状态：已完成')
-    def test_save_qrcode_success(self):
+    def test_save_qrcode_success(self) -> None:
+        """进入测试群二维码页校验基础卡片元素，并保存群二维码至本地相册。"""
         with allure.step('1. 进入群聊并记录群名'):
             self._enter_group()
             group_name = self.chatPage.get_group_name()
@@ -250,12 +249,14 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
                 '❌ 未捕获到保存群二维码成功提示',
             )
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
     @allure.story('修改群名称')
     @allure.title('群聊名称修改校验-状态：已完成')
-    def test_change_group_name_success(self):
+    def test_change_group_name_success(self) -> None:
+        """修改测试群聊名称并校验生效，最终在 finally 中还原原始群名。"""
         original_name = None
         new_name = f"群聊{datetime.now().strftime('%H%M%S')}"
         changed = False
@@ -263,11 +264,11 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
             with allure.step('1. 进入群设置并记录原群名称'):
                 self._enter_group_setting()
                 original_name = self.groupSettingPage.get_nva_group_name()
-                check.is_true(bool(original_name), '❌ 获取原群名称失败，无法执行修改校验')
+                assert bool(original_name), '❌ 获取原群名称失败，无法执行修改校验'
             with allure.step(f"2. 触发修改群名称，输入动态名称: '{new_name}'"):
                 self.groupSettingPage.click_group_name()
                 is_dialog_loaded = self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
-                check.is_true(is_dialog_loaded, '❌ 群名称编辑弹窗未加载')
+                assert is_dialog_loaded, '❌ 群名称编辑弹窗未加载'
                 self.groupSettingPage.input_remark_content(new_name)
                 self.groupSettingPage.click_tv_confirm_button()
             with allure.step('3. 校验修改后的群名称'):
@@ -277,22 +278,21 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
         finally:
             if changed and original_name:
                 with allure.step('4. 环境重置为原始群名'):
-                    try:
-                        self.groupSettingPage.click_group_name()
-                        self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
-                        self.groupSettingPage.input_remark_content(original_name)
-                        self.groupSettingPage.click_tv_confirm_button()
-                        restored_name = self.groupSettingPage.get_nva_group_name()
-                        check.equal(restored_name, original_name, f"❌ 群名称未恢复为原始值，实际: '{restored_name}'")
-                    except Exception:
-                        pass
+                    self.groupSettingPage.click_group_name()
+                    self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
+                    self.groupSettingPage.input_remark_content(original_name)
+                    self.groupSettingPage.click_tv_confirm_button()
+                    restored_name = self.groupSettingPage.get_nva_group_name()
+                    check.equal(restored_name, original_name, f"❌ 群名称未恢复为原始值，实际: '{restored_name}'")
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
     @allure.story('修改群头像')
     @allure.title('从相册修改群聊头像成功-状态：已完成')
-    def test_modify_group_avatar_success(self):
+    def test_modify_group_avatar_success(self) -> None:
+        """从相册更换测试群头像并对比修改前后头像 dHash，最终安全重置头像保障可复跑性。"""
         modified = False
         try:
             with allure.step('1. 进入群详情，并点击群头像进入大图预览'):
@@ -328,7 +328,7 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('群成员管理')
     @allure.title('群成员邀请与移除（踢人）流程-状态：已完成')
-    def test_group_member_add_and_remove(self):
+    def test_group_member_add_and_remove(self) -> None:
         """在已有群聊中，移出成员与重新邀请成员的闭环流程，异常安全还原"""
         removed = False
         init_count = 0
@@ -351,16 +351,13 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
         finally:
             if removed:
                 with allure.step(f"4. 环境恢复：重新邀请好友 '{PRIVATE_USER1.name}' 进群并校验人数还原"):
-                    try:
-                        self.groupSettingPage.click_add_friend_header()
-                        self.groupManagerPage.click_member_by_search_keyword(PRIVATE_USER1.name)
-                        self.groupManagerPage.click_edit_finish_button()
-                        self.chatPage.wait_banner_message_disappear()
-                        if init_count > 0:
-                            restored_count = self.groupSettingPage.get_group_member_number()
-                            check.equal(restored_count, init_count, f'❌ 恢复好友进群后群成员数量未还原 (期望: {init_count}, 实际: {restored_count})')
-                    except Exception:
-                        pass
+                    self.groupSettingPage.click_add_friend_header()
+                    self.groupManagerPage.click_member_by_search_keyword(PRIVATE_USER1.name)
+                    self.groupManagerPage.click_edit_finish_button()
+                    self.chatPage.wait_banner_message_disappear()
+                    if init_count > 0:
+                        restored_count = self.groupSettingPage.get_group_member_number()
+                        check.equal(restored_count, init_count, f'❌ 恢复好友进群后群成员数量未还原 (期望: {init_count}, 实际: {restored_count})')
 
 
     @pytest.mark.p0
@@ -368,7 +365,7 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('解散群聊')
     @allure.title('通过群详情正常解散群聊流程-状态：已完成')
-    def test_group_disband_success(self):
+    def test_group_disband_success(self) -> None:
         """建临时群，执行解散群聊闭环流程"""
         friend_list = [PRIVATE_USER1.name, PRIVATE_USER2.name]
         with allure.step('1. 在首页发起群聊创建临时群'):
@@ -395,7 +392,6 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
 
 
 
-
 @allure.epic('IM核心功能测试')
 @allure.feature('冒烟测试-群聊群管理模块-权限验证')
 class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
@@ -404,13 +400,11 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
     @pytest.fixture(autouse=True)
     def setup_method_fixture(self, setup_single):
         with allure.step('前置准备：进入目标群聊并进入群管理'):
-            self.chatListPage.enter_chat(GROUP_STRATEGY.name)
-            self.chatPage.click_more_button()
-            self.groupSettingPage.wait_for_setting_page_load()
+            self._enter_group_setting()
             self.groupSettingPage.click_group_manager()
             self.groupManagerPage.wait_for_group_manager_page_load()
 
-    def _enter_group_setting_back(self):
+    def _enter_group_setting_back(self) -> None:
         self.chatPage.click_more_button()
         self.groupSettingPage.wait_for_setting_page_load()
 
@@ -420,7 +414,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('群管理员增删')
     @allure.title('【群管理员】功能正常使用校验-状态：已完成')
-    def test_group_manager_functionality(self):
+    def test_group_manager_functionality(self) -> None:
+        """添加指定群成员为管理员并校验列表展示，随后将其移出管理员列表恢复环境。"""
         with allure.step('1. 点击群管理员，并添加管理员'):
             self.groupManagerPage.click_administrators()
             self.groupManagerPage.click_add_admin()
@@ -447,7 +442,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('禁言开关切换')
     @allure.title('切换【全员禁言】开关状态校验-状态：已完成')
-    def test_all_member_mute_toggle(self):
+    def test_all_member_mute_toggle(self) -> None:
+        """开启与关闭全员禁言开关，校验聊天流内 CMD 系统通知文案与状态还原。"""
         with allure.step('1. 开启全员禁言'):
             self.groupManagerPage.click_all_member_mute_switch(checked_str='true')
             self.chatPage.wait_banner_message_disappear()
@@ -474,7 +470,8 @@ class TestSmokeGroupAdminDouble(BaseSmokeGroupSingle):
     @pytest.mark.smoke
     @allure.story('群成员限制互加好友')
     @allure.title('切换【禁止群成员互相加好友】开关状态校验-状态：已完成')
-    def test_un_add_friend_each_other_toggle(self):
+    def test_un_add_friend_each_other_toggle(self) -> None:
+        """开启与关闭禁止群成员互加好友开关，校验聊天流内 CMD 系统通知文案与状态还原。"""
         with allure.step('1. 开启禁止群成员互相加好友'):
             self.groupManagerPage.click_un_add_friend_each_other_switch(checked_str='true')
             self.chatPage.wait_banner_message_disappear()
@@ -512,6 +509,8 @@ class TestSmokeGroupBot(BaseSmokeGroupSingle):
         try:
             self.mainPage.go_to_main_page()
             self.mainPageR.go_to_main_page()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
@@ -551,6 +550,7 @@ class TestSmokeGroupBot(BaseSmokeGroupSingle):
                         self.groupBotPage.click_save()
                     except Exception:
                         pass
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)

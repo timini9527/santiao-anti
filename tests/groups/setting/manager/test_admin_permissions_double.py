@@ -1,6 +1,7 @@
 import pytest
 import allure
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
@@ -59,6 +60,8 @@ class TestAdminPermissionsDouble:
                 self.chatS.wait_banner_message_disappear()
                 self.mainS.go_to_main_page()
                 self.mainR.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 环境复原清理失败: {e}')
 
@@ -66,7 +69,7 @@ class TestAdminPermissionsDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('管理员权限集中校验')
     @allure.title('【管理员权限校验】全量权限入口的可见性与可操作状态校验-状态：已完成')
-    def test_admin_all_permissions_ui_verification(self):
+    def test_admin_all_permissions_ui_verification(self) -> None:
         """采用只读校验策略，一键检查分配给管理员的各项功能入口、开关状态及长按菜单权限（14项权限覆盖）"""
         with allure.step('1. 校验修改群头像权限'):
             self.chatR.click_more_button()

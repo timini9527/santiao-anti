@@ -5,6 +5,7 @@ import threading
 import concurrent.futures
 from typing import Optional
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from utils.file_reader.data_loader import load_csv_data
 from pages.main.main_page import MainPage
@@ -29,7 +30,6 @@ class TestGroupSpecialMultiDevice:
     支持同时调度 5 台设备 (Device_5 ~ Device_9) 执行高并发、竞态条件与多端协同等极端测试
     """
     _in_chat = False
-    _chat_target = None
     _class_driver = None
 
     # 设备启动等待探针模式：
@@ -47,9 +47,10 @@ class TestGroupSpecialMultiDevice:
             try:
                 logger.info(f'{LogIcon.SETUP} [Class Teardown] 群聊多设备特殊用例测试结束，安全返回主页')
                 cls._in_chat = False
-                cls._chat_target = None
                 main_page = MainPage(cls._class_driver)
                 main_page.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f'{LogIcon.FAIL} [Class Teardown] 返回主页异常: {e}')
 
@@ -65,6 +66,8 @@ class TestGroupSpecialMultiDevice:
                 if main_page.is_in_main_page(timeout=1):
                     logger.info(f"{LogIcon.ACTION} 🍏 [{dev_name}] 确认已稳定处于主页面 (耗时 {time.time() - start_time:.1f}s)")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception:
                 pass
 
@@ -75,6 +78,8 @@ class TestGroupSpecialMultiDevice:
                 if main_page.is_in_main_page(timeout=1):
                     logger.info(f"{LogIcon.SUCCESS} 🍏 [{dev_name}] 安全退回成功，当前处于主页面 (耗时 {time.time() - start_time:.1f}s)")
                     return True
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} [{dev_name}] 执行返回主页面异常: {e}")
         logger.error(f"{LogIcon.FAIL} [{dev_name}] 超过最大等待上限 {max_wait_sec}s，未能进入主页面")
@@ -122,6 +127,8 @@ class TestGroupSpecialMultiDevice:
                 dev_name = future_to_dev[future]
                 try:
                     dev_results[dev_name] = future.result()
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.error(f"{LogIcon.FAIL} 设备 [{dev_name}] 发生异常: {e}")
                     dev_results[dev_name] = False
@@ -149,11 +156,12 @@ class TestGroupSpecialMultiDevice:
                     setattr(self, f'chatImagePageT{idx}', ChatImagePage(driver))
                     setattr(self, f'chatPositionPageT{idx}', ChatPositionPage(driver))
                     self.__class__._class_driver = driver
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 设备 driver_device{idx} 启动失败: {e}')
 
         self.__class__._in_chat = False
-        self.__class__._chat_target = None
 
         # 确保 5 台设备全部到达主页面起跑线
         self._wait_all_devices_on_main_page(range(5, 10))
@@ -161,6 +169,8 @@ class TestGroupSpecialMultiDevice:
         yield
         try:
             self._wait_all_devices_on_main_page(range(5, 10))
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.error(f'{LogIcon.FAIL} Teardown 返回主页面失败: {e}')
 
@@ -261,7 +271,7 @@ class TestGroupSpecialMultiDevice:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群聊高频进出群设置详情')
     @allure.title('5台设备同时进入群聊并高频并发进出【更多/群设置】详情页压测-状态：未完成')
-    def test_group_simultaneous_toggle_detail_multi_device(self, setup_special_env):
+    def test_group_simultaneous_toggle_detail_multi_device(self, setup_special_env) -> None:
         """
         用例名称：5台设备同时进入群聊并高频并发进出【更多/群设置】详情页压测
         业务流程：
@@ -302,10 +312,12 @@ class TestGroupSpecialMultiDevice:
     # =========================================================================
     # 特殊用例 2：群主全员禁言与多成员并发发言的临界竞态
     # =========================================================================
+
+
     @allure.story('群禁言竞态拦截')
     @allure.title('群主全员禁言瞬间4台成员设备并发尝试发言竞态拦截校验-状态：已完成')
     @pytest.mark.skip("未完成")
-    def test_group_mute_race_condition_multi_device(self, setup_special_env):
+    def test_group_mute_race_condition_multi_device(self, setup_special_env) -> None:
         """
         用例名称：群主全员禁言瞬间4台成员设备并发尝试发言竞态拦截校验
         核心场景：
@@ -420,10 +432,12 @@ class TestGroupSpecialMultiDevice:
     # =========================================================================
     # 特殊用例 3：5台设备同群富媒体消息并发混合风暴 (文本+表情+图片+位置)
     # =========================================================================
+
+
     @allure.story('富媒体混合风暴')
     @allure.title('5台设备同群富媒体消息并发混合发送(文本+表情+图片+位置)-状态：未完成')
     @pytest.mark.skip("未完成")
-    def test_group_multi_media_storm_multi_device(self, setup_special_env):
+    def test_group_multi_media_storm_multi_device(self, setup_special_env) -> None:
         """
         用例名称：5台设备同群富媒体消息并发混合发送
         核心场景：
@@ -520,10 +534,12 @@ class TestGroupSpecialMultiDevice:
     # =========================================================================
     # 特殊用例 4：5台设备分别对5个不同群聊同时进行并发群发广播
     # =========================================================================
+
+
     @allure.story('多群并行广播')
     @allure.title('5台设备分别对5个不同群聊同时进行持续广播压测-状态：未完成')
     @pytest.mark.skip("未完成")
-    def test_group_multi_target_parallel_broadcast_multi_device(self, setup_special_env):
+    def test_group_multi_target_parallel_broadcast_multi_device(self, setup_special_env) -> None:
         """
         用例名称：5台设备分别对5个不同群聊同时进行持续广播压测
         核心场景：

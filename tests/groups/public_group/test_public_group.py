@@ -2,6 +2,7 @@ import time
 import allure
 import pytest
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
@@ -32,6 +33,8 @@ class TestPublicGroup:
         with allure.step('后置清理：安全返回首页会话列表'):
             try:
                 self.mainPage.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f'{LogIcon.WARN} 返回首页失败: {e}')
 
@@ -48,11 +51,10 @@ class TestPublicGroup:
 
 
     
-    pub = False
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.title('频繁从公开群加入群聊与退出群聊异常流程-状态：已完成')
-    def test_frequent_join_and_exit_public_group(self):
+    def test_frequent_join_and_exit_public_group(self) -> None:
         """
         验证频繁连续从公开群聊列表加入群聊并退出群聊的闭环稳定性与幂等性：
         1. 指定目标群聊（支持在此直接指定如 "测试群001"，或从策略类 GROUP_STRATEGY.name 获取）
@@ -66,14 +68,10 @@ class TestPublicGroup:
         # 指定目标群聊名称 (可按需直接指定群名，如 "测试群001"，或使用 GROUP_STRATEGY.name)
         target_group: str = "测试群001"
         loop_times = 20
+        self._home_to_public_group()
         for i in range(1, loop_times + 1):
             with allure.step(f'=== 第 {i}/{loop_times} 轮：进入指定目标群聊【{target_group}】与退群闭环测试 ==='):
-                # 步骤 1：从首页进入公开群聊区域
-                if not self.pub:
-                    self._home_to_public_group()
-                    self.pub = True
-
-                # 步骤 2：检索指定目标群聊并触发加入
+                # 步骤 1：检索指定目标群聊并触发加入
                 with allure.step(f'第 {i} 轮-步骤 1: 检索指定目标公开群【{target_group}】并加入'):
                     logger.info(f"{LogIcon.FIND} 第 {i} 轮准备加入指定目标群聊: 【{target_group}】")
                     # 优先在公开群列表中自动匹配并换一批查找
@@ -131,7 +129,7 @@ class TestPublicGroup:
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.title('【界面展示】公开群聊区域标题及列表元素完整性校验-状态：未完成')
-    def test_public_group_display_and_elements(self):
+    def test_public_group_display_and_elements(self) -> None:
         """验证公开群聊区域标题、换一批按钮、规则入口及首屏公开群卡片基本要素完整展示"""
         self._home_to_public_group()
 
@@ -154,10 +152,11 @@ class TestPublicGroup:
                 check.is_true(bool(info.get('member_num')), f'❌ 公开群【{first_group}】成员数量为空')
                 check.is_true('ID' in info.get('group_id', ''), f'❌ 公开群【{first_group}】群ID格式异常: {info.get("group_id")}')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.title('【功能交互】点击换一批功能刷新公开群列表校验-状态：未完成')
-    def test_public_group_change_batch(self):
+    def test_public_group_change_batch(self) -> None:
         """验证点击【换一批】后公开群列表成功触发刷新"""
         self._home_to_public_group()
 
@@ -177,10 +176,11 @@ class TestPublicGroup:
             is_changed = initial_groups != refreshed_groups
             logger.info(f"{LogIcon.ACTION} 换一批前后群列表是否发生变化: {is_changed}")
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.title('【功能交互】点击复制群ID按钮功能校验-状态：未完成')
-    def test_public_group_copy_id(self):
+    def test_public_group_copy_id(self) -> None:
         """验证点击公开群卡片上的复制群ID按钮"""
         self._home_to_public_group()
 
@@ -195,10 +195,11 @@ class TestPublicGroup:
                 time.sleep(0.5)
                 logger.info(f"{LogIcon.SUCCESS} 已成功点击公开群【{target_group}】复制群ID按钮")
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.title('【功能交互】点击加入公开群按钮流程触发校验-状态：未完成')
-    def test_public_group_click_join(self):
+    def test_public_group_click_join(self) -> None:
         """验证点击公开群卡片上的【加入】按钮能够正常响应并触发加群流程"""
         self._home_to_public_group()
 
@@ -213,10 +214,11 @@ class TestPublicGroup:
                 time.sleep(1)
                 logger.info(f"{LogIcon.SUCCESS} 已成功触发公开群【{target_group}】加入动作")
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.title('【导航流转】从添加朋友与公开群页面安全返回主页-状态：未完成')
-    def test_public_group_back_to_home(self):
+    def test_public_group_back_to_home(self) -> None:
         """验证从公开群宿主页面（添加朋友）点击返回能够正常回退至首页会话列表"""
         self._home_to_public_group()
 

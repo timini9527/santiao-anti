@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timedelta
 from typing import Optional
 from core.logger_utils import logger, LogIcon
 from common.base_page import BasePage, FATAL_DRIVER_EXCEPTIONS
@@ -858,6 +859,49 @@ class GroupManagerPage(BasePage):
         self.click_unmute_button()
         self.click_unmute_dialog_confirm()
         logger.info(f"{LogIcon.SUCCESS} 禁言-已完成解除【{name}】的禁言")
+
+    @staticmethod
+    def verify_temp_mute_restore_time(
+        status_text: str,
+        duration: str,
+        tolerance_seconds: int = 120,
+        now: Optional[datetime] = None,
+    ) -> tuple[bool, str]:
+        """
+        解析并校验临时禁言恢复时间文案（如 '预计2026-12-22 16:00恢复'）是否与预期时长匹配。
+        :param status_text: 禁言状态原始文本
+        :param duration: 禁言时长文案（如 '10分钟' / '2小时' / '1天'）
+        :param tolerance_seconds: 允许时间误差（秒），默认 120 秒
+        :param now: 基准时间（默认当前系统时间，便于离线单测注入）
+        :return: (是否校验通过, 校验说明)
+        """
+        if not status_text or "预计" not in status_text or "恢复" not in status_text:
+            return False, f"临时禁言状态文案缺少 '预计...恢复': {status_text!r}"
+
+        if "分钟" in duration:
+            delta = timedelta(minutes=int(duration.replace("分钟", "").strip()))
+        elif "小时" in duration:
+            delta = timedelta(hours=int(duration.replace("小时", "").strip()))
+        elif "天" in duration:
+            delta = timedelta(days=int(duration.replace("天", "").strip()))
+        else:
+            return False, f"不支持的禁言时长格式: {duration!r}"
+
+        time_str = status_text.replace("预计", "").replace("恢复", "").strip()
+        try:
+            actual_time = datetime.strptime(time_str, "%Y-%m-%d %H:%M")
+        except ValueError as e:
+            return False, f"解析禁言恢复时间失败: {status_text!r}, Error: {e}"
+
+        base_time = now or datetime.now()
+        expected_time = base_time + delta
+        diff_seconds = abs((actual_time - expected_time).total_seconds())
+        if diff_seconds >= tolerance_seconds:
+            return (
+                False,
+                f"禁言恢复时间不符: 预期约 {expected_time:%Y-%m-%d %H:%M}, 实际 {actual_time:%Y-%m-%d %H:%M}",
+            )
+        return True, f"禁言恢复时间匹配: {actual_time:%Y-%m-%d %H:%M}"
 
     # 禁言-解除所有成员禁言
     def click_cancel_all_mute(self) -> None:

@@ -1,10 +1,10 @@
+from typing import Any
 import pytest
 import allure
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
-from pages.groups.create.group_create_page import GroupCreatePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.setting.general.group_avatar_page import GroupAvatarPage
 from pages.groups.setting.manager.group_manager_page import GroupManagerPage
@@ -26,7 +26,6 @@ class TestGroupSetting:
         """初始化页面对象并控制 Teardown 时机"""
         self.mainPage = MainPage(driver_sender)
         self.homePage = HomePage(driver_sender)
-        self.groupCreatePage = GroupCreatePage(driver_sender)
         self.groupSettingPage = GroupSettingPage(driver_sender)
         self.groupAvatarPage = GroupAvatarPage(driver_sender)
         self.groupManagerPage = GroupManagerPage(driver_sender)
@@ -36,12 +35,20 @@ class TestGroupSetting:
         yield
         current_test_name = request.node.name
         should_go_home = False
-        single_test_need_home = ['test_group_show_member_nickname_toggle', 'test_modify_my_group_nickname', 'test_delete_group_cancel', 'test_clear_group_chat_records']
+        single_test_need_home = [
+            'test_group_show_member_nickname_toggle',
+            'test_modify_my_group_nickname',
+            'test_delete_group_cancel',
+            'test_clear_group_chat_records',
+            'test_group_display_member_nickname',
+        ]
         if any((name in current_test_name for name in single_test_need_home)):
             should_go_home = True
         elif 'test_group_remark_validation' in current_test_name and '超长20字限制截断' in current_test_name:
             should_go_home = True
         elif 'test_group_name_validation' in current_test_name and '群名称包含敏感词' in current_test_name:
+            should_go_home = True
+        elif 'test_group_nickname_validation' in current_test_name and '我在本群昵称敏感词拦截' in current_test_name:
             should_go_home = True
         if should_go_home:
             logger.info(f'{LogIcon.SETUP} 用例满足退回首页条件，执行 go_to_main_page: {current_test_name}')
@@ -49,7 +56,7 @@ class TestGroupSetting:
         else:
             logger.info(f'{LogIcon.STEP} 用例无需/已自行完成退回首页，略过 Teardown 回收: {current_test_name}')
 
-    def _create_temp_group(self, friend_list):
+    def _create_temp_group(self, friend_list: list[str]) -> None:
         """内部辅助方法：快速创建一个用于测试的临时群聊"""
         with allure.step('-> [前置准备] 在首页发起群聊创建临时群'):
             self.homePage.click_add_button()
@@ -61,7 +68,7 @@ class TestGroupSetting:
             self.chatPage.wait_banner_message_disappear()
             self.chatPage.wait_for_chat_page_load()
 
-    def _create_group_and_go_to_dismiss(self, friend_list) -> str:
+    def _create_group_and_go_to_dismiss(self, friend_list: list[str]) -> str:
         """进入已建临时群并打开解散群聊确认界面"""
         with allure.step('-> [前置准备] 在首页发起群聊创建临时群'):
             self._create_temp_group(friend_list)
@@ -74,29 +81,29 @@ class TestGroupSetting:
             self.groupManagerPage.click_dismiss_group()
         return group_name
     
-    def _verify_group_disband(self, group_name):
+    def _verify_group_disband(self, group_name: str) -> None:
         """验证群聊是否已解散"""
         self.chatListPage.enter_chat(group_name)
         self.chatPage.wait_for_chat_page_load()
         self.chatPage.click_more_button()
-        toast = self.chatPage.get_toast_text()
-        check.is_in(ToastMsg.GROUP_NOT_EXIST, toast, '❌ 群聊已被解散')
+        has_toast = self.chatPage.verify_toast_exist(ToastMsg.GROUP_NOT_EXIST)
+        check.is_true(has_toast, f'❌ 未检测到群聊不存在提示【{ToastMsg.GROUP_NOT_EXIST}】')
         self.groupSettingPage.click_quick_more()
         self.groupSettingPage.click_delete_and_out()
         self.groupSettingPage.click_tv_confirm_button()
-    
-    def _dismiss_and_cleanup_group(self, group_name: str):
+
+    def _dismiss_and_cleanup_group(self, group_name: str) -> None:
         """执行确认解散、校验回首页并彻底清理失效会话"""
         with allure.step('-> [解散与清理] 确认解散群聊并销毁失效会话'):
             self.groupSettingPage.click_tv_confirm_button()
             toast = self.groupSettingPage.verify_toast_exist(ToastMsg.GROUP_DISMISS_SUCCESS)
             check.is_true(toast, '❌ 解散群聊后未弹出解散成功提示')
-            title = self.homePage.get_top_middle_title(10)
-            check.is_in('三条', title, '❌ 解散群聊后未能返回消息首页')
+            is_home = self.homePage.wait_home_page(timeout=10)
+            check.is_true(is_home, '❌ 解散群聊后未能返回消息首页')
             self._verify_group_disband(group_name)
 
 
-    def _enter_group_setting_page(self, group_name):
+    def _enter_group_setting_page(self, group_name: str) -> None:
         """按当前真实 UI 状态幂等进入群设置页面（替代脆弱类变量布尔锁）"""
         if self.groupSettingPage.wait_for_setting_page_load(timeout=1):
             logger.info(f'{LogIcon.ACTION} 检测到当前已在群聊设置页，跳过重复进入流程')
@@ -110,7 +117,7 @@ class TestGroupSetting:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群聊详情设置')
     @allure.title('切换显示群成员昵称开关并校验状态-状态：已完成')
-    def test_group_show_member_nickname_toggle(self):
+    def test_group_show_member_nickname_toggle(self) -> None:
         """测试显示群成员昵称开关状态切换与恢复"""
         with allure.step('1. 进入群设置页面'):
             self.chatListPage.enter_chat(GROUP_STRATEGY.name)
@@ -127,11 +134,12 @@ class TestGroupSetting:
             final_state = self.groupSettingPage.get_show_member_name_switch_state()
             check.equal(init_state, final_state, '❌ 显示群成员昵称开关恢复初始状态失败')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群聊详情设置')
     @allure.title('修改‘我在本群昵称’并校验修改成功-状态：已完成')
-    def test_modify_my_group_nickname(self):
+    def test_modify_my_group_nickname(self) -> None:
         """测试修改我在本群的昵称并安全恢复"""
         with allure.step('1. 进入群设置页面'):
             self.chatListPage.enter_chat(GROUP_STRATEGY.name)
@@ -150,22 +158,25 @@ class TestGroupSetting:
             self.groupSettingPage.change_my_group_nickname(restore_nickname)
             check.equal(self.groupSettingPage.get_my_group_nickname(), old_nickname, '❌ 我在本群昵称恢复值不一致')
 
+
     @pytest.mark.p0
     @allure.severity(allure.severity_level.BLOCKER)
     @allure.story('解散群聊')
     @allure.title('通过群聊聊天页面解散群聊 - 正常解散流程-状态：已完成')
-    def test_delete_group_success(self):
-        allure.dynamic.description(f'通过群聊聊天页面解散群聊')
+    def test_delete_group_success(self) -> None:
+        """建临时群并从群管理执行解散群聊，校验解散提示、返回首页及失效会话清理。"""
+        allure.dynamic.description('通过群聊聊天页面解散群聊')
         friend_list = [PRIVATE_USER1.name, PRIVATE_USER2.name]
         group_name = self._create_group_and_go_to_dismiss(friend_list)
         with allure.step('3. 确认弹窗'):
             self._dismiss_and_cleanup_group(group_name)
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('解散群聊')
     @allure.title('通过群聊聊天页面解散群聊 - 取消解散流程-状态：已完成')
-    def test_delete_group_cancel(self):
+    def test_delete_group_cancel(self) -> None:
         """验证群主点击解散群聊后选择取消，群聊保持正常，并在最后完成清理"""
         allure.dynamic.description('通过群聊聊天页面解散群聊 - 取消解散流程')
         friend_list = [PRIVATE_USER1.name, PRIVATE_USER2.name]
@@ -177,8 +188,8 @@ class TestGroupSetting:
                 self.groupManagerPage.click_iv_back_button()
                 self.groupSettingPage.click_iv_back_button()
                 self.chatPage.wait_for_chat_page_load()
-                title = self.chatPage.get_top_name()
-                check.is_true(bool(title), '❌ 取消解散后未能正确返回群聊页面')
+                group_title = self.chatPage.get_group_name()
+                check.is_true(bool(group_title), '❌ 取消解散后未能正确返回群聊页面')
             with allure.step('6. 校验群聊未被解散，仍可正常发送消息'):
                 self.chatPage.send_message('取消解散群聊验证')
         finally:
@@ -195,7 +206,7 @@ class TestGroupSetting:
     @allure.story('群聊设置 - 清空聊天记录')
     @allure.title('清空群聊聊天记录并校验记录归零-状态：已完成')
     @pytest.mark.parametrize('chat_strategy', [pytest.param(GROUP_STRATEGY2, id='群聊-清空聊天记录')])
-    def test_clear_group_chat_records(self, chat_strategy):
+    def test_clear_group_chat_records(self, chat_strategy: Any) -> None:
         """进入群聊发送消息，通过群详情更多操作清空聊天记录，并校验聊天界面消息被清空"""
         allure.dynamic.title(f'{chat_strategy.name} - 清空聊天记录')
         with allure.step(f'1. 进入群聊会话【{chat_strategy.name}】并发送测试消息'):
@@ -222,6 +233,7 @@ class TestGroupSetting:
             new_msg_count = self.chatPage.get_total_message_count(timeout=0.5, expect_missing=True)
             check.equal(new_msg_count, 0, f'❌ 清空聊天记录后，消息数量应为 0，实际为 {new_msg_count}')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群备注功能')
@@ -233,7 +245,17 @@ class TestGroupSetting:
         pytest.param('超长20字限制截断', '一二三四五六七八九十一二三四五六七八九十加', 'confirm', '', True, True, True, id='超长20字限制截断')
     ])
     @pytest.mark.parametrize('chat_strategy', [pytest.param(GROUP_STRATEGY, id='群聊-群备注功能')])
-    def test_group_remark_validation(self, test_id, input_content, action, expected_toast, expect_truncated, should_change, last_case, chat_strategy):
+    def test_group_remark_validation(
+        self,
+        test_id: str,
+        input_content: str,
+        action: str,
+        expected_toast: str,
+        expect_truncated: bool,
+        should_change: bool,
+        last_case: bool,
+        chat_strategy: Any,
+    ) -> None:
         """测试不同场景下的群备注修改逻辑（保存、取消、敏感词拦截、超长20字限制截断与安全恢复）"""
         self._enter_group_setting_page(chat_strategy.name)
         with allure.step('2. 获取修改前的群备注'):
@@ -241,7 +263,7 @@ class TestGroupSetting:
         with allure.step(f"3. 点击群备注，输入待测内容: '{input_content}' 并执行【{action}】"):
             self.groupSettingPage.click_group_remark()
             is_dialog = self.groupSettingPage.wait_for_remark_dialog_load(nva_text='群备注')
-            check.is_true(is_dialog, '❌ 群备注编辑弹窗未加载')
+            assert is_dialog, '❌ 群备注编辑弹窗未加载'
             self.groupSettingPage.input_remark_content(input_content)
             if action == 'confirm':
                 self.groupSettingPage.click_tv_confirm_button()
@@ -249,8 +271,8 @@ class TestGroupSetting:
                 self.groupSettingPage.click_tv_cancel_button()
         with allure.step('4. 校验修改后的群备注结果与提示'):
             if expected_toast:
-                toast = self.groupSettingPage.get_toast()
-                check.is_in(expected_toast, toast, f"❌ 未能监测到预期的 Toast 提示: '{expected_toast}', 实际: '{toast}'")
+                has_toast = self.groupSettingPage.verify_toast_exist(expected_toast)
+                check.is_true(has_toast, f"❌ 未能监测到预期的 Toast 提示: '{expected_toast}'")
                 if self.groupSettingPage.wait_for_remark_dialog_load(nva_text='群备注'):
                     self.groupSettingPage.click_tv_cancel_button()
             if not should_change:
@@ -267,6 +289,7 @@ class TestGroupSetting:
                 self.groupSettingPage.input_remark_content('')
                 self.groupSettingPage.click_tv_confirm_button()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群名称功能')
@@ -280,7 +303,17 @@ class TestGroupSetting:
         pytest.param('sensitive', '习近平', 'confirm', '操作不成功，请换个名称！', '', False, True, id='群名称包含敏感词')
     ])
     @pytest.mark.parametrize('chat_strategy', [pytest.param(GROUP_STRATEGY, id='群聊-群名称功能')])
-    def test_group_name_validation(self, scenario, input_name, action, expected_toast, expected_result, should_change, last_case, chat_strategy) -> None:
+    def test_group_name_validation(
+        self,
+        scenario: str,
+        input_name: str,
+        action: str,
+        expected_toast: str,
+        expected_result: str,
+        should_change: bool,
+        last_case: bool,
+        chat_strategy: Any,
+    ) -> None:
         """验证群聊名称的修改规则，包含空输入、字数上限10个字截断、敏感词拦截、取消修改与环境恢复"""
         self._enter_group_setting_page(chat_strategy.name)
         with allure.step('2. 获取修改前的群名称'):
@@ -288,7 +321,7 @@ class TestGroupSetting:
         with allure.step(f"3. 触发修改群名称，输入: '{input_name}' 并执行【{action}】"):
             self.groupSettingPage.click_group_name()
             is_dialog = self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称')
-            check.is_true(is_dialog, '❌ 群名称编辑弹窗未加载')
+            assert is_dialog, '❌ 群名称编辑弹窗未加载'
             self.groupSettingPage.input_remark_content(input_name)
             if action == 'confirm':
                 self.groupSettingPage.click_tv_confirm_button()
@@ -296,8 +329,8 @@ class TestGroupSetting:
                 self.groupSettingPage.click_tv_cancel_button()
         with allure.step('4. 校验修改后的结果与提示'):
             if expected_toast:
-                toast_text = self.groupSettingPage.get_toast()
-                check.is_in(expected_toast, toast_text, f"❌ 未能监测到预期的 Toast 提示: '{expected_toast}', 实际: '{toast_text}'")
+                has_toast = self.groupSettingPage.verify_toast_exist(expected_toast)
+                check.is_true(has_toast, f"❌ 未能监测到预期的 Toast 提示: '{expected_toast}'")
                 if self.groupSettingPage.wait_for_remark_dialog_load(nva_text='名称'):
                     self.groupSettingPage.click_tv_cancel_button()
             if not should_change:
@@ -313,45 +346,49 @@ class TestGroupSetting:
                 self.groupSettingPage.input_remark_content(chat_strategy.name)
                 self.groupSettingPage.click_tv_confirm_button()
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群设置-群头像')
     @allure.title('通过群聊聊天页面修改群头像-状态：已完成')
-    def test_change_group_avatar(self):
+    def test_change_group_avatar(self) -> None:
         """建临时群进入大图预览，从相册修改群头像，校验哈希变动后解散群聊清理环境"""
         friend_list = [PRIVATE_USER1.name, PRIVATE_USER2.name]
         self._create_temp_group(friend_list)
+        group_name = ''
         try:
             with allure.step('1. 进入群设置页面与群头像大图预览'):
                 self.chatPage.click_more_button()
-                self.groupSettingPage.wait_for_setting_page_load()
+                assert self.groupSettingPage.wait_for_setting_page_load(timeout=8), '❌ 未能进入群设置页面'
                 group_name = self.groupSettingPage.get_nva_group_name()
                 self.groupAvatarPage.click_group_avatar()
-                self.groupAvatarPage.wait_group_avatar_page_load()
+                assert self.groupAvatarPage.wait_group_avatar_page_load(timeout=8), '❌ 未能进入群头像大图预览页'
                 old_hash = self.groupAvatarPage.get_group_avatar_hash()
             with allure.step('2. 打开修改面板，从相册选择新头像并保存'):
                 self.groupAvatarPage.click_confirm_change_group_avatar()
                 self.groupAvatarPage.wait_for_album_dialog()
                 self.groupAvatarPage.click_group_avatar_pick_gallery()
-                self.groupAvatarPage.wait_album_panel_load()
+                assert self.groupAvatarPage.wait_album_panel_load(timeout=8), '❌ 系统相册面板加载超时'
                 self.groupAvatarPage.click_album_image_by_index(index=0)
                 feedback_ok = self.groupAvatarPage.verify_avatar_update_feedback(timeout=5.0)
                 check.is_true(feedback_ok, f'❌ 未检测到群头像更新反馈提示【{ToastMsg.AVATAR_UPDATE_SUCCESS}】')
-                self.groupAvatarPage.wait_group_avatar_page_load()
+                assert self.groupAvatarPage.wait_group_avatar_page_load(timeout=8), '❌ 修改群头像后未能返回群头像页'
             with allure.step('3. 校验群头像哈希已发生物理变更'):
                 self.groupAvatarPage.click_back_to_group_setting()
-                self.groupAvatarPage.wait_for_setting_page_load()
+                assert self.groupAvatarPage.wait_for_setting_page_load(timeout=8), '❌ 返回群设置页超时'
                 self.groupAvatarPage.click_group_avatar()
-                self.groupAvatarPage.wait_group_avatar_page_load()
+                assert self.groupAvatarPage.wait_group_avatar_page_load(timeout=8), '❌ 重新进入群头像页超时'
                 new_hash = self.groupAvatarPage.get_group_avatar_hash()
                 is_similar = ImageComparator.is_hash_similar(old_hash, new_hash, threshold=10)
                 check.is_false(is_similar, '❌ 修改前后的群头像哈希相似度过高，群头像可能更新失败')
                 self.groupAvatarPage.click_back_to_group_setting()
         finally:
-            with allure.step('-> [Teardown] 解散临时群聊并清理会话'):
-                self.groupSettingPage.click_group_manager()
-                self.groupManagerPage.click_dismiss_group()
-                self._dismiss_and_cleanup_group(group_name)
+            if group_name:
+                with allure.step('-> [Teardown] 解散临时群聊并清理会话'):
+                    self.groupSettingPage.click_group_manager()
+                    self.groupManagerPage.click_dismiss_group()
+                    self._dismiss_and_cleanup_group(group_name)
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
@@ -365,7 +402,16 @@ class TestGroupSetting:
         pytest.param('sensitive', '习近平', 'confirm', '', False, True, id='我在本群昵称敏感词拦截')
     ])
     @pytest.mark.parametrize('chat_strategy', [pytest.param(GROUP_STRATEGY, id='群聊-我在本群昵称')])
-    def test_group_nickname_validation(self, scenario, input_nickname, action, expected_result, should_change, last_case, chat_strategy):
+    def test_group_nickname_validation(
+        self,
+        scenario: str,
+        input_nickname: str,
+        action: str,
+        expected_result: str,
+        should_change: bool,
+        last_case: bool,
+        chat_strategy: Any,
+    ) -> None:
         """测试不同场景下修改我在本群昵称（保存、取消、字数上限10字、敏感词拦截与环境安全恢复）"""
         self._enter_group_setting_page(chat_strategy.name)
         with allure.step('2. 获取修改前的群内昵称'):
@@ -388,11 +434,12 @@ class TestGroupSetting:
                 self.groupSettingPage.change_my_group_nickname(restore_val)
                 self.__class__._initial_my_group_nickname = "__UNSET__"
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群设置-显示群成员昵称')
     @allure.title('开启显示群成员昵称并校验聊天页昵称展示-状态：已完成')
-    def test_group_display_member_nickname(self):
+    def test_group_display_member_nickname(self) -> None:
         """进入群设置开启显示群成员昵称开关，返回聊天页校验昵称元素可见，并在最后恢复开关状态"""
         with allure.step('1. 进入群设置页面'):
             self.chatListPage.enter_chat(GROUP_STRATEGY.name)
@@ -419,7 +466,7 @@ class TestGroupSetting:
     @allure.story('群设置-消息免打扰')
     @allure.title('切换消息免打扰开关状态并校验-状态：未完成')
     @pytest.mark.skip(reason="切换消息免打扰开关状态并校验-状态：未完成")
-    def test_group_dnd_toggle(self):
+    def test_group_dnd_toggle(self) -> None:
         """测试群详情消息免打扰开关的切换与状态恢复"""
         with allure.step('1. 进入群设置页面'):
             self.chatListPage.enter_chat(GROUP_STRATEGY.name)

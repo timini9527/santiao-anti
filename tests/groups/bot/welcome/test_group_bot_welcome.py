@@ -1,9 +1,9 @@
 import pytest
 import allure
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
-from pages.home.home_page import HomePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.bot.group_bot_page import GroupBotPage
 from pages.chat.core.chat_page import ChatPage
@@ -19,7 +19,6 @@ class TestGroupBotWelcome:
     def setup_method(self, driver_sender):
         """初始化页面对象"""
         self.main_sender = MainPage(driver_sender)
-        self.home_sender = HomePage(driver_sender)
         self.chat_list_sender = ChatListPage(driver_sender)
         self.chat_sender = ChatPage(driver_sender)
         self.group_setting_sender = GroupSettingPage(driver_sender)
@@ -43,6 +42,8 @@ class TestGroupBotWelcome:
             self.group_bot_sender.enter_welcome()
             self.group_bot_sender.configure_welcome('')
             logger.info(f'{LogIcon.SETUP} 成功清空群助手进群欢迎语')
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f'{LogIcon.WARN} 清理进群欢迎语发生异常: {e}')
 
@@ -51,7 +52,7 @@ class TestGroupBotWelcome:
     @allure.story('进群欢迎语-保存与修改状态更新')
     @allure.title('保存进群欢迎语 - 输入带变量的文本并成功保存，校验状态更新-状态：未完成')
     @pytest.mark.usefixtures('cleanup_welcome_settings')
-    def test_welcome_message_save_and_edit_status(self):
+    def test_welcome_message_save_and_edit_status(self) -> None:
         """配置非空的进群欢迎语并保存，验证界面入口状态从添加欢迎语变更为修改欢迎语"""
         with allure.step('1. 进入群设置 -> 群管理 -> 群助手'):
             self.chat_list_sender.enter_chat(GROUP_STRATEGY.name)

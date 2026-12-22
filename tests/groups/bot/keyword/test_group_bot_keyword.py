@@ -2,9 +2,9 @@ import time
 import pytest
 import allure
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
-from pages.home.home_page import HomePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.bot.group_bot_page import GroupBotPage
 from pages.chat.core.chat_page import ChatPage
@@ -58,7 +58,6 @@ class TestGroupBotKeyword:
     """群助手禁止发送关键词功能测试"""
 
     mainS: MainPage
-    homeS: HomePage
     chatListS: ChatListPage
     chatS: ChatPage
     settingS: GroupSettingPage
@@ -68,7 +67,6 @@ class TestGroupBotKeyword:
     def setup_method(self, request, driver_sender):
         """初始化发送方的页面对象"""
         self.mainS = MainPage(driver_sender)
-        self.homeS = HomePage(driver_sender)
         self.chatListS = ChatListPage(driver_sender)
         self.chatS = ChatPage(driver_sender)
         self.settingS = GroupSettingPage(driver_sender)
@@ -103,6 +101,8 @@ class TestGroupBotKeyword:
             self.botS.click_save()
             self.mainS.go_to_main_page()
             logger.info(f"{LogIcon.SETUP} 成功恢复默认警告语并返回主页")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 警告语后置恢复异常: {e}")
             self.mainS.go_to_main_page()
@@ -138,6 +138,8 @@ class TestGroupBotKeyword:
             self.botS.click_save()
             self.mainS.go_to_main_page()
             logger.info(f"{LogIcon.SETUP} 成功关闭群助手禁发关键词设置并返回主页")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 清理禁发关键词设置时发生异常: {e}")
             self.mainS.go_to_main_page()
@@ -175,7 +177,7 @@ class TestGroupBotKeyword:
     @allure.title("校验单个关键词合规录入与10字上限: {title}-状态：已完成")
     @pytest.mark.usefixtures("cleanup_keyword_settings")
     @pytest.mark.parametrize("keyword, expected_word, title", valid_single_params)
-    def test_keyword_add_valid_single(self, keyword: str, expected_word: str, title: str):
+    def test_keyword_add_valid_single(self, keyword: str, expected_word: str, title: str) -> None:
         """验证新UI规则：单个关键词最多10个字，仅支持中文、字母和数字"""
         with allure.step("1. 进入关键词配置列表页"):
             self._ensure_in_keyword_list_page()
@@ -200,7 +202,7 @@ class TestGroupBotKeyword:
     @allure.title("校验空格分隔批量添加关键词: {title}-状态：已完成")
     @pytest.mark.usefixtures("cleanup_keyword_settings")
     @pytest.mark.parametrize("input_text, expected_words, title", batch_space_params)
-    def test_keyword_batch_add_by_space(self, input_text: str, expected_words: list[str], title: str):
+    def test_keyword_batch_add_by_space(self, input_text: str, expected_words: list[str], title: str) -> None:
         """验证新UI规则：批量添加请用空格分隔，如：红包 广告 刷单"""
         with allure.step("1. 进入关键词配置列表页"):
             self._ensure_in_keyword_list_page()
@@ -223,7 +225,7 @@ class TestGroupBotKeyword:
     @allure.title("校验超过10字超长拦截与截断录入规则: {title}-状态：已完成")
     @pytest.mark.usefixtures("cleanup_keyword_settings")
     @pytest.mark.parametrize("keyword, truncated_text, title", truncate_params)
-    def test_keyword_add_length_truncate(self, keyword: str, truncated_text: str, title: str):
+    def test_keyword_add_length_truncate(self, keyword: str, truncated_text: str, title: str) -> None:
         """验证新UI规则：单个关键词最多10个字。超长字符不会自动截断入库，系统弹出Toast拦截；需手动截断为前10字方可成功提交入库"""
         with allure.step("1. 进入关键词配置列表页"):
             self._ensure_in_keyword_list_page()
@@ -255,7 +257,7 @@ class TestGroupBotKeyword:
     @allure.title("校验非法字符拦截规则: {title}-状态：已完成")
     @pytest.mark.usefixtures("cleanup_keyword_settings")
     @pytest.mark.parametrize("keyword, title", invalid_chars_params)
-    def test_keyword_add_invalid_characters(self, keyword: str, title: str):
+    def test_keyword_add_invalid_characters(self, keyword: str, title: str) -> None:
         """验证新UI规则：仅支持中文、字母和数字，特殊符号/邮箱等无法输入或点击确定被拦截"""
         with allure.step("1. 进入关键词配置列表页"):
             self._ensure_in_keyword_list_page()
@@ -271,9 +273,9 @@ class TestGroupBotKeyword:
                 self.botS.click_cancel_btn()
             else:
                 self.botS.click_confirm_btn()
-                toast = self.botS.get_toast()
+                toast = self.botS.get_toast() or ''
                 check.is_true(
-                    toast and any(w in toast for w in ["特殊符号", "表情", "格式", "字符"]), 
+                    bool(toast) and any(w in toast for w in ["特殊符号", "表情", "格式", "字符"]),
                     f"未正确拦截非法字符 '{keyword}'，Toast 提示为: {toast}"
                 )
                 self.botS.click_cancel_btn()
@@ -293,7 +295,7 @@ class TestGroupBotKeyword:
         ],
     )
     @pytest.mark.usefixtures("cleanup_keyword_settings")
-    def test_keyword_max_limit(self, length: int):
+    def test_keyword_max_limit(self, length: int) -> None:
         """验证关键词最多只能添加 50 个的边界及上限提示"""
         with allure.step("1. 进入关键词配置列表页"):
             self._ensure_in_keyword_list_page()
@@ -303,9 +305,9 @@ class TestGroupBotKeyword:
             if length == 0:
                 self.botS.click_keyword_add_btn()
                 self.botS.click_confirm_btn()
-                toast = self.botS.get_toast()
+                toast = self.botS.get_toast() or ''
                 check.is_true(
-                    toast and any(w in toast for w in ["输入", "填写", "不能为空"]),
+                    bool(toast) and any(w in toast for w in ["输入", "填写", "不能为空"]),
                     f"未提示输入拦截，实际 Toast 为: {toast}"
                 )
                 self.botS.click_cancel_btn()
@@ -341,7 +343,7 @@ class TestGroupBotKeyword:
             pytest.param(None, True, "清空所有关键词后列表归零且摘要重置", id="清空所有关键词"),
         ],
     )
-    def test_keyword_delete(self, del_count: int | None, is_empty_expected: bool, title: str):
+    def test_keyword_delete(self, del_count: int | None, is_empty_expected: bool, title: str) -> None:
         """验证删除关键词功能：覆盖单条删除与全量清空，及其对上级摘要状态的同步更新"""
         with allure.step("1. 智能确保进入关键词配置列表页并初始化环境"):
             self._ensure_in_keyword_list_page()
@@ -381,7 +383,7 @@ class TestGroupBotKeyword:
             pytest.param("cancel", id="取消删除"),
         ],
     )
-    def test_keyword_delete_flow(self, confirm_action: str):
+    def test_keyword_delete_flow(self, confirm_action: str) -> None:
         """验证删除关键词时的二次确认弹窗的取消和确定逻辑，验证数量变化及指定词精确移除"""
         with allure.step("1. 智能确保进入关键词配置列表页并初始化纯净环境"):
             self._ensure_in_keyword_list_page()
@@ -414,6 +416,7 @@ class TestGroupBotKeyword:
         with allure.step("5. 清理本次测试数据"):
             self.botS.clear_all_keywords()
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("禁发关键词-警告语设置-添加")
@@ -431,7 +434,7 @@ class TestGroupBotKeyword:
     )
     def test_group_bot_keyword_warning_message_setting(
         self, case_type: str, input_msgs: list[str] | None, expected_toast: str | None, title: str
-    ):
+    ) -> None:
         """验证配置自定义警告语的规则与数量上限：覆盖空输入拦截、敏感词拦截、超限拦截及正常添加"""
         with allure.step("1. 智能确保进入群助手禁发关键词配置页并打开警告语面板"):
             self._ensure_in_keyword_config_page()
@@ -445,19 +448,19 @@ class TestGroupBotKeyword:
             if case_type == "empty":
                 self.botS.click_custom_warning_msg_btn()
                 self.botS.click_custom_warning_msg_confirm_btn()
-                toast = self.botS.get_toast()
-                check.is_true(expected_toast in toast, f"未触发空输入拦截，实际 Toast: {toast}")
+                has_toast = self.botS.verify_toast_exist(expected_toast or "请输入警告语")
+                check.is_true(has_toast, f"未触发空输入拦截 [{expected_toast}]")
 
             elif case_type == "sensitive":
                 self.botS.set_custom_warning_msg(msgs=input_msgs)
-                toast = self.botS.get_toast()
-                check.is_true(expected_toast in toast, f"未触发敏感词拦截 [{expected_toast}]，实际 Toast: {toast}")
+                has_toast = self.botS.verify_toast_exist(expected_toast or "敏感词")
+                check.is_true(has_toast, f"未触发敏感词拦截 [{expected_toast}]")
 
             elif case_type == "overflow":
                 overflow_msgs = input_msgs[: 10 - before_count + 1]
                 self.botS.set_custom_warning_msg(msgs=overflow_msgs)
-                toast = self.botS.get_toast()
-                check.is_true(expected_toast in toast, f"未触发超限拦截 [{expected_toast}]，实际 Toast: {toast}")
+                has_toast = self.botS.verify_toast_exist(expected_toast or "当前最多可设置10条警告语")
+                check.is_true(has_toast, f"未触发超限拦截 [{expected_toast}]")
 
             elif case_type == "single":
                 self.botS.set_custom_warning_msg(msgs=input_msgs)
@@ -486,7 +489,9 @@ class TestGroupBotKeyword:
             pytest.param("delete_last_one", 0, True, "尝试删除最后一条警告语拦截", id="尝试删除最后一条警告语拦截"),
         ],
     )
-    def test_group_bot_keyword_delete_warning_msg(self, action: str, target_index: int, is_confirm: bool, id_title: str):
+    def test_group_bot_keyword_delete_warning_msg(
+        self, action: str, target_index: int, is_confirm: bool, id_title: str
+    ) -> None:
         """验证删除自定义警告语的功能：覆盖删除确认生效、删除取消回退以及删除最后一条的业务拦截校验"""
         with allure.step("1. 确保进入群助手禁发关键词配置页并打开警告语面板"):
             self._ensure_in_keyword_config_page()
@@ -509,8 +514,8 @@ class TestGroupBotKeyword:
         with allure.step(f"4. 执行操作: {'确认' if is_confirm else '取消'} 并校验结果"):
             if action == "delete_last_one":
                 self.botS.click_custom_warning_msg_confirm_btn()
-                warning_toast = self.botS.get_toast()
-                check.is_true("至少保留一条警告语" in warning_toast, f"未触发最后一条警告语拦截Toast，实际为: {warning_toast}")
+                has_toast = self.botS.verify_toast_exist("至少保留一条警告语")
+                check.is_true(has_toast, "未触发最后一条警告语拦截Toast: 至少保留一条警告语")
                 
             elif not is_confirm:
                 self.botS.click_custom_warning_msg_cancel_btn()

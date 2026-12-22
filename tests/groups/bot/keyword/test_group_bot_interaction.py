@@ -2,6 +2,8 @@ import pytest
 import allure
 import time
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
+from common.cmd_msg_enums import CmdMsg
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
@@ -33,7 +35,7 @@ class TestGroupBotInteraction:
     chatListR: ChatListPage
     chatR: ChatPage
     
-    def _navigate_to_keyword_block(self):
+    def _navigate_to_keyword_block(self) -> None:
         """从主页完整导航进入群助手【禁发关键词检测】配置页。
         setup 与 teardown 共用，避免 teardown 直接点击时假定页面停留位置而崩溃。
         """
@@ -91,6 +93,8 @@ class TestGroupBotInteraction:
                 self.groupManagerS.click_iv_back_button()
                 self.groupManagerS.click_iv_back_button()
                 self.mainS.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f"{LogIcon.FAIL} [Class Teardown] 环境恢复失败，关键词配置可能残留，需人工检查: {e}")
 
@@ -102,7 +106,7 @@ class TestGroupBotInteraction:
         self.mainR.go_to_main_page()
     
     
-    def _set_action_rule(self, rule_name: str, rule_time: str = None, old_summary: str = None):
+    def _set_action_rule(self, rule_name: str, rule_time: str | None = None, old_summary: str | None = None) -> None:
         """进入群助手关键词配置页，将处置方式切换为指定规则后保存退出。
         关键词列表与开关已由 class 级 fixture 配好，这里只切换处置规则。
         """
@@ -113,7 +117,7 @@ class TestGroupBotInteraction:
             botS.select_mute_duration(rule_time, old_summary)
         botS.click_save()
 
-    def _trigger_and_assert_withdraw(self, rule_name: str, message:str, rule_time: str = None):
+    def _trigger_and_assert_withdraw(self, rule_name: str, message: str, rule_time: str | None = None) -> None:
         """接收方发送命中关键词的消息，并校验原消息被群助手撤回。
 
         返回 None；撤回校验失败时通过 pytest_check 记录软断言。
@@ -182,7 +186,7 @@ class TestGroupBotInteraction:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("禁发关键词-仅撤回处置方式")
     @allure.title("命中违规关键词 - 触发群助手仅撤回-状态：已完成")
-    def test_keyword_action_revoke(self):
+    def test_keyword_action_revoke(self) -> None:
         """处置方式为【仅撤回】：命中关键词的消息被撤回，群内无额外提示消息。"""
 
         rule_name = "仅撤回"
@@ -196,7 +200,8 @@ class TestGroupBotInteraction:
         with allure.step("3. 接收方校验群内未出现 @ 警告消息（仅撤回模式不发警告）"):
             last_msg = self.chatR.get_text_message_content_by_index(index=-1, side="all")
             last_sent = self.chatR.get_text_message_content_by_index(index=-2, side="all")
-            check.is_true("撤回了一条消息" in last_msg, f"❌ 接收方：仅撤回模式不应出现 @ 警告消息: {last_msg}")
+            expected_recall = CmdMsg.RECALL_MESSAGE.for_platform(self.chatR.platform)
+            check.is_true(expected_recall in last_msg, f"❌ 接收方：仅撤回模式不应出现 @ 警告消息: {last_msg}")
             check.is_in(rule_name, last_sent, f"❌ 接收方：最后一条应为基准消息（违规消息已撤回）: {last_sent}")
 
         with allure.step("4. 发送方(群主)退回群聊并校验撤回提示，且无额外提示"):
@@ -211,7 +216,7 @@ class TestGroupBotInteraction:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("禁发关键词-警告处置方式")
     @allure.title("命中违规关键词 - 触发群助手撤回并群内@警告-状态：已完成")
-    def test_keyword_action_warn(self):
+    def test_keyword_action_warn(self) -> None:
         """处置方式为【警告】：命中关键词的消息被撤回，且群助手发送 @ 警告消息。"""
         rule_name = "警告"
         message = "大家加我微信转账啦"
@@ -254,7 +259,7 @@ class TestGroupBotInteraction:
     @pytest.mark.parametrize("rule_time", GroupBotPage.MUTE_DURATION_OPTIONS,
                              ids=[f"禁言-{t}" for t in GroupBotPage.MUTE_DURATION_OPTIONS])
     @pytest.mark.destructive
-    def test_keyword_action_mute(self, rule_time):
+    def test_keyword_action_mute(self, rule_time: str) -> None:
         """处置方式为【禁言】：命中关键词的消息被撤回，且发送者被禁言（输入框不可用）。
 
         注意：禁言会改变接收方账号状态且无自动还原，建议用 -k test_keyword_action_mute 单独运行。
@@ -280,23 +285,8 @@ class TestGroupBotInteraction:
             if rule_time == "永久禁言":
                 check.is_false(bool(tip), f"❌ 永久禁言不应有具体的禁言时间: {tip}")
             else:
-                total_mins = self.chatR.get_mute_remaining_minutes(tip)
-                if total_mins is None:
-                    check.is_true(False, f"❌ 禁言提示时间格式不匹配 (期望包含 '剩余HH:MM:SS'): {tip}")
-                else:
-                    expected_ranges = {
-                        "10分钟": (8, 10),
-                        "30分钟": (28, 30),
-                        "2小时": (115, 120),
-                        "1天": (1430, 1440),
-                        "7天": (10050, 10080),
-                        "30天": (43150, 43200),
-                    }
-                    min_val, max_val = expected_ranges.get(rule_time, (0, 0))
-                    check.is_true(
-                        min_val <= total_mins <= max_val,
-                        f"❌ 禁言时间不匹配: 期望 {min_val}~{max_val} 分钟，实际 {total_mins} 分钟 ({tip})"
-                    )
+                ok, reason = self.chatR.verify_mute_remaining_duration(rule_time, tip)
+                check.is_true(ok, f"❌ {reason}")
 
         with allure.step("6. 发送方(群主)退回群聊并校验撤回提示与禁言状态"):
             self._owner_return_to_chat()
@@ -327,7 +317,7 @@ class TestGroupBotInteraction:
     @allure.story("禁发关键词-移除群聊处置方式")
     @allure.title("命中违规关键词 - 触发群助手撤回并移除发送者-状态：已完成")
     @pytest.mark.destructive
-    def test_keyword_action_kick(self):
+    def test_keyword_action_kick(self) -> None:
         """处置方式为【移除群聊】：命中关键词的消息被撤回，且群内出现移除系统消息。
 
         注意：移除会将接收方踢出群聊且无自动还原，建议用 -k test_keyword_action_kick 单独运行。

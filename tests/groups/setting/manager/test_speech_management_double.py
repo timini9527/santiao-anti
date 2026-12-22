@@ -2,6 +2,7 @@ import pytest
 import allure
 import time
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
@@ -91,6 +92,8 @@ class TestSpeechManagementDouble:
         with allure.step('-> [环境清理] 复原发言管理开关与成员角色，双端安全返回主页'):
             try:
                 self._safe_reset_group_manager_env()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 环境复原过程出现可忽略异常: {e}')
             finally:
@@ -174,12 +177,16 @@ class TestSpeechManagementDouble:
             self.groupManagerS.click_speech_management()
             self.groupBotS.toggle_speech_manage_switch(enable=False)
             self.groupBotS.click_save()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f"{LogIcon.WARN} 发言管理总开关重置异常: {e}")
 
         if getattr(self, '_is_admin_assigned', False):
             try:
                 self._remove_admin(PRIVATE_USER1.name)
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f"{LogIcon.WARN} 管理员身份清理异常: {e}")
 
@@ -204,7 +211,7 @@ class TestSpeechManagementDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('场景1：普通成员受限拦截')
     @allure.title('【普通成员拦截】群主开启全部限制后普通成员主动发送与长按传播全量拦截校验-状态：已完成')
-    def test_member_speech_restrictions_blocked(self):
+    def test_member_speech_restrictions_blocked(self) -> None:
         """场景 1：普通成员全量受限拦截（高效批量校验）
         业务规则基线验证：群主一次性开启所有发言限制后，普通成员发起文本、表情、语音、面板扩展功能以及长按菜单传播全部被系统拦截。
         全量覆盖 14 类限制项：
@@ -218,23 +225,23 @@ class TestSpeechManagementDouble:
         with allure.step('2. 接收端（普通成员）依次发起各类交互，软断言校验被系统拦截'):
             with allure.step('2.1 校验【文本】发送拦截'):
                 self.chatR.send_message("普通成员文本拦截测试")
-                toast = self.chatR.get_toast()
-                check.is_true("本群已开启禁止发送文本/emoji" in toast, f"❌ 【文本】拦截Toast不符合预期: '{toast}'")
+                has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送文本/emoji")
+                check.is_true(has_toast, "❌ 【文本】未捕获到预期拦截提示: 本群已开启禁止发送文本/emoji")
                 self.chatR.clear_input_text()
 
             with allure.step('2.2 校验【表情】发送拦截'):
                 self.chatR.click_emoji_button()
                 self.emojiPageR.sent_emoji(emoji_type="first")
                 self.chatR.click_send_button()
-                toast = self.chatR.get_toast()
-                check.is_true("本群已开启禁止发送文本/emoji" in toast, f"❌ 【表情】拦截Toast不符合预期: '{toast}'")
+                has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送文本/emoji")
+                check.is_true(has_toast, "❌ 【表情】未捕获到预期拦截提示: 本群已开启禁止发送文本/emoji")
                 self.chatR.clear_input_text()
 
             with allure.step('2.3 校验【语音】发送拦截'):
                 self.chatR.click_voice_button()
                 self.voicePageR.click_voice_press_button()
-                toast = self.chatR.get_toast()
-                check.is_true("本群已开启禁止发送语音" in toast, f"❌ 【语音】拦截Toast不符合预期: '{toast}'")
+                has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送语音")
+                check.is_true(has_toast, "❌ 【语音】未捕获到预期拦截提示: 本群已开启禁止发送语音")
 
             with allure.step('2.4 展开扩展面板，依次校验面板直点6大功能项拦截'):
                 self.chatR.click_add_button()
@@ -249,8 +256,8 @@ class TestSpeechManagementDouble:
                 for item_name, expected_toast in direct_panel_items:
                     with allure.step(f'校验面板项【{item_name}】拦截'):
                         self.panelR.click_panel_function_tab(item_name)
-                        toast = self.chatR.get_toast()
-                        check.is_true(expected_toast in toast, f"❌ 开启限制后【{item_name}】未捕获到预期拦截提示，实际 Toast: '{toast}'")
+                        has_toast = self.chatR.verify_toast_exist(expected_toast)
+                        check.is_true(has_toast, f"❌ 开启限制后【{item_name}】未捕获到预期拦截提示: '{expected_toast}'")
 
             with allure.step('2.5 校验通过【收藏】发送被系统拦截（防绕过）'):
                 self.collectionR.open_panel_enter_collection_page()
@@ -258,14 +265,14 @@ class TestSpeechManagementDouble:
                     self.collectionR.get_collection_text_and_click(index=0)
                     if self.collectionR.wait_for_send_collection_panel(timeout=3):
                         self.collectionR.click_send_collection_panel_send()
-                toast = self.chatR.get_toast()
+                toast = self.chatR.get_toast(expected_toast="本群已开启禁止发送")
                 allowed_toasts = ["本群已开启禁止发送文本/emoji", "本群已开启禁止发送图片/拍照/视频"]
                 check.is_true(any(kw in toast for kw in allowed_toasts), f"❌ 发送收藏后未捕获到预期拦截提示，实际 Toast: '{toast}'")
 
             with allure.step('2.6 校验【发送文件】真实选择并发送被系统拦截'):
                 self.filePageR.open_panel_enter_file_page()
-                toast = self.chatR.get_toast()
-                check.is_true("本群已开启禁止发送文件" in toast, f"❌ 发送文件后未捕获到预期拦截提示，实际 Toast: '{toast}'")
+                has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送文件")
+                check.is_true(has_toast, "❌ 发送文件后未捕获到预期拦截提示: 本群已开启禁止发送文件")
                 self.chatR.click_add_button()
 
             with allure.step('2.7 校验消息二次传播扩散限制：长按群内消息【复制/转发/收藏】被系统拦截'):
@@ -275,8 +282,8 @@ class TestSpeechManagementDouble:
                 with allure.step('2.7.1 校验【禁止复制群内消息】拦截'):
                     self.longPressR.long_press_last_message(msg_type='text')
                     self.longPressR.click_copy()
-                    toast = self.chatR.get_toast()
-                    check.is_true("禁止复制群内消息" in toast, f"❌ 【复制】拦截提示不符合预期: '{toast}'")
+                    has_toast = self.chatR.verify_toast_exist("禁止复制群内消息")
+                    check.is_true(has_toast, "❌ 【复制】未捕获到预期拦截提示: 禁止复制群内消息")
                     time.sleep(0.3)
 
                 with allure.step('2.7.2 校验【禁止转发群内消息】生效：长按菜单不展示【转发】按钮'):
@@ -289,8 +296,8 @@ class TestSpeechManagementDouble:
                     has_fav = self.longPressR.get_menu_item_status("收藏")
                     if has_fav:
                         self.longPressR.click_favorite()
-                        toast = self.chatR.get_toast()
-                        check.is_true("本群已开启禁止保存/收藏群内消息" in toast, f"❌ 【收藏/保存】拦截提示不符合预期: '{toast}'")
+                        has_toast = self.chatR.verify_toast_exist("本群已开启禁止保存/收藏群内消息")
+                        check.is_true(has_toast, "❌ 【收藏/保存】未捕获到预期拦截提示: 本群已开启禁止保存/收藏群内消息")
                     else:
                         logger.info(f"{LogIcon.SUCCESS} 开启限制后长按菜单未展示【收藏】入口，符合隐式权限拦截规则")
 
@@ -309,7 +316,7 @@ class TestSpeechManagementDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('场景2：管理员白名单豁免校验')
     @allure.title('【管理员豁免】群主开启发言限制后管理员发送消息不受限制放行校验-状态：已完成')
-    def test_admin_speech_restrictions_exemption(self):
+    def test_admin_speech_restrictions_exemption(self) -> None:
         """场景 2：管理员白名单豁免校验
         核心业务规则验证：“发言管理中，有些限制群主和管理员不受限制，只会限制普通成员”。
         群主开启限制后，将普通成员提权为管理员；管理员在群内发送消息畅通无阻，消息正常上屏。
@@ -328,15 +335,15 @@ class TestSpeechManagementDouble:
         with allure.step('3. 接收端（已是管理员）校验基础消息与扩展面板特权双向放行'):
             with allure.step('3.1 校验基础文本发送放行（无拦截Toast且正常上屏）'):
                 self.chatR.send_message(test_msg)
-                toast = self.chatR.get_toast(timeout=1)
-                check.is_true("本群已开启禁止发送文本/emoji" not in toast, f"❌ 管理员发送文本被异常拦截: '{toast}'")
+                blocked = self.chatR.verify_toast_exist("本群已开启禁止发送文本/emoji", timeout=1)
+                check.is_false(blocked, "❌ 管理员发送文本被异常拦截")
                 self._assert_last_message_text(self.chatR, test_msg, "管理员")
 
             with allure.step('3.2 校验扩展面板直点功能放行（音视频通话/群会议不被拦截）'):
                 self.chatR.click_add_button()
                 self.panelR.click_panel_function_tab("群会议")
-                panel_toast = self.chatR.get_toast(timeout=1)
-                check.is_true("本群已开启禁止发起/参与音视频通话" not in panel_toast, f"❌ 管理员点击群会议被异常拦截: '{panel_toast}'")
+                blocked_panel = self.chatR.verify_toast_exist("本群已开启禁止发起/参与音视频通话", timeout=1)
+                check.is_false(blocked_panel, "❌ 管理员点击群会议被异常拦截")
                 self.chatR.back_to_chat_page()
                 
         with allure.step('4. 群主端移除管理员身份并退回群管理'):
@@ -347,7 +354,7 @@ class TestSpeechManagementDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('场景3：身份降级即时受限校验')
     @allure.title('【身份降级即时受限】管理员被撤职降为普通成员后发言限制立即生效校验-状态：已完成')
-    def test_admin_demotion_instant_restriction(self):
+    def test_admin_demotion_instant_restriction(self) -> None:
         """场景 3：身份降级即时受限校验
         验证权限动态变更与即时生效：
         成员原为管理员时发言豁免，群主将其撤职降为普通成员后，发言限制立即生效，发送消息立即被拦截。
@@ -364,8 +371,8 @@ class TestSpeechManagementDouble:
 
         with allure.step('3. 接收端以管理员身份发言，确认豁免正常放行'):
             self.chatR.send_message(exempt_msg)
-            toast = self.chatR.get_toast()
-            check.is_true(expected_toast not in toast, f"❌ 管理员身份期发言被异常拦截: '{toast}'")
+            blocked = self.chatR.verify_toast_exist(expected_toast, timeout=1)
+            check.is_false(blocked, "❌ 管理员身份期发言被异常拦截")
             self._assert_last_message_text(self.chatR, exempt_msg, "管理员")
 
         with allure.step('4. 群主端撤销接收端管理员身份（降级为普通成员）并退回群管理'):
@@ -373,15 +380,15 @@ class TestSpeechManagementDouble:
 
         with allure.step('5. 降级后的接收端再次发送消息，校验发言限制立即生效拦截'):
             self.chatR.send_message(blocked_msg)
-            toast = self.chatR.get_toast()
-            check.is_true(expected_toast in toast, f"❌ 降级为普通成员后未触发预期发言拦截提示，实际 Toast: '{toast}'")
+            has_toast = self.chatR.verify_toast_exist(expected_toast)
+            check.is_true(has_toast, f"❌ 降级为普通成员后未触发预期发言拦截提示: '{expected_toast}'")
 
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('场景4：群主超级特权自发校验')
     @allure.title('【群主超级特权】开启发言限制后群主自身发消息畅通无阻校验-状态：已完成')
-    def test_owner_speech_restrictions_exemption(self):
+    def test_owner_speech_restrictions_exemption(self) -> None:
         """场景 4：群主超级特权自发校验
         核心业务规则验证：群主拥有最高超级特权，开启发言限制后自身发消息畅通无阻，消息正常上屏并同步至接收端。
         """
@@ -396,8 +403,8 @@ class TestSpeechManagementDouble:
             self.chatS.send_message(owner_msg)
 
         with allure.step('3. 校验群主端自身消息正常发出并上屏，且无拦截提示'):
-            toast = self.chatS.get_toast()
-            check.is_true(blocked_toast not in toast, f"❌ 群主自发消息异常触发发言拦截: '{toast}'")
+            blocked = self.chatS.verify_toast_exist(blocked_toast, timeout=1)
+            check.is_false(blocked, "❌ 群主自发消息异常触发发言拦截")
             self._assert_last_message_text(self.chatS, owner_msg, "群主端", msg_type='text')
 
         with allure.step('4. 校验接收端正常接收群主发出的消息'):
@@ -408,7 +415,7 @@ class TestSpeechManagementDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('场景5：总开关一键放行校验')
     @allure.title('【总开关一键放行】子项开启但总开关关闭时普通成员正常发言放行校验-状态：已完成')
-    def test_speech_manage_master_switch_bypass(self):
+    def test_speech_manage_master_switch_bypass(self) -> None:
         """场景 5：总开关一键放行校验
         验证发言管理总开关具有全局“一票否决/一票放行”控制力：
         子项（如文本限制）开关虽处于打开状态，但只要【发言管理】总开关处于关闭状态，限制规则不生效，普通成员发言畅通无阻。
@@ -423,6 +430,6 @@ class TestSpeechManagementDouble:
             self.chatR.send_message(test_msg)
 
         with allure.step('3. 校验总开关关闭时普通成员消息正常上屏，不受子项限制拦截'):
-            toast = self.chatR.get_toast(timeout=1)
-            check.is_true(blocked_toast not in toast, f"❌ 总开关关闭时发言被异常拦截，实际 Toast: '{toast}'")
+            blocked = self.chatR.verify_toast_exist(blocked_toast, timeout=1)
+            check.is_false(blocked, "❌ 总开关关闭时发言被异常拦截")
             self._assert_last_message_text(self.chatR, test_msg, "普通成员", msg_type='text')

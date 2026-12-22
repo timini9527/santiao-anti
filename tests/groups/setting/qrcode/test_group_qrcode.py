@@ -1,11 +1,9 @@
 import pytest
 import allure
 import pytest_check as check
-from datetime import datetime, timedelta
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
-from pages.home.home_page import HomePage
-from pages.groups.create.group_create_page import GroupCreatePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.setting.qrcode.group_qrcode_page import GroupQrCodePage
 from pages.chat.core.chat_page import ChatPage
@@ -23,8 +21,6 @@ class TestGroupQrCode:
     def setup_method(self, request, driver_sender):
         """初始化页面对象并在用例结束时自动返回首页"""
         self.mainPage = MainPage(driver_sender)
-        self.homePage = HomePage(driver_sender)
-        self.groupCreatePage = GroupCreatePage(driver_sender)
         self.groupSettingPage = GroupSettingPage(driver_sender)
         self.groupQrCodePage = GroupQrCodePage(driver_sender)
         self.chatPage = ChatPage(driver_sender)
@@ -39,7 +35,8 @@ class TestGroupQrCode:
                 logger.info(f'{LogIcon.SETUP} 二维码修改最后一个分支执行完毕，开始清理返回主页')
                 try:
                     self.mainPage.go_to_main_page()
-                    self.__class__._enter_group_setting_state = False
+                except FATAL_DRIVER_EXCEPTIONS:
+                    raise
                 except Exception as e:
                     logger.error(f'{LogIcon.FAIL} Teardown 失败，未能返回首页: {e}')
             else:
@@ -47,6 +44,8 @@ class TestGroupQrCode:
         else:
             try:
                 self.mainPage.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.error(f'{LogIcon.FAIL} Teardown 失败，未能返回首页: {e}')
 
@@ -57,54 +56,27 @@ class TestGroupQrCode:
         try:
             self._ensure_on_qrcode_page()
             current_validity = self.groupQrCodePage.get_validity_text()
-            now = datetime.now()
-            expire_time = now + timedelta(days=7)
-            expected_month_day = f'{expire_time.month}月{expire_time.day}日'
-            expected_month_day_alt = f'{expire_time.month}月{expire_time.day}日前'
-            is_7d = expected_month_day in current_validity or expected_month_day_alt in current_validity
+            is_7d, _ = self.groupQrCodePage.verify_validity_text('7d', current_validity)
             if not is_7d:
                 self.groupQrCodePage.click_change_date_row()
                 self.groupQrCodePage.select_validity_option('7d')
                 logger.info(f'{LogIcon.SETUP} 成功将群二维码有效期恢复为默认的 7天')
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception as e:
             logger.warning(f'{LogIcon.WARN} 恢复群二维码有效期环境失败: {e}')
 
-    def _enter_group(self):
+    def _enter_group(self) -> None:
         """进入群聊"""
         self.chatListPage.enter_chat(GROUP_STRATEGY.name)
-    _enter_group_setting_state = False
 
-    def _enter_group_setting(self):
-        """进入群聊设置"""
-        if self.__class__._enter_group_setting_state:
-            logger.info(f'{LogIcon.SUCCESS} 群聊设置已进入，无需再次进入')
-            return
-        with allure.step('1. 进入临时群'):
-            self._enter_group()
-        with allure.step('2. 进入群设置，并点击群二维码'):
-            self.chatPage.click_more_button()
-            self.groupSettingPage.wait_for_setting_page_load()
-            self.groupSettingPage.click_group_qr_code()
-            self.groupQrCodePage.wait_for_qrcode_page_load()
-            self.__class__._enter_group_setting_state = True
-
-    def _create_temp_group(self, friend_list):
-        """内部辅助方法：快速创建一个用于测试的临时群聊"""
-        with allure.step('-> [前置准备] 在首页发起群聊创建临时群'):
-            self.homePage.click_add_button()
-            self.homePage.click_start_group_chat()
-            self.contactSelectPage.wait_for_contact_and_group_select_page_load()
-            for contact in friend_list:
-                self.contactSelectPage.click_contact_by_name(contact)
-            self.contactSelectPage.click_action_button()
-            self.chatPage.wait_banner_message_disappear()
-            self.chatPage.wait_for_chat_page_load()
-
-    def _ensure_on_qrcode_page(self):
+    def _ensure_on_qrcode_page(self) -> None:
         """确保当前处于群二维码页面，如不在则重新导航进入"""
         try:
             if self.groupQrCodePage.wait_for_qrcode_page_load(timeout=2):
                 return
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
         logger.info(f'{LogIcon.ACTION} 当前不在群二维码页面，正在重新导航进入...')
@@ -115,57 +87,20 @@ class TestGroupQrCode:
         self.groupSettingPage.click_group_qr_code()
         self.groupQrCodePage.wait_for_qrcode_page_load()
 
-    def _verify_validity_text(self, validity_type: str, validity_text: str):
-        """验证二维码有效期文本是否符合预期"""
-        logger.info(f"{LogIcon.FIND} 验证有效期文本: '{validity_text}', 预期类型: '{validity_type}'")
-        if validity_type == 'forever':
-            check.is_true('永久' in validity_text, f"❌ 有效期文本 '{validity_text}' 中未包含 '永久'")
-            return
-        now = datetime.now()
-        if validity_type == '30m':
-            expire_time = now + timedelta(minutes=30)
-        elif validity_type == '2h':
-            expire_time = now + timedelta(hours=2)
-        elif validity_type == '24h':
-            expire_time = now + timedelta(days=1)
-        elif validity_type == '7d':
-            expire_time = now + timedelta(days=7)
-        elif validity_type == '30d':
-            expire_time = now + timedelta(days=30)
-        elif validity_type == '90d':
-            expire_time = now + timedelta(days=90)
-        else:
-            raise ValueError(f'未知有效期类型: {validity_type}')
-        expected_month_day = f'{expire_time.month}月{expire_time.day}日'
-        expected_month_day_alt = f'{expire_time.month}月{expire_time.day}日前'
-        month_day_matched = expected_month_day in validity_text or expected_month_day_alt in validity_text
-        check.is_true(month_day_matched, f"❌ 月份和日期 '{expire_time.month}月{expire_time.day}日' 不在有效期文案 '{validity_text}' 中")
-        if validity_type in ['30m', '2h', '24h']:
-            hour = expire_time.hour
-            minute = expire_time.minute
-            possible_minutes = [minute, (minute - 1) % 60, (minute + 1) % 60]
-            time_matched = False
-            for p_m in possible_minutes:
-                pattern1 = f'{hour:02d}:{p_m:02d}'
-                pattern2 = f'{hour}:{p_m:02d}'
-                if pattern1 in validity_text or pattern2 in validity_text:
-                    time_matched = True
-                    break
-            check.is_true(time_matched, f"❌ 时间 '{hour:02d}:{minute:02d}' 不在有效期文案 '{validity_text}' 中")
-
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群二维码功能')
     @allure.title('保存与分享群二维码功能-状态：已完成')
-    def test_group_qrcode_save_and_share(self):
+    def test_group_qrcode_save_and_share(self) -> None:
+        """校验群二维码页面渲染、保存到本地相册以及分享至群聊后识别二维码内容。"""
         with allure.step('1. 进入临时群'):
             self._enter_group()
             group_name = self.chatPage.get_group_name()
         with allure.step('2. 进入群设置，并点击群二维码'):
             self.chatPage.click_more_button()
-            self.groupSettingPage.wait_for_setting_page_load()
+            assert self.groupSettingPage.wait_for_setting_page_load(timeout=8), '❌ 未能进入群设置页面'
             self.groupSettingPage.click_group_qr_code()
-            self.groupQrCodePage.wait_for_qrcode_page_load()
+            assert self.groupQrCodePage.wait_for_qrcode_page_load(timeout=8), '❌ 未能进入群二维码页面'
         with allure.step('3. 校验群二维码页面基础元素渲染是否正确'):
             check.is_true(self.groupQrCodePage.is_qr_card_layout_visible(), '❌ 二维码卡片布局不可见')
             check.is_true(self.groupQrCodePage.is_group_header_visible(), '❌ 群头像未显示')
@@ -174,16 +109,16 @@ class TestGroupQrCode:
             check.equal(group_name_on_card, group_name, '❌ 二维码卡片上显示的群名称与当前群聊不一致')
         with allure.step('4. 测试保存群二维码到本地'):
             self.groupQrCodePage.click_save_qrcode()
-            toast = self.groupQrCodePage.get_toast()
-            check.is_in(ToastMsg.SAVED_TO_ALBUM, toast, '❌ 保存二维码的提示信息有误')
+            saved_ok = self.groupQrCodePage.verify_toast_exist(ToastMsg.SAVED_TO_ALBUM)
+            check.is_true(saved_ok, '❌ 保存二维码后未检测到保存到相册提示')
             group_name_after_share = self.groupQrCodePage.get_group_name()
             check.is_in(group_name, group_name_after_share, '❌ 分享群二维码后，群名称不一致')
         with allure.step('5. 测试分享群二维码功能'):
             self.groupQrCodePage.click_share_qrcode()
             self.contactSelectPage.click_contact_by_name(name=GROUP_STRATEGY.name, select_type='share')
             self.contactSelectPage.click_action_button()
-            toast = self.groupQrCodePage.get_toast(expected_toast=ToastMsg.SEND_SUCCESS)
-            check.is_true(toast, '❌ 分享二维码的提示信息有误')
+            send_ok = self.groupQrCodePage.verify_toast_exist(ToastMsg.SEND_SUCCESS)
+            check.is_true(send_ok, '❌ 分享二维码后未检测到发送成功提示')
         with allure.step('6. 回到消息列表进入群聊'):
             self.mainPage.go_to_main_page()
             self._enter_group()
@@ -192,30 +127,34 @@ class TestGroupQrCode:
             image_data = self.groupQrCodePage.get_image_data()
             check.is_in(group_name, image_data, '❌ 群聊消息列表最后一条消息不是邀请二维码')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群二维码功能')
     @allure.title('更改群二维码有效期功能-状态：已完成')
     @pytest.mark.parametrize('validity_type, validity_text', [pytest.param('30m', '30分钟', id='30分钟'), pytest.param('2h', '2小时', id='2小时'), pytest.param('24h', '24小时', id='24小时'), pytest.param('7d', '7天', id='7天'), pytest.param('30d', '30天', id='30天'), pytest.param('90d', '90天', id='90天'), pytest.param('forever', '永久', id='永久')])
     @pytest.mark.usefixtures('restore_qrcode_validity')
-    def test_group_qrcode_change_validity(self, validity_type, validity_text):
+    def test_group_qrcode_change_validity(self, validity_type: str, validity_text: str) -> None:
         """测试更改群二维码有效截止日期"""
-        with allure.step('1. 进入群聊设置'):
-            self._enter_group_setting()
+        with allure.step('1. 进入群聊二维码页面'):
+            self._ensure_on_qrcode_page()
         with allure.step('2. 获取更改前的二维码有效期截止文案（默认为 7 天）'):
             initial_validity_text = self.groupQrCodePage.get_validity_text()
-            self._verify_validity_text(validity_type='7d', validity_text=initial_validity_text)
+            ok_init, reason_init = self.groupQrCodePage.verify_validity_text('7d', initial_validity_text)
+            check.is_true(ok_init, f'❌ {reason_init}')
         with allure.step(f'3. 点击修改有效期入口，选择 {validity_text}'):
             self.groupQrCodePage.click_change_date_row()
             self.groupQrCodePage.select_validity_option(validity_type)
             validity_text_new = self.groupQrCodePage.get_validity_text()
-            self._verify_validity_text(validity_type=validity_type, validity_text=validity_text_new)
+            ok_new, reason_new = self.groupQrCodePage.verify_validity_text(validity_type, validity_text_new)
+            check.is_true(ok_new, f'❌ {reason_new}')
+
 
     @allure.story('群二维码功能')
     @allure.title('识别过期群二维码失效提示校验-状态：未完成')
-    @allure.severity('Critical')
+    @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.skip(reason='等待后端接口')
-    def test_expired_qrcode_tips(self):
+    def test_expired_qrcode_tips(self) -> None:
         with allure.step('1. 生成并分享一个 30分钟 有效期的群二维码'):
             self._enter_group()
             self.chatPage.click_more_button()

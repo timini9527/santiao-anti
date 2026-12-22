@@ -148,6 +148,12 @@ class ChatPage(BasePage):
         cleaned_name = re.sub(r"\s*\(\d+\)", "", group_name).strip()
         logger.info(f"{LogIcon.ACTION} 获取群聊名称: '{group_name}' -> '{cleaned_name}'")
         return cleaned_name
+
+    # 聊天信息-获取用于会话列表局部匹配的群名称前缀
+    def get_group_session_keyword(self) -> str:
+        """获取用于会话列表局部搜索匹配的群名称前缀（去除括号人数及中英文省略号截断尾部）"""
+        name = self.get_group_name() or ""
+        return name.split("...")[0].split("…")[0].strip()
    
     # 聊天信息-获取群聊人数并过滤括号
     def get_group_number_count(self) -> Optional[int]:
@@ -598,6 +604,40 @@ class ChatPage(BasePage):
             h, m, s = int(match.group(1)), int(match.group(2)), int(match.group(3))
             return round((h * 3600 + m * 60 + s) / 60)
         return None
+
+    # 聊天输入-校验被禁言剩余倒计时是否与预期时长匹配
+    def verify_mute_remaining_duration(self, duration: str, disable_tip_time: Optional[str] = None) -> tuple[bool, str]:
+        """
+        解析并校验禁言剩余倒计时文案是否落在预期时长区间内。
+        :param duration: 禁言时长文案（如 '10分钟'/'30分钟'/'2小时'/'1天'/'24小时'/'3天'/'7天'/'30天'）
+        :param disable_tip_time: 原始禁言倒计时文案；传入 None 时自动从当前页面读取
+        :return: (是否校验通过, 校验说明)
+        """
+        expected_ranges: dict[str, tuple[int, int]] = {
+            "10分钟": (8, 10),
+            "30分钟": (28, 30),
+            "2小时": (115, 120),
+            "1天": (1430, 1440),
+            "24小时": (1420, 1440),
+            "3天": (4310, 4320),
+            "7天": (10050, 10080),
+            "30天": (43150, 43200),
+        }
+        if duration not in expected_ranges:
+            return False, f"不支持的禁言时长配置: {duration!r}"
+
+        tip_text = disable_tip_time
+        if tip_text is None:
+            _, tip_text = self.get_input_disabled_info()
+
+        total_mins = self.get_mute_remaining_minutes(tip_text)
+        if total_mins is None:
+            return False, f"禁言提示时间格式不匹配 (期望包含 '剩余HH:MM:SS'): {tip_text}"
+
+        min_val, max_val = expected_ranges[duration]
+        if not (min_val <= total_mins <= max_val):
+            return False, f"禁言时间不匹配: 期望 {min_val}~{max_val} 分钟，实际 {total_mins} 分钟 ({tip_text})"
+        return True, f"禁言时间匹配: {total_mins} 分钟 ({tip_text})"
 
 
     # ==============================================================================

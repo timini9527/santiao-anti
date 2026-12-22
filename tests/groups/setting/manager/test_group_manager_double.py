@@ -2,10 +2,10 @@ import pytest
 import allure
 import time
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
-from pages.groups.create.group_create_page import GroupCreatePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.setting.manager.group_manager_page import GroupManagerPage
 from pages.chat.core.chat_page import ChatPage
@@ -14,6 +14,7 @@ from pages.common.contact_select_page import ContactSelectPage
 from pages.friend.profile.contact_detail_page import ContactDetailPage
 from pages.friend.add_friend.add_friend_page import AddFriendPage
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER2, PRIVATE_USER3, GROUP_STRATEGY
+from common.cmd_msg_enums import CmdMsg
 from common.toast_enums import ToastMsg
 
 @allure.epic('IM核心功能测试')
@@ -86,7 +87,7 @@ class TestGroupManagerDouble:
         else:
             self._run_env_teardown()
 
-    def _run_env_setup(self, auto_enter_manager: bool = True):
+    def _run_env_setup(self, auto_enter_manager: bool = True) -> None:
         """执行发送端和接收端进群及群管理的前置流程"""
         with allure.step('-> [前置准备] 发送端(群主)进入指定群聊'):
             self.chatListS.enter_chat(GROUP_STRATEGY.name)
@@ -99,16 +100,18 @@ class TestGroupManagerDouble:
         else:
             logger.info(f"{LogIcon.ACTION} 当前用例配置为不自动进入群管理页面，发送端(群主)保持停留在群聊聊天界面")
 
-    def _run_env_teardown(self):
+    def _run_env_teardown(self) -> None:
         """执行双端返回首页的清理流程"""
         with allure.step('-> [环境清理] 双端返回首页'):
             try:
                 self.mainS.go_to_main_page()
                 self.mainR.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 双端返回首页失败: {e}')
 
-    def _enter_group_manager_sender(self):
+    def _enter_group_manager_sender(self) -> None:
         """内部辅助：发送端(群主)进入该群【群管理】页面"""
         with allure.step('-> [前置准备] 发送端(群主)进入该群【群管理】页面'):
             self.chatS.click_more_button()
@@ -116,7 +119,7 @@ class TestGroupManagerDouble:
             self.groupSettingS.click_group_manager()
             self.groupManagerS.wait_for_group_manager_page_load()
 
-    def _enter_group_manager_receiver(self):
+    def _enter_group_manager_receiver(self) -> None:
         """内部辅助：接收端进入聊天页面"""
         with allure.step('-> [前置准备] 接收端(普通成员)进入指定群聊聊天界面'):
             self.chatR.click_more_button()
@@ -146,7 +149,7 @@ class TestGroupManagerDouble:
                     self._remove_admin_permission()
                     self.__class__._admin_assigned = False
 
-    def _assign_admin_permission(self):
+    def _assign_admin_permission(self) -> None:
         """前置辅助：群主分配管理员权限并开启所有开关（若已是管理员则跳过添加）"""
         with allure.step('-> [前置准备] 群主分配管理员权限并全开'):
             self.groupManagerS.click_administrators()
@@ -163,7 +166,7 @@ class TestGroupManagerDouble:
                 member_names = self.groupManagerS.get_member_names()
                 check.is_in(PRIVATE_USER1.name, member_names, '❌ 群主端管理员列表未显示新增的管理员')
 
-    def _remove_admin_permission(self):
+    def _remove_admin_permission(self) -> None:
         """后置辅助：群主从管理员列表移除该成员"""
         with allure.step('-> [环境清理] 群主从管理员列表移除该成员并校验降级'):
             self.groupManagerS.click_member_by_name(name=PRIVATE_USER1.name)
@@ -184,10 +187,9 @@ class TestGroupManagerDouble:
             check.is_false(is_visible, '❌ 接收端被解除管理员后，群设置中依然显示【群管理】入口')
             self.groupSettingR.click_iv_back_button()
 
-    def _create_temp_group_double(self):
+    def _create_temp_group_double(self) -> str:
         """双端辅助方法：动态创建一个临时群聊并让发送端进入群管理，接收端进入聊天页面"""
         homeS = HomePage(self.mainS.driver)
-        groupCreateS = GroupCreatePage(self.mainS.driver)
         contactSelectS = ContactSelectPage(self.mainS.driver)
         temp_name = '测试解散群聊'
         with allure.step('-> [双端准备] 发送端(群主)创建临时群聊'):
@@ -197,8 +199,8 @@ class TestGroupManagerDouble:
             contactSelectS.click_contact_by_name(PRIVATE_USER1.name)
             contactSelectS.click_contact_by_name(PRIVATE_USER2.name)
             contactSelectS.click_action_button()
-            toast = self.chatS.get_toast(timeout=10)
-            check.is_in(ToastMsg.GROUP_CREATE_SUCCESS, toast, '❌ 发送端未收到创建临时群聊的通知消息')
+            has_toast = self.chatS.verify_toast_exist(ToastMsg.GROUP_CREATE_SUCCESS, timeout=10)
+            check.is_true(has_toast, '❌ 发送端未收到创建临时群聊的通知消息')
             self.chatS.wait_banner_message_disappear()
             self.chatS.wait_for_chat_page_load()
         with allure.step('-> [双端准备] 发送端(群主)修改群名称'):
@@ -229,7 +231,7 @@ class TestGroupManagerDouble:
     @allure.title('【管理员】是否是管理员身份的分配验证-分配所有权限-状态：已完成')
     @pytest.mark.keep_env('admin')
     @pytest.mark.usefixtures('admin_role')
-    def test_admin_allocation_double_validation(self):
+    def test_admin_allocation_double_validation(self) -> None:
         """验证群主分配和撤销管理员身份，以及对应的成员端权限同步和CMD通知"""
         with allure.step('1. 校验接收端(群成员)收到管理员身份通知并获得群管理权限'):
             res = self.chatR.is_cmd_notification_matching('.*你被设置为管理员')
@@ -240,13 +242,14 @@ class TestGroupManagerDouble:
             check.is_true(is_visible, '❌ 接收端被设为管理员后，群设置中没有显示【群管理】入口')
             self.groupManagerR.click_iv_back_button()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群申请-进群验证')
     @allure.title('【进群验证】是否是管理员的多重场景-状态：已完成')
     @pytest.mark.keep_env('admin')
     @pytest.mark.usefixtures('admin_role')
-    def test_join_verify_admin_scenarios_double_validation(self):
+    def test_join_verify_admin_scenarios_double_validation(self) -> None:
         """验证进群验证是否是管理员的多重场景"""
         with allure.step('1. 接收端进群校验验证'):
             self.chatR.click_more_button()
@@ -257,13 +260,14 @@ class TestGroupManagerDouble:
             self.groupManagerR.click_iv_back_button()
             self.groupManagerR.click_iv_back_button()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群申请-进群申请双端校验')
     @allure.title('【进群申请】管理员=是，可以看到进群申请横幅；管理员=否，看不到进群申请横幅-状态：已完成')
     @pytest.mark.keep_env('admin')
     @pytest.mark.usefixtures('admin_role')
-    def test_add_admin_double_validation(self):
+    def test_add_admin_double_validation(self) -> None:
         """验证是否为管理员【进群申请】管理员=是，可以看到进群申请横幅；管理员=否，看不到进群申请横幅"""
         with allure.step('1. 接收端进群申请横幅与操作按钮校验'):
             self.chatR.click_more_button()
@@ -282,18 +286,20 @@ class TestGroupManagerDouble:
             self.groupManagerR.click_iv_back_button()
             self.groupManagerR.click_iv_back_button()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群禁言-全员禁言双端校验')
     @allure.title('【全员禁言】开关开启与关闭 - 接收端输入框禁言状态实时同步校验-状态：已完成')
-    def test_all_member_mute_double_validation(self):
+    def test_all_member_mute_double_validation(self) -> None:
         """验证群主开启全员禁言后，普通成员的输入框应立即被禁用并展示‘全员禁言中’；群主关闭全员禁言后，普通成员恢复正常发言"""
+        expected_on = CmdMsg.GROUP_MUTE_ALL_ON.for_platform(self.chatR.platform)
         with allure.step('1. 开启全员禁言'):
             self.groupManagerS.click_all_member_mute_switch(checked_str='true')
             # self.chatR.wait_banner_message_disappear()
         with allure.step('2. 回到聊天页面中，并校验全员禁言开启状态'):
             cmd_texts = self.chatR.get_cmd_notification_texts(index=-1)
-            check.is_in('开启群禁言', cmd_texts, '❌ [Action-groupManagerPage] 全员禁言开关未开启')
+            check.is_in(expected_on, cmd_texts, f'❌ [Action-groupManagerPage] 全员禁言开关未开启，实际CMD: {cmd_texts}')
         with allure.step('3. 接收方校验被禁言（底部输入框被禁用与提示）'):
             title, _ = self.chatR.get_input_disabled_info()
             check.equal('禁言中', title, f'❌ 禁言提示标题不存在: {title}')
@@ -311,7 +317,7 @@ class TestGroupManagerDouble:
     @allure.title('【指定群成员禁言】群主开启指定禁言-状态：已完成')
     @pytest.mark.keep_env
     @pytest.mark.parametrize('mute_type, duration', [pytest.param(0, 0, id='永久禁言'), pytest.param(1, '10分钟', id='临时禁言-10分钟'), pytest.param(1, '30分钟', id='临时禁言-30分钟'), pytest.param(1, '2小时', id='临时禁言-2小时'), pytest.param(1, '1天', id='临时禁言-1天'), pytest.param(1, '3天', id='临时禁言-3天'), pytest.param(1, '7天', id='临时禁言-7天'), pytest.param(1, '30天', id='临时禁言-30天')])
-    def test_specify_member_mute_double_validation(self, mute_type, duration):
+    def test_specify_member_mute_double_validation(self, mute_type: int, duration: int | str) -> None:
         """验证群主开启指定禁言后，被禁言成员不能发送消息，解除禁言后可正常发送消息"""
         with allure.step('1. 进入【指定成员禁言】子页面'):
             if not self.groupManagerS.wait_for_specify_mute_page_load(1, False):
@@ -328,7 +334,7 @@ class TestGroupManagerDouble:
             else:
                 self.groupManagerS.click_cb_2()
                 self.groupManagerS.click_temp_mute_time()
-                self.groupManagerS.click_set_mute_duration(duration)
+                self.groupManagerS.click_set_mute_duration(str(duration))
             self.groupManagerS.click_sure_button()
             self.groupManagerS.click_mute_confirm_btn()
         with allure.step('4. 接收方校验被禁言（底部输入框被禁用与提示）'):
@@ -338,13 +344,8 @@ class TestGroupManagerDouble:
             if mute_type == 0:
                 check.is_false(bool(tip), f'❌ 永久禁言不应有具体的禁言时间: {tip}')
             else:
-                total_mins = self.chatR.get_mute_remaining_minutes(tip)
-                if total_mins is None:
-                    check.is_true(False, f"❌ 禁言提示时间格式不匹配 (期望包含 '剩余HH:MM:SS'): {tip}")
-                else:
-                    expected_ranges = {'10分钟': (8, 10), '30分钟': (28, 30), '2小时': (115, 120), '1天': (1430, 1440), '3天': (4310, 4320), '7天': (10050, 10080), '30天': (43150, 43200)}
-                    min_val, max_val = expected_ranges.get(duration, (0, 0))
-                    check.is_true(min_val <= total_mins <= max_val, f'❌ 禁言时间不匹配: 期望 {min_val}~{max_val} 分钟，实际 {total_mins} 分钟 ({tip})')
+                ok, reason = self.chatR.verify_mute_remaining_duration(str(duration), tip)
+                check.is_true(ok, f'❌ {reason}')
         with allure.step('6. 点击移除禁言'):
             self.groupManagerS.click_cancel_mute(PRIVATE_USER1.name)
             time.sleep(1)
@@ -352,19 +353,22 @@ class TestGroupManagerDouble:
             is_disabled = self.chatR.is_input_disabled()
             check.is_false(is_disabled, '❌ 移除禁言后，普通群成员的输入框仍处于禁用状态')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群管理-添加好友双端校验')
     @allure.title('【禁止添加好友】开关开启与关闭 - 接收端没有添加好友按钮-状态：已完成')
-    def test_forbid_add_friend_double_validation(self):
+    def test_forbid_add_friend_double_validation(self) -> None:
         """验证群主开启禁止添加好友后，普通群成员的聊天信息栏中没有添加好友按钮；群主关闭禁止添加好友后，普通群成员的聊天信息栏有添加好友按钮"""
         name = '422'
+        expected_on = CmdMsg.GROUP_FORBID_ADD_FRIEND_ON.for_platform(self.chatR.platform)
+        expected_off = CmdMsg.GROUP_FORBID_ADD_FRIEND_OFF.for_platform(self.chatR.platform)
         with allure.step('1. 开启禁止群成员互相加好友'):
             self.groupManagerS.click_un_add_friend_each_other_switch(checked_str='true')
             self.chatS.wait_banner_message_disappear()
         with allure.step('2. 校验接收方 Banner 消息'):
-            res = self.chatR.is_cmd_notification_matching('.*开启群禁止加好友')
-            check.is_true(res, '❌ 禁止群成员互相加好友开关未开启')
+            res = self.chatR.is_cmd_notification_matching(f'.*{expected_on}')
+            check.is_true(res, f'❌ 禁止群成员互相加好友开关未开启（预期包含: {expected_on}）')
         with allure.step(f'3. 校验接收端(群成员)聊天信息栏中没有添加【{name}】好友按钮'):
             self.chatR.click_more_button()
             self.groupSettingR.click_member_avatar_by_name(name=name)
@@ -376,14 +380,15 @@ class TestGroupManagerDouble:
             self.chatR.wait_banner_message_disappear()
             self.groupManagerR.click_iv_back_button()
             self.groupManagerR.click_iv_back_button()
-            res = self.chatR.is_cmd_notification_matching('.*关闭群禁止加好友')
-            check.is_true(res, '❌ 禁止群成员互相加好友开关未关闭')
+            res = self.chatR.is_cmd_notification_matching(f'.*{expected_off}')
+            check.is_true(res, f'❌ 禁止群成员互相加好友开关未关闭（预期包含: {expected_off}）')
+
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群管理-群黑名单双端校验')
     @allure.title('【群黑名单】页面加载与返回校验-状态：已完成')
-    def test_group_blacklist_double_validation(self):
+    def test_group_blacklist_double_validation(self) -> None:
         """双端验证：群主进入【群黑名单】页面并返回"""
         with allure.step('1. 群主点击进入【群黑名单】页面'):
             self.groupManagerS.click_group_black_member()
@@ -423,11 +428,12 @@ class TestGroupManagerDouble:
             res2 = self.chatR.is_cmd_notification_matching('.*把您加入了群聊')
             check.is_true(res2, '❌ 接收端入群cmd消息不匹配')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群管理-转让群主双端校验')
     @allure.title('【转让群主】双端转让与权限移交校验-状态：已完成')
-    def test_transfer_group_owner_double_validation(self):
+    def test_transfer_group_owner_double_validation(self) -> None:
         """双端验证：群主转让群主给成员，双方权限变更，随后再将群主转让回原群主"""
         new_owner_name = PRIVATE_USER3.name
         with allure.step('1. 群主点击进入【转让群主】页面'):
@@ -462,7 +468,7 @@ class TestGroupManagerDouble:
     @allure.story('群管理-解散群聊双端校验')
     @allure.title('【解散群聊】群主正常解散群聊-成员端同步被移出并接收失效通知-状态：已完成')
     @pytest.mark.skip_env_setup
-    def test_delete_group_success_double_validation(self):
+    def test_delete_group_success_double_validation(self) -> None:
         """双端验证：群主在群管理中解散群聊，群主和成员端状态同步刷新"""
         temp_name = self._create_temp_group_double()
         with allure.step('1. 发送端(群主)在群管理中点击【解散群聊】'):
@@ -478,23 +484,24 @@ class TestGroupManagerDouble:
             self.chatR.wait_for_chat_page_load()
         with allure.step('4. 发送端(群主)进入群设置，点击【删除并退出】彻底清理会话'):
             self.chatS.click_more_button()
-            toast = self.groupSettingS.get_toast()
-            check.is_in(ToastMsg.GROUP_NOT_EXIST, toast, '❌ 接收端点击解散群聊后未弹出提示')
+            has_toast_s = self.groupSettingS.verify_toast_exist(ToastMsg.GROUP_NOT_EXIST)
+            check.is_true(has_toast_s, f'❌ 发送端未检测到群聊不存在提示【{ToastMsg.GROUP_NOT_EXIST}】')
             self.groupSettingS.click_delete_and_out()
             self.groupSettingS.click_tv_confirm_button()
         with allure.step('5. 接收端(普通成员)点击更多进入群设置，点击【删除并退出】清理会话'):
             self.chatR.click_more_button()
-            toast = self.groupSettingR.get_toast()
-            check.is_in(ToastMsg.GROUP_NOT_EXIST, toast, '❌ 接收端点击解散群聊后未弹出提示')
+            has_toast_r = self.groupSettingR.verify_toast_exist(ToastMsg.GROUP_NOT_EXIST)
+            check.is_true(has_toast_r, f'❌ 接收端未检测到群聊不存在提示【{ToastMsg.GROUP_NOT_EXIST}】')
             self.groupSettingR.click_delete_and_out()
             self.groupSettingR.click_tv_confirm_button()
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('群管理-解散群聊双端校验')
     @allure.title('【解散群聊】群主取消解散群聊-群聊依然保持健在-状态：已完成')
     @pytest.mark.skip_env_setup
-    def test_delete_group_cancel_double_validation(self):
+    def test_delete_group_cancel_double_validation(self) -> None:
         """双端验证：群主点击解散群聊但选择取消，群聊依然健在且成员能正常发言"""
         temp_name = self._create_temp_group_double()
         with allure.step('1. 发送端(群主)在群管理中点击【解散群聊】并取消'):
@@ -513,9 +520,8 @@ class TestGroupManagerDouble:
     @allure.story('群管理-群ID搜索双端联动')
     @allure.title('【群ID搜索】群主关闭群ID搜索后成员端搜索可见性校验-状态：未完成')
     @pytest.mark.enter_manager(False)
-    def test_group_id_search_double_validation(self):
+    def test_group_id_search_double_validation(self) -> None:
         """双端验证：群主关闭群ID搜索开关后，接收端通过群ID搜索该群应无法检索到；环境复原后重新开启"""
-        
         with allure.step('-> [双端准备] 发送端在群聊聊天界面获取群ID'):
             target_group_id = self.chatS.get_group_id()
             check.is_true(target_group_id, '❌ 当前未获取到群ID，无法进行群ID搜索双端联动测试')
@@ -544,7 +550,8 @@ class TestGroupManagerDouble:
 
         with allure.step('4. 环境复原：群主端关闭【群ID搜索】开关'):
             self.groupManagerS.click_group_id_search_switch(checked_str='false')
-            
+
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('群管理-新成员进群自动禁言双端联动')
@@ -556,7 +563,7 @@ class TestGroupManagerDouble:
         pytest.param('2小时', id='自动禁言-2小时'),
         pytest.param('24小时', id='自动禁言-24小时'),
     ])
-    def test_new_member_auto_mute_double_validation(self, duration):
+    def test_new_member_auto_mute_double_validation(self, duration: str) -> None:
         """双端验证：群主开启【新成员进群自动禁言】并设置不同时长后，新加入成员默认处于对应时长禁言状态无法发言；关闭开关并解除禁言后恢复正常"""
         with allure.step(f'1. 群主端开启【新成员进群自动禁言】开关并设置时长为【{duration}】'):
             self.groupManagerS.click_new_member_auto_mute_switch(checked_str='true')
@@ -593,19 +600,8 @@ class TestGroupManagerDouble:
             title, tip = self.chatR.get_input_disabled_info()
             logger.info(f"{LogIcon.ACTION} 接收端禁言信息提示: title='{title}', tip='{tip}'")
             check.is_true(bool(title) or bool(tip), f'❌ 接收端输入框未展示禁言提示: title={title}, tip={tip}')
-            total_mins = self.chatR.get_mute_remaining_minutes(tip)
-            if total_mins is None:
-                check.is_true(False, f"❌ 禁言提示时间格式不匹配 (期望包含 '剩余HH:MM:SS'): {tip}")
-            else:
-                expected_ranges = {
-                    '10分钟': (8, 10),
-                    '30分钟': (28, 30),
-                    '2小时': (115, 120),
-                    '24小时': (1420, 1440),
-                }
-                min_val, max_val = expected_ranges.get(duration, (0, 0))
-                check.is_true(min_val <= total_mins <= max_val,
-                              f'❌ 禁言时间不匹配: 期望 {min_val}~{max_val} 分钟，实际 {total_mins} 分钟 ({tip})')
+            ok, reason = self.chatR.verify_mute_remaining_duration(duration, tip)
+            check.is_true(ok, f'❌ {reason}')
 
         with allure.step('5. 环境复原：群主端关闭【新成员进群自动禁言】开关并解除禁言'):
             self.groupSettingS.click_group_manager()
@@ -621,7 +617,7 @@ class TestGroupManagerDouble:
     @allure.story('群管理-进群申请双端联动')
     @allure.title('【进群申请】新成员申请入群后群主端红点数与审批流程双端校验-状态：已完成')
     @pytest.mark.enter_manager
-    def test_join_apply_badge_double_validation(self):
+    def test_join_apply_badge_double_validation(self) -> None:
         """双端验证：普通成员发起入群申请，群主端群管理页进群申请红点数+1，审批通过后红点消除，并执行环境复原"""
         with allure.step('1. 群主端确保【进群验证】已开启并退回群设置'):
             self.groupManagerS.click_join_group_verify_switch(checked_str='true')
@@ -670,12 +666,10 @@ class TestGroupManagerDouble:
             self.groupManagerS.click_edit_finish_button()
 
 
-
-
     @allure.story('群管理-公开群展示双端联动')
     @allure.title('【公开群展示】开关切换及广场搜索可见性双端校验-状态：未完成')
     @pytest.mark.skip('公开群展示双端联动功能未实现/待验证')
-    def test_public_group_display_double_validation(self):
+    def test_public_group_display_double_validation(self) -> None:
         """双端验证：群主开启公开群展示后，非群成员可在公开群列表中发现该群；关闭后不展示"""
         with allure.step('1. 群主端开启【公开群展示】开关'):
             self.groupManagerS.click_public_group_display_switch(checked_str='true')

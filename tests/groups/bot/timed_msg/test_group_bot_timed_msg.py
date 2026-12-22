@@ -2,7 +2,6 @@ import pytest
 import allure
 import pytest_check as check
 from pages.main.main_page import MainPage
-from pages.home.home_page import HomePage
 from pages.groups.setting.general.group_setting_page import GroupSettingPage
 from pages.groups.bot.group_bot_page import GroupBotPage
 from pages.chat.core.chat_page import ChatPage
@@ -19,7 +18,6 @@ class TestGroupBotTimedMsg:
     def setup_method(self, driver_sender):
         """初始化页面对象"""
         self.main_sender = MainPage(driver_sender)
-        self.home_sender = HomePage(driver_sender)
         self.chat_list_sender = ChatListPage(driver_sender)
         self.chat_sender = ChatPage(driver_sender)
         self.group_setting_sender = GroupSettingPage(driver_sender)
@@ -31,7 +29,7 @@ class TestGroupBotTimedMsg:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('定时消息-增删生命周期')
     @allure.title('定时消息周期管理 - 成功添加一条定时消息并成功删除，校验列表刷新-状态：未完成')
-    def test_timed_msg_lifecycle(self):
+    def test_timed_msg_lifecycle(self) -> None:
         """测试定时消息任务的创建与删除"""
         test_content = '自动化测试定时发送的内容'
         with allure.step('1. 进入群设置 -> 群管理 -> 群助手 -> 定时消息页'):
