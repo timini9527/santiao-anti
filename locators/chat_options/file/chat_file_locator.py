@@ -206,8 +206,8 @@ class _ChatFileLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatFileLocator(
-    _ChatFileLocatorIos,
     _ChatFileLocatorAndroid,
+    _ChatFileLocatorIos,
     _ChatFileLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

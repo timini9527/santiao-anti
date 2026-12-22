@@ -62,7 +62,7 @@ class TestContactTagGroup:
         self.tagGroupPage.input_subgroup_name(name)
         self.tagGroupPage.click_save_group()
         if wait_toast:
-            return bool(self.tagGroupPage.get_toast(ToastMsg.SAVE_SUCCESS, timeout=2))
+            return self.tagGroupPage.verify_toast_exist(ToastMsg.SAVE_SUCCESS, timeout=2)
         return True
 
     def _is_group_in_list(self, name: str) -> bool:
@@ -87,7 +87,7 @@ class TestContactTagGroup:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('新建与删除分组')
     @allure.title('FD_GROUP_TAG_001 - 正向创建好友分组、校验展示并成功删除闭环-状态：已完成')
-    def test_create_and_delete_contact_group_normal(self):
+    def test_create_and_delete_contact_group_normal(self) -> None:
         """测试创建新好友分组，校验保存后正确在分组列表显示，并测试删除销毁全流程"""
         test_group_name = f'自动化组_{int(time.time())}'
         try:
@@ -111,7 +111,7 @@ class TestContactTagGroup:
     @allure.story('删除分组')
     @allure.title('批量清空所有好友分组并校验列表为空-状态：已完成')
     @pytest.mark.destructive
-    def test_delete_all_contact_groups(self):
+    def test_delete_all_contact_groups(self) -> None:
         """测试批量清空所有好友分组，校验列表清空后的状态"""
         test_group_1 = f'批量组1_{int(time.time())}'
         test_group_2 = f'批量组2_{int(time.time())}'
@@ -146,7 +146,7 @@ class TestContactTagGroup:
         pytest.param(30, 30, id='30字-上限'), 
         pytest.param(31, 30, id='31字-超限截断')
         ])
-    def test_group_name_length_limit_parametrize(self, input_length: int, expected_length: int):
+    def test_group_name_length_limit_parametrize(self, input_length: int, expected_length: int) -> None:
         """参数化验证分组名称输入 30 字上限限制及截断落库"""
         unique_prefix = f'qa{time.time_ns() % 100000}_'
         needed_len = input_length - len(unique_prefix)
@@ -173,7 +173,7 @@ class TestContactTagGroup:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('分组异常处理')
     @allure.title('FD_GROUP_TAG_003 - 尝试创建重复名称分组的拦截校验-状态：已完成')
-    def test_duplicate_group_name_interception(self):
+    def test_duplicate_group_name_interception(self) -> None:
         """测试连续创建相同名称的分组，校验系统 Toast 重名拦截及安全退出"""
         duplicate_name = f'重名测试_{int(time.time())}'
         try:
@@ -185,8 +185,7 @@ class TestContactTagGroup:
                 self.tagGroupPage.click_add_subgroup()
                 self.tagGroupPage.input_subgroup_name(duplicate_name)
                 self.tagGroupPage.click_save_group()
-                toast_dup = self.tagGroupPage.get_toast('分组名已存在！', timeout=2)
-                check.is_true(toast_dup, '❌ 未收到 [分组名已存在！] 重复拦截 Toast')
+                check.is_true(self.tagGroupPage.verify_toast_exist('分组名已存在！', timeout=2), '❌ 未收到 [分组名已存在！] 重复拦截 Toast')
         finally:
             with allure.step('3. 环境清理：退出当前重名编辑页，并删除创建的测试分组'):
                 self._cleanup_group(duplicate_name)

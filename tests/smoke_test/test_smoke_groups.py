@@ -384,8 +384,7 @@ class TestSmokeGroupManage(BaseSmokeGroupSingle):
             self.groupManagerPage.click_dismiss_group()
         with allure.step('3. 确认弹窗解散群聊'):
             self.groupSettingPage.click_tv_confirm_button()
-            toast = self.groupSettingPage.get_toast(expected_toast=ToastMsg.GROUP_DISMISS_SUCCESS)
-            check.is_true(toast, '❌ 解散群聊后未弹出提示')
+            check.is_true(self.groupSettingPage.verify_toast_exist(ToastMsg.GROUP_DISMISS_SUCCESS), '❌ 解散群聊后未弹出提示')
         with allure.step('4. 验证群聊解散后系统自动退回消息首页'):
             is_home_loaded = self.homePage.wait_home_page(timeout=10)
             check.is_true(is_home_loaded, '❌ 解散群聊后系统未能自动归位消息首页')

@@ -152,7 +152,7 @@ class ChatMessageBuilder(ChatPage):
         try:
             pos.open_panel_enter_location_page()
             pos.click_current_location_button()
-            toast = pos.get_toast(timeout=1.5)
+            toast = pos.get_toast_text(timeout=1.5)
             if bool(toast):
                 logger.warning(f"{LogIcon.WARN} 获取地理位置出现提示: {toast}，跳过本次位置消息发送")
                 self.back_to_chat_page()
@@ -215,16 +215,20 @@ class ChatMessageBuilder(ChatPage):
         session_select.wait_for_session_page_load(msg_type=1)
 
         is_selected = session_select.select_session_by_name(target_name)
+        is_sent = False
         if is_selected:
-            session_select.send_share_and_verify_toast(ToastMsg.FORWARD_SUCCESS)
-            logger.info(f"{LogIcon.SUCCESS} 成功将群【{source_group}】名片分享至【{target_name}】并恢复至聊天界面")
+            is_sent = session_select.send_share_and_verify_toast(ToastMsg.FORWARD_SUCCESS)
+            if is_sent:
+                logger.info(f"{LogIcon.SUCCESS} 成功将群【{source_group}】名片分享至【{target_name}】并恢复至聊天界面")
+            else:
+                logger.warning(f"{LogIcon.WARN} [GroupCard] 分享群【{source_group}】名片至【{target_name}】未捕获到转发成功 Toast")
         else:
             logger.warning(f"{LogIcon.WARN} [GroupCard] 会话选择页未找到目标会话: 【{target_name}】")
 
         main_page.go_to_main_page()
         chat_list.enter_chat(target_name)
         self.wait_for_chat_page_load()
-        return is_selected
+        return is_sent
 
     def _prepare_link_msg(self, **kwargs) -> bool:
         """发送/准备链接消息"""

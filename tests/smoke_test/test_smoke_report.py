@@ -29,6 +29,8 @@ class BaseSmokeReport:
             except Exception as e:
                 pass
 
+
+
 @allure.epic('IM核心功能测试')
 @allure.feature('冒烟测试-举报模块-聊天举报')
 class TestSmokeReport(BaseSmokeReport):
@@ -63,6 +65,7 @@ class TestSmokeReport(BaseSmokeReport):
                         is_visible = self.reportPage.is_category_visible(sub_item)
                         check.is_true(is_visible, f"❌ 在 '{parent_cat}' 下未找到二级子项: '{sub_item}'")
                     self.reportPage.click_back()
+
 
     @allure.story('投诉流程随机路径冒烟测试')
     @allure.title('投诉流程随机路径冒烟测试-状态：已完成')
@@ -100,6 +103,7 @@ class TestSmokeReport(BaseSmokeReport):
             self.reportPage.submit_report_complete_flow()
         with allure.step('4、提交投诉并校验反馈 Toast 提示'):
             actual_toast = self.reportPage.submit_report()
-        with allure.step('4、返回设置页面'):
+            check.is_true(bool(actual_toast and str(actual_toast).strip()), f'❌ 提交投诉后未捕获到反馈 Toast，实际值: {actual_toast!r}')
+        with allure.step('5、返回设置页面'):
             actual_title = self.chatSettingPage.get_chat_setting_title()
             check.is_in('聊天信息', actual_title, f'❌ 返回聊天设置页面失败')

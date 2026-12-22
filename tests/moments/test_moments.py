@@ -59,8 +59,7 @@ class TestMoments:
     
     def _verify_moment_published(self, expected_content: str, timeout: int=10):
         """校验朋友圈发布结果：验证弹出‘发布成功’，且最新发布的动态首条匹配"""
-        toast = self.momentsPage.get_toast(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout)
-        check.is_true(toast, "❌ 朋友圈发布动态未能弹出‘发布成功’提示")
+        check.is_true(self.momentsPage.verify_toast_exist(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout), "❌ 朋友圈发布动态未能弹出‘发布成功’提示")
         self.momentsPage.wait_for_moments_page_load(timeout=timeout)
         
         # TODO: Android端有BUG，每次点击发布后必须下拉刷新才能看到最新发布
@@ -112,7 +111,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("入口与信息流")
     @allure.title("从首页动态入口进入朋友圈校验页面-状态-已完成")
-    def test_enter_group_moments(self):
+    def test_enter_group_moments(self) -> None:
         """测试进入群聊朋友圈的功能"""
 
         with allure.step("1. 校验朋友圈页面是否成功加载"):
@@ -124,7 +123,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("入口与信息流")
     @allure.title("朋友圈信息流-下拉刷新-状态：已完成")
-    def test_refresh_moments_feed(self):
+    def test_refresh_moments_feed(self) -> None:
         """测试朋友圈下拉刷新后，能够成功同步并展示最新发布的动态"""
         new_moment_content = f"用于刷新验证的动态"
 
@@ -148,7 +147,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("入口与信息流")
     @allure.title("快速上滑加载最后一条朋友圈动态-状态：已完成")
-    def test_load_more_moments_feed(self):
+    def test_load_more_moments_feed(self) -> None:
         """测试朋友圈上滑加载历史动态时页面不白屏、不崩溃"""
 
         with allure.step("1. 快速上滑加载最后一条朋友圈动态"):
@@ -169,7 +168,7 @@ class TestMoments:
         _publish_cases_data,
         ids=lambda x: x["desc"]
     )
-    def test_post_text_moment(self, case_data):
+    def test_post_text_moment(self, case_data: dict) -> None:
         """测试发布不同文字内容的朋友圈（普通、Emoji、长文本、超长限制、敏感词）"""
         case_id = case_data["id"]
         desc = case_data["desc"]
@@ -189,20 +188,16 @@ class TestMoments:
         
         with allure.step("2. 校验发布按钮与 Toast 提示并发表"):
             if expected_behavior == "truncated":
-                limit_toast = self.momentsPage.get_toast()
-                check.equal(expected_toast, limit_toast, f"❌ {case_id} 超出字数限制，朋友圈发布失败")
+                check.is_true(self.momentsPage.verify_toast_exist(expected_toast), f"❌ {case_id} 未检测到超长字数限制提示: '{expected_toast}'")
             
             self.momentsPage.click_publish()
             
             if expected_behavior == "empty":
-                empty_toast = self.momentsPage.get_toast(expected_toast)
-                check.is_true(empty_toast, f"❌ {case_id} 空内容，朋友圈发布失败")
+                check.is_true(self.momentsPage.verify_toast_exist(expected_toast), f"❌ {case_id} 空内容，未检测到预期提示: '{expected_toast}'")
             elif expected_behavior == "blocked":
-                blocked_toast = self.momentsPage.get_toast(expected_toast)
-                check.is_true(blocked_toast, f"❌ {case_id} 敏感词，朋友圈发布失败")
+                check.is_true(self.momentsPage.verify_toast_exist(expected_toast), f"❌ {case_id} 敏感词，未检测到预期提示: '{expected_toast}'")
             else:
-                toast = self.momentsPage.get_toast(ToastMsg.MOMENT_PUBLISH_SUCCESS)
-                check.is_true(toast, f"❌ {case_id} 正常发布朋友圈失败")
+                check.is_true(self.momentsPage.verify_toast_exist(ToastMsg.MOMENT_PUBLISH_SUCCESS), f"❌ {case_id} 正常发布朋友圈失败")
                 self.momentsPage.wait_for_moments_page_load()
                 # TODO: Android端有BUG，每次点击发布后必须下拉刷新才能看到最新发布
                 self.momentsPage.refresh_moments()
@@ -247,7 +242,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("发布朋友圈")
     @allure.title("取消发布朋友圈-二次确认弹窗校验-状态：已完成")
-    def test_cancel_post_moment_dialog_validation(self):
+    def test_cancel_post_moment_dialog_validation(self) -> None:
         """测试在朋友圈发布编辑页输入内容后，点击返回时的二次确认弹窗逻辑 (包含取消放弃和确认放弃)"""
         with allure.step("1. 点击右上角相机长按进入纯文字编辑页"):
             self.momentsPage.long_press_post_moments(1000)
@@ -273,7 +268,15 @@ class TestMoments:
             pytest.param("MOMENT_PUB_004", "已选择图片少于9张时继续添加", 3, 2, "add_more_and_publish", id="已选择图片少于9张时继续添加"),
         ],
     )
-    def test_post_image_moment_scenarios(self, request, case_id, title, init_photo_count, add_photo_count, expected_behavior):
+    def test_post_image_moment_scenarios(
+        self,
+        request,
+        case_id: str,
+        title: str,
+        init_photo_count: int,
+        add_photo_count: int,
+        expected_behavior: str,
+    ) -> None:
         """测试多图发布朋友圈的各种场景 (包含单图发布、超限拦截和追加图片)"""
         allure.dynamic.title(f"{case_id} - {title}")
         
@@ -333,7 +336,7 @@ class TestMoments:
             pytest.param(True, id="超限弹窗处理后发布"),
         ],
     )
-    def test_post_video_moment(self, expect_overlimit_dialog):
+    def test_post_video_moment(self, expect_overlimit_dialog: bool) -> None:
         """测试发布视频朋友圈 (精准选择视频多媒体，支持超限弹窗处理)"""
         title = "朋友圈视频发布-超限弹窗处理后发布" if expect_overlimit_dialog else "朋友圈视频发布-正常发布"
         test_content = f"视频测试_{title}_{int(time.time())}"
@@ -372,7 +375,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("发布朋友圈")
     @allure.title("朋友圈图片+视频发布限制-不支持图视频混选-状态：已完成")
-    def test_post_video_moment_mixed_block(self):
+    def test_post_video_moment_mixed_block(self) -> None:
         """测试朋友圈相册不支持图视频混选 (双向拦截校验)"""
         with allure.step("1. 点击右上角相机按钮并选择从相册选择"):
             self.momentsPage.click_post_moments()
@@ -410,7 +413,7 @@ class TestMoments:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("删除朋友圈")
     @allure.title("删除朋友圈-状态：已完成")
-    def test_delete_moment(self):
+    def test_delete_moment(self) -> None:
         """测试删除朋友圈"""
         test_content = f"删除测试临时动态"
 

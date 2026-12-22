@@ -68,8 +68,7 @@ class BaseSmokeMoments:
 
     def _verify_moment_published(self, expected_content: str, timeout: int = 3) -> bool:
         """通用发布成功校验：复用超时监听发布成功 Toast（兼容媒体上传耗时），优先直查首位内容，未命中再轮询下拉刷新"""
-        toast = self.momentsPage.get_toast(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout)
-        check.is_true(toast, '❌ 朋友圈未正常弹出‘发布成功’提示')
+        check.is_true(self.momentsPage.verify_toast_exist(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout), '❌ 朋友圈未正常弹出‘发布成功’提示')
         assert self.momentsPage.wait_for_moments_page_load(timeout=timeout), '❌ 发布后未在预期时间内返回动态主页'
         if self.momentsPage.platform == 'ios':
             # 避开发表页 pop 转场与列表刷新主线程峰值，防止首次 page_source 被无障碍快照长阻塞
@@ -190,8 +189,7 @@ class TestSmokeMoments(BaseSmokeMoments):
                 self.momentsPage.click_publish()
             else:
                 self.momentsPage.click_publish()
-                toast = self.momentsPage.get_toast('请输入发布内容')
-                check.is_true(toast, '❌ 空内容发布未弹出预期拦截提示')
+                check.is_true(self.momentsPage.verify_toast_exist('请输入发布内容'), '❌ 空内容发布未弹出预期拦截提示')
         with allure.step('3. 校验仍停留在发布编辑页，并主动返回朋友圈主页'):
             check.is_true(self.momentsPage.is_publish_editor_displayed(timeout=2), '❌ 空内容发布后不应退出编辑页')
             self.momentsPage.click_iv_back()

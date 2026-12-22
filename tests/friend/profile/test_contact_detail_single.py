@@ -511,7 +511,7 @@ class TestContactDetailSingle:
                 assert len(tag_names) >= 16, f'❌ 可选标签数量不足16个，无法验证超限拦截，实际: {len(tag_names)}'
                 sixteenth_tag_name = tag_names[15]
                 assert self.remarkSettingPageS.click_tag(tag_type=1, target=sixteenth_tag_name), f'❌ 点击第16个标签 [{sixteenth_tag_name}] 失败'
-                toast_exceed = self.remarkSettingPageS.get_toast('最多选择15个标签', timeout=3)
+                toast_exceed = self.remarkSettingPageS.verify_toast_exist('最多选择15个标签', timeout=3)
                 is_selected = self.remarkSettingPageS.is_tag_selected(sixteenth_tag_name)
                 check.is_false(is_selected, f'❌ 第16个标签 [{sixteenth_tag_name}] 不应被选中')
                 check.is_true(toast_exceed, '❌ 未收到「最多选择15个标签」上限 Toast 提示')
@@ -615,8 +615,7 @@ class TestContactDetailSingle:
                 self.remarkSettingPageS.click_add_new_tag()
                 self.remarkSettingPageS.input_tag_name(sixteenth_name)
                 self.remarkSettingPageS.click_create_done()
-                toast_exceed = self.remarkSettingPageS.get_toast('最多选择15个标签', timeout=3)
-                check.is_true(toast_exceed, '❌ 未收到最多选择15个标签的 Toast 拦截提示')
+                check.is_true(self.remarkSettingPageS.verify_toast_exist('最多选择15个标签', timeout=3), '❌ 未收到最多选择15个标签的 Toast 拦截提示')
                 if not self.remarkSettingPageS.wait_for_tag_page_load(timeout=1):
                     self.contactDetailPageS.click_iv_back()
         if should_save:

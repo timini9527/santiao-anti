@@ -20,8 +20,8 @@ from locators.groups.setting.notice.group_notice_locator_ios import _GroupNotice
 
 
 class _GroupNoticeLocator(
-    _GroupNoticeLocatorIos,
     _GroupNoticeLocatorAndroid,
+    _GroupNoticeLocatorIos,
     _GroupNoticeLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

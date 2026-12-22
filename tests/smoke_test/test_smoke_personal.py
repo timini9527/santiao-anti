@@ -132,9 +132,7 @@ class TestSmokePersonal(BaseSmokePersonal):
             qr_nickname = self.otherPage.get_qrcode_nickname()
             check.equal(qr_nickname, expected_nickname, f"❌ 二维码页昵称 '{qr_nickname}' 与个人信息页昵称 '{expected_nickname}' 不一致")
         with allure.step('3. 点击保存二维码并校验成功 Toast'):
-            expected_toast = ToastMsg.SAVED_TO_ALBUM.for_platform(self.otherPage.platform)
             self.otherPage.click_save_qrcode()
-            toast_msg = self.otherPage.get_qrcode_toast(expected_toast=expected_toast)
-            check.is_in(expected_toast, toast_msg, f"❌ 保存二维码失败或未捕获到对应Toast提示，实际提示: '{toast_msg}'")
+            check.is_true(self.otherPage.verify_toast_exist(ToastMsg.SAVED_TO_ALBUM), '❌ 保存二维码失败或未捕获到保存成功 Toast 提示')
         with allure.step('4. 页面闭环退出：返回个人资料主页面'):
             self.otherPage.click_qrcode_back()

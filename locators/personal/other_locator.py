@@ -54,8 +54,8 @@ from locators.personal.other_locator_ios import _OtherLocatorIos
 
 
 class _OtherLocator(
-    _OtherLocatorIos,
     _OtherLocatorAndroid,
+    _OtherLocatorIos,
     _OtherLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

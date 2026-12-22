@@ -31,12 +31,6 @@ class OtherPage(PersonalPage, CommonPage):
         logger.info(f"{LogIcon.ACTION} 昵称: {nickname}")
         return nickname
 
-    # 空白昵称弹窗提示 和 其他弹窗提示
-    def verify_toast(self, msg: str) -> bool:
-        """空白昵称弹窗提示 和 其他弹窗提示"""
-        logger.info(f"{LogIcon.ACTION} 验证弹窗 Toast 提示: {msg}")
-        return self.get_toast(expected_toast=msg)
-
     # 验证前后修改昵称是否一致
     @staticmethod
     def verify_nickname(pre_nickname: str, aft_nickname: str) -> bool:
@@ -124,19 +118,6 @@ class OtherPage(PersonalPage, CommonPage):
         """点击二维码页面左上角返回按钮回到个人信息主页"""
         logger.info(f"{LogIcon.ACTION} 点击二维码页面返回按钮")
         self.click(_OtherLocator.TOP_IV_BACK_BTN, force_wait=True)
-
-    # 获取二维码保存成功弹窗提示
-    def get_qrcode_toast(self, timeout: float = 3.0, expected_toast: str = "") -> str:
-        """获取二维码保存成功弹窗提示（传入 expected_toast 时启用三端原生快速通道 + OCR 兜底）。"""
-        logger.info(f"{LogIcon.ACTION} 获取二维码保存提示")
-        if expected_toast:
-            resolved = (
-                expected_toast.for_platform(self._platform_name)
-                if hasattr(expected_toast, "for_platform")
-                else str(expected_toast)
-            )
-            return resolved if self.get_toast(expected_toast=resolved, timeout=timeout) else ""
-        return self.get_toast_text(timeout=timeout)
 
     # 二维码页面获取所有元素是否存在
     def find_all_qrcode_attr(self) -> bool:

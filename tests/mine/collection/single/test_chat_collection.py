@@ -1,3 +1,4 @@
+from typing import Any
 import allure
 import pytest
 import pytest_check as check
@@ -50,12 +51,11 @@ class TestChatCollection:
             self.sideSlipPage.click_my_collection()
             self.chatCollectionPage.wait_for_collection_page_load()
 
-    def _long_collection(self):
+    def _long_collection(self) -> None:
         """长按最后一条消息并收藏"""
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
-        toast = self.collectionPage.get_toast()
-        check.equal(ToastMsg.COLLECT_SUCCESS, toast, f'收藏失败，实际 Toast：{toast}')
+        check.is_true(self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏失败，未检测到收藏成功提示')
 
     def _build_text(self, prefix: str, strategy) -> str:
         """生成本次测试唯一文本，避免被历史收藏数据干扰"""
@@ -99,7 +99,8 @@ class TestChatCollection:
     @allure.story('聊天页面收藏一条的文本消息')
     @allure.title('聊天页面收藏一条({strategy.name})的文本消息，状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_collection_first_text(self, strategy):
+    def test_collection_first_text(self, strategy: Any) -> None:
+        """在指定会话发送并收藏单条文本消息，校验我的收藏列表内容与时间。"""
         with allure.step(f'1. 进入聊天页面{strategy.name}'):
             self.chatListPage.enter_chat(strategy.name)
         with allure.step(f'2. 向 {strategy.name} 发送文本消息并收藏'):
@@ -111,12 +112,14 @@ class TestChatCollection:
             self._verify_latest_text(text)
             self._verify_latest_collection_time()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('聊天页面收藏一张图片消息')
     @allure.title('聊天页面收藏一张图片消息，状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_collection_first_image(self, strategy):
+    def test_collection_first_image(self, strategy: Any) -> None:
+        """在指定会话发送并收藏单张图片消息，校验我的收藏记录时间。"""
         with allure.step(f'1.进入聊天页面{strategy.name}'):
             self.chatListPage.enter_chat(strategy.name)
         with allure.step(f'2. 向 {strategy.name} 发送图片消息并收藏'):
@@ -126,12 +129,14 @@ class TestChatCollection:
         with allure.step('4. 校验收藏列表数据及时间'):
             self._verify_latest_collection_time()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('聊天页面收藏一条文本和一张图片消息')
     @allure.title('聊天页面收藏一条文本和一张图片消息，状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_collection_text_and_image(self, strategy):
+    def test_collection_text_and_image(self, strategy: Any) -> None:
+        """在指定会话依次收藏文本与图片消息，校验我的收藏结果。"""
         with allure.step(f'1. 进入聊天页面{strategy.name}'):
             self.chatListPage.enter_chat(strategy.name)
         with allure.step(f'2. 向 {strategy.name} 发送文本消息并收藏'):
@@ -145,12 +150,14 @@ class TestChatCollection:
             self._verify_latest_text(text)
             self._verify_latest_collection_time()
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('聊天页面批量收藏多条文本消息')
     @allure.title('聊天页面批量收藏多条文本消息，状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_collection_batch_text(self, strategy):
+    def test_collection_batch_text(self, strategy: Any) -> None:
+        """在指定会话连续收藏两条文本消息，校验我的收藏列表倒序展示。"""
         with allure.step(f'1. 进入聊天页面{strategy.name}'):
             self.chatListPage.enter_chat(strategy.name)
         with allure.step('2. 连续发送并收藏多条文本消息'):

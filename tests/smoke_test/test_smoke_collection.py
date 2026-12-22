@@ -14,7 +14,11 @@ from pages.home.side_slip_page import SideSlipPage
 from pages.chat_options.images.chat_image_page import ChatImagePage
 from core.logger_utils import logger, LogIcon
 from strategy.chat.chat_strategy import PRIVATE_USER1, PRIVATE_USER3
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from common.toast_enums import ToastMsg
+
+
+
 
 class BaseSmokeCollectionSingle:
     """单端收藏夹测试基类，统一管理单端 Page 的初始化以及公共辅助方法"""
@@ -25,6 +29,8 @@ class BaseSmokeCollectionSingle:
         yield
         try:
             self.mainPage.go_to_main_page()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
         except Exception:
             pass
 
@@ -66,11 +72,9 @@ class BaseSmokeCollectionSingle:
             pytest.fail('❌ 消息发送失败，无法继续收藏')
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
-        toast = self.collectionPage.get_toast()
-        if toast != ToastMsg.COLLECT_SUCCESS:
-            pytest.fail(f'❌ 收藏失败，实际 Toast：{toast}')
+        assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏失败，未检测到收藏成功提示'
 
-    def _send_image_and_collect(self):
+    def _send_image_and_collect(self) -> None:
         self.imagePage.open_panel_to_album()
         result = self.imagePage.select_single_image(mode=1)
         check.is_true(result, '选图失败')
@@ -81,9 +85,7 @@ class BaseSmokeCollectionSingle:
         self.chatListPage.enter_chat(PRIVATE_USER1.name)
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
-        toast = self.collectionPage.get_toast()
-        if toast != ToastMsg.COLLECT_SUCCESS:
-            pytest.fail(f'❌ 收藏图片失败，实际 Toast：{toast}')
+        assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏图片失败，未检测到收藏成功提示'
 
     def _assert_latest_text_collection(self, expected_text: str) -> str:
         actual_text = self.chatCollectionPage.get_collection_text_content(0)
@@ -122,8 +124,8 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
     @pytest.mark.smoke
     @allure.story('收藏条目删除')
     @allure.title('删除收藏夹中的单个条目流程 - 状态：已完成')
-    def test_delete_collection_success(self):
-        col_type = 'text'
+    def test_delete_collection_success(self) -> None:
+        """发送并收藏文本消息后进入我的收藏删除该条目，校验条目已移除。"""
         with allure.step('1. 前置准备：发消息并收藏'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
             unique_text = self._build_text('smoke_del_t')
@@ -135,12 +137,14 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
             after_content = self.chatCollectionPage.get_collection_text_content(0)
             check.not_equal(after_content, unique_text, '❌ 删除校验失败：本用例收藏仍在最新位置')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
     @allure.story('连续删除本用例收藏')
     @allure.title('连续删除本用例创建的收藏条目-状态：已完成')
-    def test_delete_created_collection_items(self):
+    def test_delete_created_collection_items(self) -> None:
+        """连续创建两条文本收藏并按倒序逐条删除，校验本用例数据已清理。"""
         with allure.step('1. 连续发送并收藏两条测试消息'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
             first_text = self._build_text('smoke_batch_t1')
@@ -155,12 +159,14 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
             latest_text = self.chatCollectionPage.get_collection_text_content(0)
             check.is_not_in(latest_text, [first_text, second_text], '❌ 本用例创建的收藏未清理干净')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
     @allure.story('聊天中发送收藏')
     @allure.title('从聊天页面中的收藏发送消息-状态：已完成')
-    def test_send_collection_message(self):
+    def test_send_collection_message(self) -> None:
+        """创建文本收藏并从聊天扩展面板附言发送，校验上屏后清理本用例收藏。"""
         col_type = 'text'
         desc = f'Smoke_send_col_{int(time.time())}'
         source_text = self._build_text('smoke_send_source')
@@ -195,7 +201,8 @@ class TestSmokeChatCollection(BaseSmokeCollectionSingle):
     @pytest.mark.smoke
     @allure.story('收藏单条文本消息')
     @allure.title('聊天页面收藏一条文本消息，状态：已完成')
-    def test_collection_first_text(self):
+    def test_collection_first_text(self) -> None:
+        """在私聊中发送并收藏文本消息，校验落库后删除清理。"""
         with allure.step('1. 进入私聊并发送文本收藏'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
             text = self._build_text('smoke_collect_text')
@@ -206,12 +213,14 @@ class TestSmokeChatCollection(BaseSmokeCollectionSingle):
         with allure.step('3. 清理本用例创建的收藏'):
             self._delete_latest_text_collection(text)
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke
     @allure.story('收藏单条图片消息')
     @allure.title('聊天页面收藏一条图片消息，状态：已完成')
-    def test_collection_first_image(self):
+    def test_collection_first_image(self) -> None:
+        """在私聊中发送并收藏图片消息，校验落库后删除清理。"""
         with allure.step('1. 进入私聊并发送图片进行收藏'):
             self.chatListPage.enter_chat(PRIVATE_USER1.name)
             self._send_image_and_collect()
@@ -242,6 +251,8 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
             try:
                 self.mainPage.go_to_main_page()
                 self.mainPageR.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 双端清理返回首页异常: {e}')
 
@@ -250,7 +261,7 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
     @pytest.mark.smoke
     @allure.story('双端协同实时收藏')
     @allure.title('收藏对方发送的文本消息-双端实时状态校验-状态：已完成')
-    def test_collect_received_text_message_double(self):
+    def test_collect_received_text_message_double(self) -> None:
         """
         冒烟测试-双端协同实时收藏文本消息：
         1. 接收端(Receiver)在会话中向发送端发送一条唯一标识文本消息
@@ -270,8 +281,7 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
             check.equal(recv_text, unique_text, f'❌ 发送端接收的最新消息文本不匹配，实际: {recv_text}')
             self.longPressPage.long_press_last_message(msg_type='text')
             self.longPressPage.click_favorite()
-            toast = self.collectionPage.get_toast(expected_toast='成功')
-            check.is_true(bool(toast), f'❌ 发送端长按收藏失败，实际 Toast: {toast}')
+            check.is_true(self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 发送端长按收藏失败，未检测到收藏成功提示')
 
         with allure.step('3. 发送端进入【我的收藏】页面校验落库数据'):
             self.common_enter_my_collection()

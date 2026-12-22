@@ -273,7 +273,7 @@ class TestGroupBotKeyword:
                 self.botS.click_cancel_btn()
             else:
                 self.botS.click_confirm_btn()
-                toast = self.botS.get_toast() or ''
+                toast = self.botS.get_toast_text()
                 check.is_true(
                     bool(toast) and any(w in toast for w in ["特殊符号", "表情", "格式", "字符"]),
                     f"未正确拦截非法字符 '{keyword}'，Toast 提示为: {toast}"
@@ -305,7 +305,7 @@ class TestGroupBotKeyword:
             if length == 0:
                 self.botS.click_keyword_add_btn()
                 self.botS.click_confirm_btn()
-                toast = self.botS.get_toast() or ''
+                toast = self.botS.get_toast_text()
                 check.is_true(
                     bool(toast) and any(w in toast for w in ["输入", "填写", "不能为空"]),
                     f"未提示输入拦截，实际 Toast 为: {toast}"

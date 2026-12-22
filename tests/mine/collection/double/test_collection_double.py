@@ -2,6 +2,8 @@ import allure
 import pytest
 import pytest_check as check
 from core.logger_utils import logger, LogIcon
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
+from common.toast_enums import ToastMsg
 from pages.main.main_page import MainPage
 from pages.chat.core.chat_page import ChatPage
 from pages.chat.core.chat_long_press_page import ChatLongPressPage
@@ -42,6 +44,8 @@ class TestCollectionDouble:
             try:
                 self.mainS.go_to_main_page()
                 self.mainR.go_to_main_page()
+            except FATAL_DRIVER_EXCEPTIONS:
+                raise
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 双端清理返回首页失败: {e}')
 
@@ -49,7 +53,7 @@ class TestCollectionDouble:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('双端协同-收藏对方发送的消息')
     @allure.title('收藏对方发送的文本消息-双端实时状态校验-状态：已完成')
-    def test_collect_received_text_message_double(self):
+    def test_collect_received_text_message_double(self) -> None:
         """验证接收端发送消息，发送端长按点击收藏，并在我的收藏中成功同步校验"""
         test_msg = f'DoubleCollect_Text_{int(time.time())}'
         with allure.step('1. 接收端(Receiver)向发送端发送一条文本消息'):
@@ -57,12 +61,11 @@ class TestCollectionDouble:
             self.chatR.wait_banner_message_disappear()
         with allure.step('2. 发送端(Sender)长按接收到的此条消息并执行收藏'):
             text_val = self.chatS.get_text_message_content_by_index(index=-1, side='received')
-            check.equal(text_val, test_msg, f'❌ [Verify] 发送端接收到的最新消息内容不匹配')
+            check.equal(text_val, test_msg, '❌ [Verify] 发送端接收到的最新消息内容不匹配')
             self.longPressS.long_press_last_message()
             self.longPressS.click_menu_item('收藏')
             click_time = self.collS.get_collection_page_time()
-            toast = self.collS.get_toast(expected_toast='成功')
-            check.is_true(toast, f'❌ [Verify] 发送端长按收藏失败')
+            check.is_true(self.collS.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ [Verify] 发送端长按收藏失败，未检测到收藏成功提示')
         with allure.step('3. 发送端(Sender)退回到【我的收藏】页面中进行校验'):
             self.mainS.go_to_main_page()
             self.sideSlipS.open_left_menu()
@@ -82,11 +85,12 @@ class TestCollectionDouble:
         with allure.step('4. 环境清理：发送端(Sender)删除该条测试产生的收藏记录'):
             self.collS.del_collection_item(del_type='text', index=0)
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('双端协同-从收藏夹中选择并发送消息给对方')
     @allure.title('在会话中发送收藏消息-双端上屏与接收实时校验-状态：已完成')
-    def test_send_collection_message_to_friend_double(self):
+    def test_send_collection_message_to_friend_double(self) -> None:
         """验证发送端从聊天输入扩展面板中，选取我的收藏项发送给接收端，接收端能够成功渲染接收"""
         append_msg = f'附言留言_{int(time.time())}'
         with allure.step('1. 发送端(Sender)打开输入面板并进入收藏选择页'):

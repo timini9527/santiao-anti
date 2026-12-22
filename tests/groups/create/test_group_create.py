@@ -89,7 +89,7 @@ class TestGroupCreate:
                 self.groupCreatePage.click_iv_back_button()
                 break
             self.groupCreatePage.click_edit_to_next()
-            add_toast = self.groupCreatePage.get_toast() or ''
+            add_toast = self.groupCreatePage.get_toast_text()
             logger.info(f'{LogIcon.ACTION} 加人Toast: {add_toast}')
             self.chatPage.wait_banner_message_disappear()
             if '该用户状态异常，无法邀请其加入群聊' in add_toast:
@@ -151,7 +151,7 @@ class TestGroupCreate:
                 check.is_true(selected, f'❌ 未找到非正常好友: {contact.name}')
             self.contactSelectPage.click_action_button()
         with allure.step('3. 验证出现 Toast，且不进入聊天页面'):
-            toast = self.contactSelectPage.get_toast() or ''
+            toast = self.contactSelectPage.get_toast_text()
             expected_toast_keywords = ['停用', '注销', '账号异常', '没有可创建群聊的用户', '用户已停用,无法创建群聊']
             check.is_true(any((keyword in toast for keyword in expected_toast_keywords)), f'❌ Toast 不符合预期，实际 Toast: {toast}')
             is_in_chat = self.chatPage.wait_for_chat_page_load(2, False)

@@ -165,13 +165,6 @@ class AvatarPage(PersonalPage, CommonPage):
         logger.info(f"{LogIcon.SETUP} 点击保存图片")
         self.click(_AvatarLocator.SAVE_IMAGE_ID)
 
-    # 头像 - 保存图片并获取 Toast 提示
-    def click_save_image_toast(self) -> str:
-        """ 头像 - 保存图片并获取 Toast 提示 """
-        toast = self.get_toast()
-        logger.info(f"{LogIcon.FIND} 获取保存图片 Toast: {toast}")
-        return toast
-
     # 头像 - 点击取消图片
     def click_cancel_image(self) -> None:
         """ 头像 - 点击取消图片 """
@@ -247,13 +240,6 @@ class AvatarPage(PersonalPage, CommonPage):
             self.click_element(elements[-1], desc="相册最后一张图片")
         else:
             raise ValueError(f"未知的选图策略: {strategy}")
-
-    # 头像 - 获取保存图片弹窗消息
-    def get_save_image_toase(self) -> str:
-        """ 头像 - 获取保存图片弹窗消息 """
-        toast = self.get_toast()
-        logger.info(f"{LogIcon.FIND} 获取保存图片弹窗消息: {toast}")
-        return toast
 
     # 头像 - 获取用户头像信息
     @staticmethod

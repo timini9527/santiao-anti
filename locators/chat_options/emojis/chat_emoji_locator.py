@@ -148,8 +148,8 @@ class _ChatEmojiLocatorAndroid(_ChatLocatorAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatEmojiLocator(
-    _ChatEmojiLocatorIos,
     _ChatEmojiLocatorAndroid,
+    _ChatEmojiLocatorIos,
     _ChatEmojiLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

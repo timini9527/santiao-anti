@@ -106,8 +106,8 @@ from locators.groups.setting.general.group_setting_locator_ios import _GroupSett
 
 
 class _GroupSettingLocator(
-    _GroupSettingLocatorIos,
     _GroupSettingLocatorAndroid,
+    _GroupSettingLocatorIos,
     _GroupSettingLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

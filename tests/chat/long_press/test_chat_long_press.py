@@ -1,4 +1,5 @@
 import time
+from typing import Any
 import pytest
 import allure
 import pytest_check as check
@@ -88,7 +89,61 @@ class TestChatLongPress:
                 except Exception as err:
                     logger.debug(f"{LogIcon.WAIT} 等待期间触摸保活异常: {err}")
 
+    def _cleanup_collected_item(self, del_type: str) -> None:
+        """兜底清理收藏夹顶部测试记录，避免清理异常掩盖主断言结果。"""
+        try:
+            self.mainPage.go_to_main_page()
+            self.homePage.open_left_menu()
+            self.sideSlipPage.click_my_collection()
+            if self.collectionPage.wait_for_collection_page_load(timeout=5):
+                self.mineCollectionPage.del_collection_item(del_type=del_type, index=0)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f'{LogIcon.WARN} 后置清理删除收藏项失败: {err}')
 
+    def _prepare_single_delete_message(self, m_type: str) -> tuple[bool, Any, float]:
+        """单条待删除消息准备辅助方法，单类型准备异常时记录告警并恢复聊天页，避免阻塞其余类型。"""
+        try:
+            is_ready = self._prepare_message(m_type, raise_skip=False)
+            if not is_ready:
+                logger.warning(f"{LogIcon.WARN} 消息【{m_type}】准备未成功，跳过发送该类型，继续发送后续消息")
+                self.chatPage.back_to_chat_page()
+                return False, None, 0.0
+
+            sent_at = time.monotonic()
+            feature = self.messageBuilder.get_message_feature(m_type, expect_missing=False)
+            if m_type == 'file':
+                file_status = feature.get('文件状态', '')
+                if file_status and '发送成功' not in file_status:
+                    check.is_in('发送成功', file_status, '❌ 文件消息发送失败')
+                    return False, None, sent_at
+            return True, feature, sent_at
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except (Exception, pytest.skip.Exception) as e:
+            logger.warning(f"{LogIcon.WARN} 发送【{m_type}】消息过程中发生异常: {e}，跳过发送该类型，继续发送后续消息")
+            self.chatPage.back_to_chat_page()
+            return False, None, 0.0
+
+    def _delete_and_verify_single_message(self, idx: int, m_type: str, expected_before: Any) -> None:
+        """逐条长按删除并校验消息已移除，异常转为软断言以便继续覆盖其余消息类型。"""
+        try:
+            self.longPressPage.long_press_last_message(msg_type=m_type)
+            if idx == 0 and not self.longPressPage.is_menu_item_visible('删除', timeout=1.5):
+                logger.warning(f"{LogIcon.WARN} 满 125s 仍未展示【删除】，兼容端云时钟偏差补等 10s 后重试一次...")
+                self.longPressPage.dismiss_long_press_menu()
+                self._wait_with_keepalive(10.0)
+                self.longPressPage.long_press_last_message(msg_type=m_type)
+            is_ok = self.longPressPage.execute_and_verify_menu_item('删除')
+            check.is_true(is_ok, f'❌ {m_type} 长按点击【删除】失败')
+            current = self.messageBuilder.get_message_feature(m_type, expect_missing=True)
+            check.not_equal(current, expected_before, f'❌ 【{m_type}】删除后消息仍存在')
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as e:
+            logger.error(f"{LogIcon.FAIL} 验证删除 {m_type} 时发生异常: {e}")
+            check.is_true(False, f'❌ 验证删除 {m_type} 时发生异常: {e}')
 
 
     @pytest.mark.p1
@@ -105,7 +160,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_display_action(self, strategy, msg_type):
+    def test_long_press_display_action(self, strategy: Any, msg_type: str) -> None:
         with allure.step(f'1. 前置准备：进入聊天页面并发送一条【{msg_type}】消息'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatPage.send_message(f'【{msg_type}】长按菜单的完整性校验')
@@ -133,7 +188,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_copy(self, strategy, msg_type):
+    def test_long_press_action_copy(self, strategy: Any, msg_type: str) -> None:
         """复制菜单只对文本和 Emoji 消息展示并执行。"""
         with allure.step(f'1. 进入聊天页面'):
             self.chatListPage.enter_chat(strategy.name)
@@ -167,7 +222,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_collection(self, strategy, msg_type):
+    def test_long_press_action_collection(self, strategy: Any, msg_type: str) -> None:
         """收藏菜单专项测试：仅支持文本、Emoji 和图片消息。"""
         collected = False
         cleaned = False
@@ -216,14 +271,7 @@ class TestChatLongPress:
         finally:
             if collected and not cleaned:
                 with allure.step('后置清理：兜底删除本用例产生的收藏记录'):
-                    try:
-                        self.mainPage.go_to_main_page()
-                        self.homePage.open_left_menu()
-                        self.sideSlipPage.click_my_collection()
-                        if self.collectionPage.wait_for_collection_page_load(timeout=5):
-                            self.mineCollectionPage.del_collection_item(del_type=del_type, index=0)
-                    except Exception as err:
-                        logger.warning(f'{LogIcon.WARN} 后置清理删除收藏项失败: {err}')
+                    self._cleanup_collected_item(del_type)
 
 
     @pytest.mark.p1
@@ -240,7 +288,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_forward(self, strategy, msg_type):
+    def test_long_press_action_forward(self, strategy: Any, msg_type: str) -> None:
         """转发菜单专项测试：支持除语音外的全部消息类型。"""
         with allure.step(f'1. 进入聊天页面'):
             self.chatListPage.enter_chat(strategy.name)
@@ -258,7 +306,8 @@ class TestChatLongPress:
             is_select = self.contactSelectPage.forward_select_contact_by_name(name=strategy.name)
             check.is_true(is_select, f'❌ 未能选择转发对象: {strategy.name}')
             self.sessionSelectPage.wait_for_share_dialog_load()
-            self.sessionSelectPage.send_share_and_verify_toast()
+            is_toast = self.sessionSelectPage.send_share_and_verify_toast()
+            check.is_true(is_toast, '❌ 转发消息后未捕获到【转发成功】Toast 提示')
             self.chatPage.wait_for_last_message_send_status()
             re_data = self.messageBuilder.get_message_feature(msg_type)
             if msg_type == 'package':
@@ -296,7 +345,13 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_multi_select(self, strategy, mult_type, msg_list, msg_count):
+    def test_long_press_action_multi_select(
+        self,
+        strategy: Any,
+        mult_type: int,
+        msg_list: list[str],
+        msg_count: int | None,
+    ) -> None:
         with allure.step('1. 进入聊天页面并等待就绪'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatPage.wait_for_chat_page_load()
@@ -359,7 +414,8 @@ class TestChatLongPress:
             is_select = self.contactSelectPage.forward_select_contact_by_name(name=strategy.name)
             check.is_true(is_select, f'❌ 未能选择转发对象: {strategy.name}')
             self.sessionSelectPage.wait_for_share_dialog_load()
-            self.sessionSelectPage.send_share_and_verify_toast()
+            is_toast = self.sessionSelectPage.send_share_and_verify_toast()
+            check.is_true(is_toast, '❌ 批量转发消息后未捕获到【转发成功】Toast 提示')
             self.chatPage.click_new_message_indicator(timeout=5)
             self.chatPage.wait_for_history_send_complete()
 
@@ -393,7 +449,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_add_emoji(self, strategy, msg_type):
+    def test_long_press_action_add_emoji(self, strategy: Any, msg_type: str) -> None:
         """添加表情专项测试：验证第三方表情包(Package)与图片消息(Image)长按添加表情功能。"""
         with allure.step('1. 进入聊天页面'):
             self.chatListPage.enter_chat(strategy.name)
@@ -429,7 +485,7 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_recall(self, strategy, msg_type):
+    def test_long_press_action_recall(self, strategy: Any, msg_type: str) -> None:
         with allure.step(f'1. 进入聊天页面'):
             self.chatListPage.enter_chat(strategy.name)
             base_msg_text = f'【{msg_type}】长按【撤回】功能专项'
@@ -450,11 +506,11 @@ class TestChatLongPress:
             check.is_not_none(withdraw_result, f'❌ 【{msg_type}】消息撤回失败，未能捕获到任何撤回系统提示')
             if withdraw_result is not None:
                 withmsg, smsg = withdraw_result
-                check.is_in(CmdMsg.RECALL_MESSAGE, withmsg, f'❌ 【{msg_type}】消息撤回失败，没有显示撤回标识，实际: {withmsg}')
+                expected_recall = CmdMsg.RECALL_MESSAGE.for_platform(self.chatPage.platform)
+                check.is_in(expected_recall, withmsg, f'❌ 【{msg_type}】消息撤回失败，没有显示撤回标识，实际: {withmsg}')
                 check.equal(smsg, base_msg_text, f'❌ 【{msg_type}】消息撤回失败，撤回消息与正常消息不匹配')
 
 
-    # TODO：发送表情包有问题，需要检查
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('长按菜单操作专项：删除')
@@ -468,7 +524,8 @@ class TestChatLongPress:
             pytest.param(PRIVATE_USER1, id='私聊模式'),
             pytest.param(GROUP_STRATEGY, id='群聊模式')
         ])
-    def test_long_press_action_delete(self, strategy, msg_list):
+    def test_long_press_action_delete(self, strategy: Any, msg_list: list[str]) -> None:
+        # TODO：发送表情包有问题，需要检查
         allure.dynamic.title(f'【删除专项】 {strategy.desc} - 批量处理')
         with allure.step(f'1. 进入聊天页面'):
             self.chatListPage.enter_chat(strategy.name)
@@ -491,24 +548,12 @@ class TestChatLongPress:
         last_sent_at = 0.0
         with allure.step(f'3. 集中火力：准备多条不同消息并预存数据'):
             for m_type in valid_msg_list:
-                try:
-                    is_ready = self._prepare_message(m_type, raise_skip=False)
-                    if not is_ready:
-                        logger.warning(f"{LogIcon.WARN} 消息【{m_type}】准备未成功，跳过发送该类型，继续发送后续消息")
-                        self.chatPage.back_to_chat_page()
-                        continue
-
-                    last_sent_at = time.monotonic()
-                    pre_data[m_type] = self.messageBuilder.get_message_feature(m_type, expect_missing=False)
-                    if m_type == 'file':
-                        file_status = pre_data[m_type].get('文件状态', '')
-                        if file_status and '发送成功' not in file_status:
-                            check.is_in('发送成功', file_status, f'❌ 文件消息发送失败')
-                            continue
+                is_ok, feature, sent_at = self._prepare_single_delete_message(m_type)
+                if sent_at:
+                    last_sent_at = sent_at
+                if is_ok:
+                    pre_data[m_type] = feature
                     successfully_sent_types.append(m_type)
-                except (Exception, pytest.skip.Exception) as e:
-                    logger.warning(f"{LogIcon.WARN} 发送【{m_type}】消息过程中发生异常: {e}，跳过发送该类型，继续发送后续消息")
-                    self.chatPage.back_to_chat_page()
 
         if not successfully_sent_types:
             pytest.fail('❌ 所有类型的消息发送均失败，无法进行后续验证！')
@@ -521,17 +566,4 @@ class TestChatLongPress:
         with allure.step(f'4. 批量验证并从下往上删除'):
             for idx, m_type in enumerate(reversed(successfully_sent_types)):
                 logger.info(f"{LogIcon.ACTION} 正在执行删除验证，类型: {m_type}")
-                try:
-                    self.longPressPage.long_press_last_message(msg_type=m_type)
-                    if idx == 0 and not self.longPressPage.is_menu_item_visible('删除', timeout=1.5):
-                        logger.warning(f"{LogIcon.WARN} 满 125s 仍未展示【删除】，兼容端云时钟偏差补等 10s 后重试一次...")
-                        self.longPressPage.dismiss_long_press_menu()
-                        self._wait_with_keepalive(10.0)
-                        self.longPressPage.long_press_last_message(msg_type=m_type)
-                    is_ok = self.longPressPage.execute_and_verify_menu_item('删除')
-                    check.is_true(is_ok, f'❌ {m_type} 长按点击【删除】失败')
-                    current = self.messageBuilder.get_message_feature(m_type, expect_missing=True)
-                    check.not_equal(current, pre_data[m_type], f'❌ 【{m_type}】删除后消息仍存在')
-                except Exception as e:
-                    logger.error(f"{LogIcon.FAIL} 验证删除 {m_type} 时发生异常: {e}")
-                    check.is_true(False, f'❌ 验证删除 {m_type} 时发生异常: {e}')
+                self._delete_and_verify_single_message(idx, m_type, pre_data[m_type])

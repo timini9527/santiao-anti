@@ -59,18 +59,18 @@ class TestOther:
                 self.otherPage.click_clear()
                 self.otherPage.change_nickname(input_val)
                 self.otherPage.click_done()
-                toast = self.otherPage.get_toast()
 
             with allure.step('3. 校验业务结果与页面状态'):
                 if is_valid:
                     with allure.step('正向断言：验证昵称成功更新且无异常 Toast 拦截'):
+                        toast = self.otherPage.get_toast_text(timeout=1.0)
                         aft_nickname = self.otherPage.get_nickname()
                         assert toast == '', f'修改昵称失败，弹出异常 Toast 提示: {toast}'
                         assert aft_nickname == expected_saved_val, f"数据不一致！期望: '{expected_saved_val}', 实际: '{aft_nickname}'"
                 else:
                     with allure.step(f"异常断言：验证弹出拦截提示 '{expected_msg}' 且原始数据未被篡改"):
                         if expected_msg:
-                            assert expected_msg in toast, f"拦截提示不匹配！期望包含: '{expected_msg}', 实际弹出: '{toast}'"
+                            assert self.otherPage.verify_toast_exist(expected_msg), f"未捕获到预期拦截提示: '{expected_msg}'"
                         self.otherPage.back_to_personal_info()
                         aft_nickname = self.otherPage.get_nickname()
                         assert aft_nickname == pre_nickname, f"非法数据被写入！原始昵称 '{pre_nickname}' 被篡改为 '{aft_nickname}'"
@@ -147,10 +147,8 @@ class TestOther:
             qr_nickname = self.otherPage.get_qrcode_nickname()
             assert qr_nickname == expected_nickname, f"❌ 二维码页昵称 '{qr_nickname}' 与个人信息页昵称 '{expected_nickname}' 不一致"
         with allure.step('步骤3：点击保存二维码并校验 Toast 提示'):
-            expected_toast = ToastMsg.SAVED_TO_ALBUM.for_platform(self.otherPage.platform)
             self.otherPage.click_save_qrcode()
-            toast_msg = self.otherPage.get_qrcode_toast(expected_toast=expected_toast)
-            assert expected_toast in toast_msg, f"❌ 保存二维码失败，实际 Toast 提示: '{toast_msg}'"
+            assert self.otherPage.verify_toast_exist(ToastMsg.SAVED_TO_ALBUM), '❌ 保存二维码失败，未捕获到保存成功 Toast 提示'
         with allure.step('步骤4：闭环返回个人资料主页面'):
             self.otherPage.click_qrcode_back()
 
@@ -218,19 +216,19 @@ class TestOther:
             self.otherPage.click_email()
             self.otherPage.change_email(input_email)
             self.otherPage.click_done()
-            toast = self.otherPage.get_toast()
         with allure.step('3. 结果断言与状态验证'):
-            is_on_edit_page = self.otherPage.is_email_page()
             if is_valid:
+                is_on_edit_page = self.otherPage.is_email_page()
                 with allure.step('正向断言：验证邮箱是否成功更新'):
                     assert not is_on_edit_page, '正向修改成功后，页面应自动返回，但目前仍卡在编辑页'
                     current_email = self.otherPage.get_email()
                     assert current_email == input_email, f"数据未更新！期望: '{input_email}', 实际: '{current_email}'"
             else:
                 with allure.step(f"异常断言：验证是否被拦截并提示 '{expected_msg}'"):
-                    assert is_on_edit_page, '异常非法输入被放行，页面不应发生跳转！'
                     if expected_msg:
-                        assert expected_msg in toast, f"拦截提示不匹配！期望包含: '{expected_msg}', 实际弹出: '{toast}'"
+                        assert self.otherPage.verify_toast_exist(expected_msg), f"未捕获到预期拦截提示: '{expected_msg}'"
+                    is_on_edit_page = self.otherPage.is_email_page()
+                    assert is_on_edit_page, '异常非法输入被放行，页面不应发生跳转！'
                     self.otherPage.back_to_personal_info()
                     current_email = self.otherPage.get_email()
                     assert current_email == pre_email, f"非法数据被写入！原始邮箱 '{pre_email}' 被篡改为 '{current_email}'"

@@ -195,10 +195,38 @@ class BaseSmokeChat:
                     logger.debug(f"{LogIcon.WAIT} 等待期间触摸保活异常: {err}")
 
 
+
 @allure.epic("IM核心功能测试")
 @allure.feature("冒烟测试-单聊-基础与设置")
 class TestSmokeChatCore(BaseSmokeChat):
     """单聊文本消息收发及单聊设置项（昵称、聊天密码、截屏/撤回通知、清空记录）冒烟用例。"""
+
+    def _safe_restore_chat_password(self) -> None:
+        """兜底关闭本用例开启的聊天密码，避免异常掩盖主断言结果。"""
+        try:
+            self.mainPage.go_to_main_page()
+            if not self._unlock_and_open_setting(PRIVATE_USER1.name, DEFAULT_CHAT_PASSWORD):
+                logger.warning(f"{LogIcon.WARN} 后置清理未在主页找到会话 {PRIVATE_USER1.name}，跳过密码关闭")
+            elif str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() == "true":
+                self.chatSettingPage.click_switch_chat_pwd()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 后置清理关闭聊天密码失败: {err}")
+
+    def _safe_restore_notification_switch(self, switch_label: str, getter_name: str, toggler_name: str, init_status: str) -> None:
+        """兜底恢复单聊通知开关初始状态，避免清理异常掩盖主断言结果。"""
+        try:
+            if not self.chatSettingPage.wait_for_setting_page_load(timeout=2):
+                self.mainPage.go_to_main_page()
+                self._enter_setting(PRIVATE_USER1.name)
+            curr_status = str(getattr(self.chatSettingPage, getter_name)()).strip().lower()
+            if curr_status != init_status:
+                getattr(self.chatSettingPage, toggler_name)()
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 后置清理恢复{switch_label}失败: {err}")
 
     @pytest.mark.p0
     @allure.severity(allure.severity_level.BLOCKER)
@@ -288,19 +316,13 @@ class TestSmokeChatCore(BaseSmokeChat):
         finally:
             if enabled_by_test:
                 with allure.step("后置清理：关闭本用例开启的聊天密码"):
-                    try:
-                        self.mainPage.go_to_main_page()
-                        if not self._unlock_and_open_setting(PRIVATE_USER1.name, DEFAULT_CHAT_PASSWORD):
-                            logger.warning(f"{LogIcon.WARN} 后置清理未在主页找到会话 {PRIVATE_USER1.name}，跳过密码关闭")
-                        elif str(self.chatSettingPage.get_switch_chat_pwd_status()).strip().lower() == "true":
-                            self.chatSettingPage.click_switch_chat_pwd()
-                    except Exception as err:
-                        logger.warning(f"{LogIcon.WARN} 后置清理关闭聊天密码失败: {err}")
+                    self._safe_restore_chat_password()
 
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
+    @allure.story("单聊通知开关")
     @pytest.mark.parametrize(
         ("switch_label", "getter_name", "toggler_name"),
         [
@@ -348,15 +370,7 @@ class TestSmokeChatCore(BaseSmokeChat):
         finally:
             if changed and init_status in ("true", "false"):
                 with allure.step(f"后置清理：恢复{switch_label}初始状态"):
-                    try:
-                        if not self.chatSettingPage.wait_for_setting_page_load(timeout=2):
-                            self.mainPage.go_to_main_page()
-                            self._enter_setting(PRIVATE_USER1.name)
-                        curr_status = str(get_status()).strip().lower()
-                        if curr_status != init_status:
-                            toggle_switch()
-                    except Exception as err:
-                        logger.warning(f"{LogIcon.WARN} 后置清理恢复{switch_label}失败: {err}")
+                    self._safe_restore_notification_switch(switch_label, getter_name, toggler_name, init_status)
 
 
     @pytest.mark.p1
@@ -404,6 +418,22 @@ class TestSmokeChatSearch(BaseSmokeChat):
         self.chatSearchPage = ChatSearchPage(driver_sender)
         self._preseed_delete_message_if_needed(request)
 
+    def _safe_cleanup_collected_text(self, payload: str) -> None:
+        """兜底删除收藏夹中本用例产生的测试文本，避免清理异常掩盖主断言结果。"""
+        try:
+            self.mainPage.go_to_main_page()
+            self.homePage.open_left_menu()
+            self.sideSlipPage.click_my_collection()
+            if (
+                self.chatCollectionPage.wait_for_collection_page_load(timeout=5)
+                and self.chatCollectionPage.get_collection_text_content() == payload
+            ):
+                self.collectionPage.del_collection_item(del_type="text", index=0)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 后置清理删除收藏项失败: {err}")
+
     def _open_search_from_setting(self) -> None:
         """从单聊设置页进入查找聊天记录页并校验页面加载完成。"""
         self.chatSettingPage.click_search_chat_record()
@@ -435,6 +465,7 @@ class TestSmokeChatSearch(BaseSmokeChat):
             last_message = self.chatPage.get_text_message_content_by_index(index=-1, side="sent")
             check.is_in(keyword, last_message, f"❌ 未能在屏幕上找到定位消息，实际内容: '{last_message}'")
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
@@ -453,6 +484,7 @@ class TestSmokeChatSearch(BaseSmokeChat):
                 timeout=1,
             )
             check.equal(results_count, 0, f"❌ 预期无搜索结果，但实际找到了 {results_count} 条记录")
+
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
@@ -497,6 +529,22 @@ class TestSmokeChatLongPress(BaseSmokeChat):
         self.collectionPage = CollectionPage(driver_sender)
         self.sideSlipPage = SideSlipPage(driver_sender)
         self._preseed_delete_message_if_needed(request)
+
+    def _safe_cleanup_collected_text(self, payload: str) -> None:
+        """兜底删除收藏夹中本用例产生的测试文本，避免清理异常掩盖主断言结果。"""
+        try:
+            self.mainPage.go_to_main_page()
+            self.homePage.open_left_menu()
+            self.sideSlipPage.click_my_collection()
+            if (
+                self.chatCollectionPage.wait_for_collection_page_load(timeout=5)
+                and self.chatCollectionPage.get_collection_text_content() == payload
+            ):
+                self.collectionPage.del_collection_item(del_type="text", index=0)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as err:
+            logger.warning(f"{LogIcon.WARN} 后置清理删除收藏项失败: {err}")
 
 
     @pytest.mark.p1
@@ -550,17 +598,7 @@ class TestSmokeChatLongPress(BaseSmokeChat):
         finally:
             if collected and not cleaned and payload:
                 with allure.step("后置清理：兜底删除本用例产生的收藏内容"):
-                    try:
-                        self.mainPage.go_to_main_page()
-                        self.homePage.open_left_menu()
-                        self.sideSlipPage.click_my_collection()
-                        if (
-                            self.chatCollectionPage.wait_for_collection_page_load(timeout=5)
-                            and self.chatCollectionPage.get_collection_text_content() == payload
-                        ):
-                            self.collectionPage.del_collection_item(del_type="text", index=0)
-                    except Exception as err:
-                        logger.warning(f"{LogIcon.WARN} 后置清理删除收藏项失败: {err}")
+                    self._safe_cleanup_collected_text(payload)
 
 
     @pytest.mark.p1
@@ -676,8 +714,9 @@ class TestSmokeChatLongPress(BaseSmokeChat):
             check.is_not_none(withdraw_result, "❌ 未能捕获到任何撤回系统提示")
             if withdraw_result is not None:
                 notice_msg, _ = withdraw_result
+                expected_recall = CmdMsg.RECALL_MESSAGE.for_platform(self.chatPage.platform)
                 check.is_in(
-                    CmdMsg.RECALL_MESSAGE,
+                    expected_recall,
                     notice_msg,
-                    f"❌ 聊天流中未发现'{CmdMsg.RECALL_MESSAGE}'提示，实际获取: '{notice_msg}'",
+                    f"❌ 聊天流中未发现'{expected_recall}'提示，实际获取: '{notice_msg}'",
                 )

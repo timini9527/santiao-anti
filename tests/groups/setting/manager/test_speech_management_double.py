@@ -265,9 +265,8 @@ class TestSpeechManagementDouble:
                     self.collectionR.get_collection_text_and_click(index=0)
                     if self.collectionR.wait_for_send_collection_panel(timeout=3):
                         self.collectionR.click_send_collection_panel_send()
-                toast = self.chatR.get_toast(expected_toast="本群已开启禁止发送")
-                allowed_toasts = ["本群已开启禁止发送文本/emoji", "本群已开启禁止发送图片/拍照/视频"]
-                check.is_true(any(kw in toast for kw in allowed_toasts), f"❌ 发送收藏后未捕获到预期拦截提示，实际 Toast: '{toast}'")
+                has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送")
+                check.is_true(has_toast, "❌ 发送收藏后未捕获到预期拦截提示（禁止发送文本/图片）")
 
             with allure.step('2.6 校验【发送文件】真实选择并发送被系统拦截'):
                 self.filePageR.open_panel_enter_file_page()

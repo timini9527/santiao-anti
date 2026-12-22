@@ -1,5 +1,4 @@
 import os
-import random
 import time
 import threading
 import pytest
@@ -60,6 +59,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_photo_2(self):
         self._photo1_4()
@@ -71,6 +71,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_photo_3(self):
         self._photo1_4()
@@ -79,6 +80,7 @@ class TestAvatar:
         self.avatarPage.photo_img_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_photo_4(self):
@@ -93,6 +95,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     @allure.story('头像前置拍照')
     def test_photo_5(self):
@@ -100,6 +103,7 @@ class TestAvatar:
         self.avatarPage.photo_img_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_photo_6(self):
@@ -112,6 +116,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_photo_7(self):
         self._photo5_8()
@@ -120,6 +125,7 @@ class TestAvatar:
         self.avatarPage.photo_img_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_photo_8(self):
@@ -134,9 +140,11 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
+    @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('正向流：从相册成功更换头像')
     @pytest.mark.parametrize('strategy, desc', [pytest.param('first', '选择第 1 张图片', id='第1张'), pytest.param('second', '选择第 2 张图片', id='第2张'), pytest.param('random', '选择随机 1 张图片', id='随机1张'), pytest.param('current_last', '选择当前屏幕可见的最后 1 张', id='当前最后1张'), pytest.param('absolute_last', '滑动到底部，选择相册绝对最后 1 张', id='底端最后1张')])
-    def test_update_avatar_success_strategies(self, strategy, desc):
+    def test_update_avatar_success_strategies(self, strategy: str, desc: str) -> None:
         allure.dynamic.title(f'更换头像策略测试: {desc}')
 
         def enter_page():
@@ -166,18 +174,24 @@ class TestAvatar:
                 logger.info(f'{LogIcon.ACTION} 更换前: {self.pre_avatar}, 更换后: {aft_avatar}')
                 check.not_equal(aft_avatar, self.pre_avatar, f'【{desc}】头像更新失败！前后数据一致: {aft_avatar}')
 
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.story('逆向流：取消更换动作')
     @allure.title('在相册选择页点击取消，头像未改变')
-    def test_cancel_in_album_page(self):
-        self.avatarPage.click_select_images()
-        self.avatarPage.click_cancel_album()
-        self.avatarPage.click_back_avatar()
-        aft_avatar = self.avatarPage.get_avatar_data()
-        check.equal(aft_avatar, self.pre_avatar, '在相册页取消后，头像被意外篡改！')
+    def test_cancel_in_album_page(self) -> None:
+        with allure.step('1. 进入相册选择页后点击取消并返回个人信息页'):
+            self.avatarPage.click_select_images()
+            self.avatarPage.click_cancel_album()
+            self.avatarPage.click_back_avatar()
+        with allure.step('2. 验证取消后头像未发生改变'):
+            aft_avatar = self.avatarPage.get_avatar_data()
+            check.equal(aft_avatar, self.pre_avatar, '在相册页取消后，头像被意外篡改！')
 
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.story('逆向流：取消更换动作')
     @allure.title('进入剪裁页面后点击取消，退回相册，头像未改变')
-    def test_cancel_in_crop_page(self):
+    def test_cancel_in_crop_page(self) -> None:
         with allure.step('1. 选定图片进入剪裁页，然后取消'):
             self.avatarPage.click_select_images()
             self.avatarPage.select_image_by_strategy('first')
@@ -190,9 +204,11 @@ class TestAvatar:
             aft_avatar = self.avatarPage.get_avatar_data()
             check.equal(aft_avatar, self.pre_avatar, '在剪裁页取消后，头像被意外篡改！')
 
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.story('业务流转：剪裁页取消后重新选图')
     @allure.title('在剪裁页取消后，重新选择图片并成功更换')
-    def test_cancel_crop_then_reselect_success(self):
+    def test_cancel_crop_then_reselect_success(self) -> None:
         with allure.step('1. 第一次选图进入剪裁页后取消'):
             self.avatarPage.click_select_images()
             self.avatarPage.select_image_by_strategy('first')
@@ -204,6 +220,7 @@ class TestAvatar:
             aft_avatar = self.avatarPage.get_avatar_data()
             check.not_equal(aft_avatar, self.pre_avatar, '重新选图后头像未能更新！')
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_2(self):
         elems_imgs_nums, nums = self._select_image()
@@ -211,6 +228,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_3(self):
@@ -221,6 +239,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_4(self):
         self._select_image()
@@ -228,6 +247,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_5(self):
@@ -239,6 +259,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_6(self):
@@ -252,6 +273,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_7(self):
         self._select_image()
@@ -263,6 +285,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_8(self):
         self._select_image()
@@ -272,6 +295,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_9(self):
@@ -285,6 +309,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_10(self):
         elems_imgs_nums, nums = self._select_image()
@@ -295,6 +320,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_11(self):
@@ -307,6 +333,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_12(self):
         self._select_image()
@@ -317,6 +344,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_13(self):
         elems_imgs_nums, nums = self._select_image()
@@ -326,6 +354,7 @@ class TestAvatar:
         self.avatarPage.click_image_done()
         self.avatarPage.click_done()
         self.upload_assert()
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_14(self):
@@ -340,6 +369,7 @@ class TestAvatar:
         self.avatarPage.click_done()
         self.upload_assert()
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_15(self):
         elems_imgs_nums, nums = self._select_image()
@@ -347,6 +377,7 @@ class TestAvatar:
         toast_text = self.avatarPage.get_toast_message(self.avatarPage.TOASE_IMAGE)
         self.avatarPage.back_person_avatar()
         assert '最多只能显示1张' in toast_text, f'期望收到超限提示，但实际收到: {toast_text}'
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_16(self):
@@ -356,6 +387,7 @@ class TestAvatar:
         check_s = self.avatarPage.is_checkbox_checked()
         self.avatarPage.back_person_avatar()
         assert check_s is None, f'没有勾选图片，完成按钮应该不能点击'
+
 
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_17(self):
@@ -369,6 +401,7 @@ class TestAvatar:
         self.avatarPage.back_person_avatar()
         assert status is not False, f'回到个人头像页面失败： {status}'
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_18(self):
         elems_imgs_nums, nums = self._select_image()
@@ -380,6 +413,7 @@ class TestAvatar:
         self.avatarPage.back_person_avatar()
         assert status is not False, f'回到个人头像页面失败： {status}'
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_19(self):
         elems_imgs_nums, nums = self._select_image()
@@ -390,6 +424,7 @@ class TestAvatar:
         self.avatarPage.back_person_avatar()
         assert status is not False, f'回到选择图片页面失败： {status}'
 
+
     @pytest.mark.skip(reason='跳过')
     def test_select_photo_20(self):
         elems_imgs_nums, nums = self._select_image()
@@ -399,18 +434,21 @@ class TestAvatar:
         self.avatarPage.back_person_avatar()
         assert status is not False, f'回到选择图片页面失败： {status}'
 
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.story('头像大图浏览')
     @allure.title('保存当前头像到本地相册')
-    def test_save_image(self):
+    def test_save_image(self) -> None:
         with allure.step('1. 点击保存图片按钮'):
             self.avatarPage.click_save_image()
         with allure.step('2. 获取并验证 Toast 提示信息'):
-            toast_msg = self.avatarPage.get_toast(expected_toast=ToastMsg.SAVED_TO_ALBUM)
-            assert toast_msg, f"保存图片失败！未显示 '{ToastMsg.SAVED_TO_ALBUM}' 提示"
+            assert self.avatarPage.verify_toast_exist(ToastMsg.SAVED_TO_ALBUM), f"保存图片失败！未显示 '{ToastMsg.SAVED_TO_ALBUM}' 提示"
 
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.story('逆向流：取消更换动作')
     @allure.title('在头像操作页点击取消，验证页面回退且头像未变')
-    def test_cancel_avatar(self):
+    def test_cancel_avatar(self) -> None:
         with allure.step('1. 获取取消操作前的原始头像数据'):
             logger.info(f'{LogIcon.ACTION} 取消更换头像前的原始头像数据: {self.pre_avatar}')
         with allure.step('2. 执行取消并回退操作'):
@@ -431,10 +469,31 @@ class TestAvatar:
 class TestUpdateAvatarByFixedAccount:
     """批量固定账号一键更换个人头像（独立运行模式，不执行任何通用 setup）"""
 
-    
+    @staticmethod
+    def _collect_ready_device_tasks(request, device_accounts_map: dict, accounts: list[dict[str, str]]) -> list[tuple]:
+        """收集已就绪的并发设备驱动；若多设备均未启动则回退单设备 driver_sender。"""
+        ready_tasks = []
+        for idx, (dev_name, acc_list) in device_accounts_map.items():
+            try:
+                driver = request.getfixturevalue(f'driver_device{idx}')
+                if driver:
+                    ready_tasks.append((idx, dev_name, driver, acc_list))
+            except Exception as e:
+                logger.warning(f"{LogIcon.WARN} 设备 {dev_name} (driver_device{idx}) 未就绪或启动失败: {e}")
 
+        if not ready_tasks:
+            logger.warning(f"{LogIcon.WARN} 未检测到任何 Device_5 ~ Device_9 设备，尝试回退使用 driver_sender 单设备执行")
+            try:
+                default_driver = request.getfixturevalue("driver_sender")
+                ready_tasks.append((1, "Default_Sender", default_driver, accounts))
+            except Exception as def_err:
+                pytest.fail(f"❌ 没有可用设备驱动可以执行更换头像任务: {def_err}")
+        return ready_tasks
+
+
+    @allure.severity(allure.severity_level.NORMAL)
     @allure.title('多设备异步并发批量更换固定账号个人头像-状态：已完成')
-    def test_update_avatar_by_fixed_account(self, request):
+    def test_update_avatar_by_fixed_account(self, request) -> None:
         """
         多设备异步并发批量更换个人头像（免校验极速模式）：
         1. 轮流将 50 个固定账号 (19200000050 ~ 19200000099) 均分分配给 5 台已连接设备 (Device_5 ~ Device_9)
@@ -485,22 +544,7 @@ class TestUpdateAvatarByFixedAccount:
             avatar_images = [fallback_img]
 
         # 4. 收集所有已就绪的设备及其 Driver 实例 (若部分 Appium 服务未开则自动跳过并告警)
-        ready_tasks = []
-        for idx, (dev_name, acc_list) in device_accounts_map.items():
-            try:
-                driver = request.getfixturevalue(f'driver_device{idx}')
-                if driver:
-                    ready_tasks.append((idx, dev_name, driver, acc_list))
-            except Exception as e:
-                logger.warning(f"{LogIcon.WARN} 设备 {dev_name} (driver_device{idx}) 未就绪或启动失败: {e}")
-
-        if not ready_tasks:
-            logger.warning(f"{LogIcon.WARN} 未检测到任何 Device_5 ~ Device_9 设备，尝试回退使用 driver_sender 单设备执行")
-            try:
-                default_driver = request.getfixturevalue("driver_sender")
-                ready_tasks.append((1, "Default_Sender", default_driver, accounts))
-            except Exception as def_err:
-                pytest.fail(f"❌ 没有可用设备驱动可以执行更换头像任务: {def_err}")
+        ready_tasks = self._collect_ready_device_tasks(request, device_accounts_map, accounts)
 
         exceptions = []
 

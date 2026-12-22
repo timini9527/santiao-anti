@@ -2448,7 +2448,7 @@ class ChatPage(BasePage):
 
                     # 当已经成功勾选 100 条后，再去点击第 101 条时，App 会进行 Toast 阻断
                     if current_selected > 100:
-                        toast_msg = self.get_toast()
+                        toast_msg = self.get_toast_text()
                         if toast_msg:
                             logger.info(f"{LogIcon.SUCCESS} 成功捕获到多选上限拦截提示: {toast_msg}")
                             return toast_msg

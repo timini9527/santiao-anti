@@ -13,13 +13,6 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
     """
     负责表情包商店内的新增、下载及屏幕获取逻辑
     """
-    
-    # 获取添加成功弹窗
-    def get_add_success_toast(self, timeout: float = 3.0) -> str:
-        """获取添加成功 Toast 提示文本。"""
-        toast = self.get_toast_text(timeout=timeout)
-        logger.info(f"{LogIcon.SUCCESS} 添加成功弹窗: {toast}")
-        return toast
 
     # 获取未添加的表情包
     def _get_unadded_packages_on_screen(self, query_type: str = "both") -> List[dict]:
@@ -169,10 +162,9 @@ class ChatEmojiStorePage(ChatEmojiPanelBase):
                 self.click(ChatEmojiLocator.EMOJI_ADD_OR_DEL_BTN)
                 added_pkg_names.append(pkg_name)
 
-                # 获取 toast 消息并记录状态
-                toast_text = self.get_add_success_toast()  
-                logger.info(f"{LogIcon.ACTION} 获取toast消息: {toast_text}")
-                add_dict[pkg_name] = True if toast_text == ToastMsg.ADD_SUCCESS else False
+                # 校验添加成功 Toast 并记录状态
+                add_dict[pkg_name] = self.verify_toast_exist(ToastMsg.ADD_SUCCESS)
+                logger.info(f"{LogIcon.ACTION} 表情包【{pkg_name}】添加成功 Toast 校验结果: {add_dict[pkg_name]}")
                 
                 # 返回到上一页（商店主列表）
                 self.back_to_emoji_store()

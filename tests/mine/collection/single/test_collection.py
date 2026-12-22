@@ -1,3 +1,4 @@
+from typing import Any
 import allure
 import pytest
 import pytest_check as check
@@ -44,12 +45,11 @@ class TestCollection:
             self.sideSlipPage.click_my_collection()
             self.collectionPage.wait_for_collection_page_load()
 
-    def _long_collection(self):
+    def _long_collection(self) -> None:
         """长按最后一条消息并收藏"""
         self.longPressPage.long_press_last_message()
         self.longPressPage.click_menu_item('收藏')
-        toast = self.collectionPage.get_toast()
-        check.equal(ToastMsg.COLLECT_SUCCESS, toast, f'收藏失败，实际 Toast：{toast}')
+        check.is_true(self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏失败，未检测到收藏成功提示')
 
     def _build_text(self, prefix: str, strategy) -> str:
         """生成本次测试唯一文本，避免被历史收藏数据干扰"""
@@ -93,7 +93,7 @@ class TestCollection:
     @allure.story('收藏管理-分享')
     @allure.title('分享收藏条目流程-状态：已完成')
     @pytest.mark.parametrize('col_type', [pytest.param('text', id='分享第一条文本收藏'), pytest.param('image', id='分享第一条图片收藏')])
-    def test_share_collection_success(self, col_type):
+    def test_share_collection_success(self, col_type: str) -> None:
         """测试从收藏夹中分享条目的流程（完全自治造数据）"""
         strategy = PRIVATE_USER1
         with allure.step(f'1. 前置造数据：向 {strategy.name} 发送一条【{col_type}】消息并收藏'):
@@ -115,8 +115,8 @@ class TestCollection:
         with allure.step('4. 分享到聊天窗口'):
             self.contactSelectPage.click_contact_by_name(strategy.name)
             self.contactSelectPage.click_fb_action()
-            toast = self.collectionPage.get_toast(ToastMsg.SEND_SUCCESS)
-            check.is_true(toast, '发送失败')
+            has_toast = self.collectionPage.verify_toast_exist(ToastMsg.SEND_SUCCESS)
+            check.is_true(has_toast, '❌ 分享收藏未检测到发送成功提示')
         with allure.step('5. 进入聊天窗口并校验'):
             self.mainPage.go_to_main_page()
             self.chatListPage.enter_chat(strategy.name)
@@ -127,12 +127,13 @@ class TestCollection:
                 result = self.chatPage.get_last_message_content_bubble_has_type(msg_type=col_type, index=-1)
                 check.is_true(result, f'校验失败：实际内容不是{col_type}')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('收藏夹管理-删除')
     @allure.title('删除收藏夹中的单个条目流程 - 状态：已完成')
     @pytest.mark.parametrize('col_type', [pytest.param('text', id='删除第一条文本收藏'), pytest.param('image', id='删除第一条图片收藏')])
-    def test_delete_collection_success(self, col_type):
+    def test_delete_collection_success(self, col_type: str) -> None:
         """  测试从收藏夹中成功删除条目的流程  """
         strategy = PRIVATE_USER1
         with allure.step(f'1. 前置造数据：向 {strategy.name} 发送一条【{col_type}】消息并收藏'):
@@ -159,12 +160,13 @@ class TestCollection:
             else:
                 logger.info(f'{LogIcon.SUCCESS} 图片删除成功')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('收藏管理-一键清空')
     @allure.title('清空收藏夹中特定/所有条目流程-状态：已完成')
     @pytest.mark.parametrize('target_type, exp_del', [pytest.param('text', 1, id='仅清空文本收藏'), pytest.param('image', 2, id='仅清空图片收藏'), pytest.param('all', 0, id='一键清空全部收藏')])
-    def test_delete_all_collection_items(self, target_type, exp_del):
+    def test_delete_all_collection_items(self, target_type: str, exp_del: int) -> None:
         """测试清空收藏夹中指定类型或全部收藏条目的功能，验证类型隔离过滤是否正确"""
         strategy = PRIVATE_USER1
         with allure.step('1. 前置造数据：发送并收藏 2 条文本和 1 条图片'):
@@ -189,11 +191,12 @@ class TestCollection:
                 remaining_count = len(before_items) - deleted_count
                 check.equal(len(after_items), remaining_count, f'❌ 校验失败：删除后剩余卡片数与预期不符 (期望: {remaining_count}, 实际: {len(after_items)})')
 
+
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('收藏管理-排序')
     @allure.title('验证收藏列表按时间倒序排列-状态：已完成')
-    def test_collection_sort_by_time(self):
+    def test_collection_sort_by_time(self) -> None:
         """测试收藏列表中的条目是否按照时间由新到旧倒序排列"""
         self.common_enter_my_collection()
         with allure.step('1. 获取当前页面所有收藏详情数据'):
@@ -207,6 +210,7 @@ class TestCollection:
             logger.info(f'{LogIcon.WAIT} 期望时间序列: {expected_times}')
             check.equal(actual_times, expected_times, '❌ 收藏列表未按时间倒序排列！')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story('从聊天页面中的收藏发送消息')
@@ -214,7 +218,7 @@ class TestCollection:
     @pytest.mark.parametrize('index', [pytest.param(0, id='First_Item'), pytest.param(-1, id='Absolute_Last_Item')])
     @pytest.mark.parametrize('col_type', [pytest.param('text', id='文本收藏'), pytest.param('image', id='图片收藏')])
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_send_collection_message(self, strategy, col_type, index):
+    def test_send_collection_message(self, strategy: Any, col_type: str, index: int) -> None:
         """测试从聊天页面发送不同类型收藏消息的功能"""
         allure.title(f'发送【{col_type}】收藏验证 - {strategy.desc}')
         desc = f'AutoTest_{col_type}_{int(time.time())}'

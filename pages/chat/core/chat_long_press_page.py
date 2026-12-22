@@ -347,13 +347,11 @@ class ChatLongPressPage(ChatPage):
         # 2. 根据校验类型进行验证
         verify_type = config.verify_type
         expect_val = config.expect_value
-        if hasattr(expect_val, "for_platform"):
-            expect_val = expect_val.for_platform(self._platform_name)
-        
+
         logger.info(f"{LogIcon.FIND} 正在进行 【{menu_name}】 的结果校验 (类型: {verify_type})")
-        
+
         if verify_type == "toast":
-            is_toast_ok = self.get_toast(expected_toast=expect_val)
+            is_toast_ok = self.verify_toast_exist(expect_val)
             if is_toast_ok:
                 logger.info(f"{LogIcon.SUCCESS} 【{menu_name}】 校验成功: 成功捕获预期提示框 【{expect_val}】")
                 return True

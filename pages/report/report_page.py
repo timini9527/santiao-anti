@@ -124,7 +124,7 @@ class ReportPage(BasePage):
         """
         logger.info(f"{LogIcon.ACTION} 📤 [Action-Report] 点击提交投诉按钮")
         self.click(_ReportLocator.REPORT_SUBMIT_BTN)
-        toast_msg = self.get_toast()
+        toast_msg = self.get_toast_text()
         logger.info(f"{LogIcon.SUCCESS} 捕获到提交反馈 Toast: {toast_msg}")
         return toast_msg
 

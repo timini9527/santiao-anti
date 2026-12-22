@@ -1,7 +1,9 @@
 import allure
 import pytest
 import time
+from typing import Any
 import pytest_check as check
+from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from pages.main.main_page import MainPage
 from pages.moments.moments_page import MomentsPage
 from pages.home.home_page import HomePage
@@ -44,8 +46,7 @@ class TestMomentsInteraction:
 
     def _verify_moment_published(self, expected_content: str, timeout: int=10):
         """校验朋友圈发布结果：验证弹出‘发布成功’，且最新发布的动态首条匹配"""
-        toast = self.momentsPage.get_toast(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout)
-        check.is_true(toast, "❌ 朋友圈发布动态未能弹出‘发布成功’提示")
+        check.is_true(self.momentsPage.verify_toast_exist(ToastMsg.MOMENT_PUBLISH_SUCCESS, timeout=timeout), "❌ 朋友圈发布动态未能弹出‘发布成功’提示")
         self.momentsPage.wait_for_moments_page_load(timeout=timeout)
         
         self.momentsPage.refresh_moments()
@@ -95,6 +96,15 @@ class TestMomentsInteraction:
         action = "出现" if should_exist else "消失"
         return self._wait_until(_matched, timeout=timeout, description=f"评论 [{comment_text}] {action}")
 
+    def _safe_delete_comment(self, comment_text: str, scene: str = "本条评论") -> None:
+        """安全删除测试评论，避免清理失败覆盖主断言结果，同时透传致命驱动异常。"""
+        try:
+            self.momentsPage.delete_own_comment_with_confirm(comment_text)
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as e:
+            logger.warning(f"{LogIcon.WARN} 清理{scene}失败: {e}")
+
 
     @pytest.fixture
     def temp_interaction_moment(self, request):
@@ -129,7 +139,7 @@ class TestMomentsInteraction:
         _comment_cases_data,
         ids=lambda x: x["desc"]
     )
-    def test_comment_moment(self, case_data, temp_interaction_moment):
+    def test_comment_moment(self, case_data: dict[str, Any], temp_interaction_moment) -> None:
         """测试对朋友圈动态发表不同内容评论（普通、Emoji、长文本限制、敏感词）"""
         case_id = case_data["id"]
         desc = case_data["desc"]
@@ -149,14 +159,12 @@ class TestMomentsInteraction:
 
             with allure.step("3. 校验并发送评论"):
                 if expected_behavior == "truncated":
-                    limit_toast = self.momentsPage.get_toast(expected_toast)
-                    check.is_true(limit_toast, f"❌ {case_id} 超长评论未弹出字数限制提示")
+                    check.is_true(self.momentsPage.verify_toast_exist(expected_toast), f"❌ {case_id} 超长评论未弹出字数限制提示")
 
                 self.momentsPage.send_comment()
 
                 if expected_behavior == "blocked":
-                    blocked_toast = self.momentsPage.get_toast(expected_toast)
-                    check.is_true(blocked_toast, f"❌ {case_id} 敏感词评论未被正确拦截")
+                    check.is_true(self.momentsPage.verify_toast_exist(expected_toast), f"❌ {case_id} 敏感词评论未被正确拦截")
 
             if expected_behavior == "success":
                 with allure.step("4. 校验评论是否成功展示在列表中"):
@@ -195,22 +203,16 @@ class TestMomentsInteraction:
         finally:
             with allure.step("5. 后置清理：清理评论框与本用例所发评论"):
                 if expected_behavior == "success":
-                    try:
-                        self.momentsPage.delete_own_comment_with_confirm(comment_text)
-                    except Exception as e:
-                        logger.warning(f"{LogIcon.WARN} 清理本条评论失败: {e}")
+                    self._safe_delete_comment(comment_text, "本条评论")
                 elif expected_behavior == "truncated":
-                    try:
-                        self.momentsPage.delete_own_comment_with_confirm(comment_text[:999])
-                    except Exception as e:
-                        logger.warning(f"{LogIcon.WARN} 清理本条截断评论失败: {e}")
+                    self._safe_delete_comment(comment_text[:999], "本条截断评论")
 
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("点赞与评论")
     @allure.title("评论为空不可发送-状态：已完成")
-    def test_empty_comment_cannot_send(self, temp_interaction_moment):
+    def test_empty_comment_cannot_send(self, temp_interaction_moment) -> None:
         """测试空评论不能成功发送"""
         with allure.step("1. 获取发送空评论前的评论列表"):
             before_comments = self.momentsPage.get_comment_texts(2, False)
@@ -228,7 +230,7 @@ class TestMomentsInteraction:
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("点赞与评论")
     @allure.title("评论成功后刷新仍可见-状态：已完成")
-    def test_comment_persists_after_refresh(self, temp_interaction_moment):
+    def test_comment_persists_after_refresh(self, temp_interaction_moment) -> None:
         """测试评论成功后刷新朋友圈，评论仍然可见"""
         timestamp = int(time.time())
         test_comment = f"刷新持久化评论 {timestamp}"
@@ -246,17 +248,14 @@ class TestMomentsInteraction:
                 check.is_true(comment_persisted, f"❌ 刷新后评论未保持可见: {test_comment}")
         finally:
             with allure.step("3. 后置清理：删除刷新持久化测试评论"):
-                try:
-                    self.momentsPage.delete_own_comment_with_confirm(test_comment)
-                except Exception as e:
-                    logger.warning(f"{LogIcon.WARN} 清理刷新持久化测试评论失败: {e}")
+                self._safe_delete_comment(test_comment, "刷新持久化测试评论")
 
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story("点赞与评论")
     @allure.title("取消删除自己的评论-状态：已完成")
-    def test_cancel_delete_own_comment(self, temp_interaction_moment):
+    def test_cancel_delete_own_comment(self, temp_interaction_moment) -> None:
         """测试点击删除自己的评论后取消，评论仍然保留"""
         timestamp = int(time.time())
         test_comment = f"取消删除评论 {timestamp}"
@@ -277,18 +276,14 @@ class TestMomentsInteraction:
                 check.is_true(comment_still_visible, f"❌ 取消删除后评论不应消失: {test_comment}")
         finally:
             with allure.step("4. 后置清理：删除取消删除测试评论"):
-                try:
-                    self.momentsPage.delete_own_comment_with_confirm(test_comment)
-                except Exception as e:
-                    logger.warning(f"{LogIcon.WARN} 清理取消删除测试评论失败: {e}")
-
+                self._safe_delete_comment(test_comment, "取消删除测试评论")
 
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("点赞与评论")
     @allure.title("删除自己的评论-状态：已完成")
-    def test_delete_own_comment(self, temp_interaction_moment):
+    def test_delete_own_comment(self, temp_interaction_moment) -> None:
         """测试自己发表的评论可以被点击并成功删除 (数据闭环)"""
         timestamp = int(time.time())
         test_comment = f"待删除的自发评论 {timestamp}"
@@ -319,12 +314,11 @@ class TestMomentsInteraction:
             )
 
 
-
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @allure.story("点赞与评论")
     @allure.title("点赞并取消点赞-状态：已完成")
-    def test_like_and_cancel_moment(self, temp_interaction_moment):
+    def test_like_and_cancel_moment(self, temp_interaction_moment) -> None:
         """测试对朋友圈动态点赞后可再次取消点赞（自产自销，数据闭环）"""
         
         with allure.step("1. 获取该动态的初始点赞状态（预期为空）"):

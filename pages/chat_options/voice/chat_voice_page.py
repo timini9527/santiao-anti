@@ -194,7 +194,7 @@ class ChatVoicePage(ChatPage):
             if hold_time <= 0:
                 logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 极短点击按住说话触发时长不足提示...")
                 self.click_element(voice_button, "按住说话")
-                result["toast"] = self.get_toast()
+                result["toast"] = self.get_toast_text()
                 return result
             logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 使用驱动原生长按录制语音 ({hold_time}秒)...")
             self.long_press_action(voice_button, hold_time=int(hold_time * 1000))
@@ -209,7 +209,7 @@ class ChatVoicePage(ChatPage):
             self.pointer_down_and_hold(actions, start_x, start_y, hold_time)
             self.pointer_up_at_location(touch_input, start_x, start_y)
             if hold_time == 0:
-                result["toast"] = self.get_toast()
+                result["toast"] = self.get_toast_text()
             return result
 
         # ========================================================
@@ -221,7 +221,7 @@ class ChatVoicePage(ChatPage):
         self.pointer_up_at_location(touch_input, start_x, start_y)
         logger.info(f"{LogIcon.ACTION} 手指松开，语音录制结束。")
         if hold_time == 0:
-            result["toast"] = self.get_toast()
+            result["toast"] = self.get_toast_text()
         return result
 
     # 语音消息取消发送
