@@ -48,6 +48,7 @@ class _CommonLoactroAndroid:
             f" or @resource-id='{PACKAGE_ID}/set_name'"
             f" or @resource-id='{PACKAGE_ID}/toolbar_title'"
             f" or @resource-id='{PACKAGE_ID}/ps_tv_title']"
+            f" | //*[@resource-id='{PACKAGE_ID}/view_title']//android.widget.TextView[1]"
             f" | //*[@resource-id='{PACKAGE_ID}/back_button']/preceding-sibling::android.widget.TextView[1]"
         ),
     )

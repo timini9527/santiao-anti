@@ -19,11 +19,14 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
     PACKAGE_ID = _CommonLoactroAndroid.PACKAGE_ID
 
     # =========================================================================
-    # 1. 页面顶部标题与收藏入口
+    # 1. 页面顶部标题与收藏入口（基于 Android 真机「我的收藏」XML 校准）
     # =========================================================================
-    TV_COLLECTION_XPATH = (                                                             # 收藏顶部标题 XPath 定位器
+    TV_COLLECTION_XPATH = (                                                             # 收藏顶部标题（兼容新版 view_title 容器及旧版 tv_title）
         AppiumBy.XPATH,
-        f'//*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}" and contains(@text, "收藏")]',
+        (
+            f'(//*[@resource-id="{PACKAGE_ID}/view_title"]//android.widget.TextView'
+            f' | //*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}"])[contains(@text, "收藏")]'
+        ),
     )
     CHAT_COLLECTION_BUTTON = _ChatPanelLocatorAndroid.BTN_COLLECTION                     # 聊天页面：收藏入口
     MENU_MINE = (AppiumBy.ID, "lottie_mine")                                            # 底部导航我的入口（兼容旧链路）
@@ -31,24 +34,38 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.ANDROID_UIAUTOMATOR,
         'new UiSelector().text("收藏")',
     )
-    SEARCH_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/search_edit_text")                      # 收藏页顶部搜索框
+    SEARCH_INPUT = (AppiumBy.ID, f"{PACKAGE_ID}/et_collection_search")                  # 收藏页顶部搜索框
 
     # =========================================================================
     # 2. 收藏列表容器与卡片条目
+    #    注：图片收藏卡片也带 tv_text_content(text="图片") 与同级 tv_image_content，
+    #    文本收藏定位须排除同级含 tv_image_content 的占位标签，防止误判/误删图片收藏。
     # =========================================================================
     COLL_RECYCLER_VIEW = (AppiumBy.ID, f"{PACKAGE_ID}/recyclerView")                    # 收藏列表容器
 
     COLL_CONTENT_CONTAINER_ID = f"{PACKAGE_ID}/content_container"
     COLL_CONTENT_CONTAINER = (AppiumBy.ID, COLL_CONTENT_CONTAINER_ID)                   # 收藏 Item 容器
     COLL_CONTENT_TEXT_ID = f"{PACKAGE_ID}/tv_text_content"
-    COLL_CONTENT_TEXT = (AppiumBy.ID, COLL_CONTENT_TEXT_ID)                             # 收藏文本
     COLL_CONTENT_IMAGE_ID = f"{PACKAGE_ID}/tv_image_content"
+    COLL_CONTENT_TEXT = (                                                               # 纯文本收藏正文（排除图片卡片的“图片”标签）
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{COLL_CONTENT_TEXT_ID}" and not(following-sibling::*[@resource-id="{COLL_CONTENT_IMAGE_ID}"])]',
+    )
     COLL_CONTENT_IMAGE = (AppiumBy.ID, COLL_CONTENT_IMAGE_ID)                           # 收藏图片
     COLL_META = (AppiumBy.ID, f"{PACKAGE_ID}/tv_meta")                                  # 收藏的用户昵称
-    COLL_TIME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_time")                                  # 收藏时间
+    COLL_TIME = (                                                                       # 收藏日期/时间（兼容新版 tv_date 与旧版 tv_time）
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/tv_date" or @resource-id="{PACKAGE_ID}/tv_time"]',
+    )
     ROW_COLL_META = COLL_META                                                           # 单行内来源昵称
-    ROW_COLL_TIME = COLL_TIME                                                           # 单行内收藏时间
-    ROW_COLL_CONTENT_TEXT = COLL_CONTENT_TEXT                                           # 单行内收藏文本
+    ROW_COLL_TIME = (                                                                   # 单行内收藏日期/时间（相对子查找）
+        AppiumBy.XPATH,
+        f'.//*[@resource-id="{PACKAGE_ID}/tv_date" or @resource-id="{PACKAGE_ID}/tv_time"]',
+    )
+    ROW_COLL_CONTENT_TEXT = (                                                           # 单行内纯文本收藏正文（相对子查找，排除图片卡片）
+        AppiumBy.XPATH,
+        f'.//*[@resource-id="{COLL_CONTENT_TEXT_ID}" and not(following-sibling::*[@resource-id="{COLL_CONTENT_IMAGE_ID}"])]',
+    )
     ROW_COLL_CONTENT_IMAGE = COLL_CONTENT_IMAGE                                         # 单行内收藏图片
 
     # =========================================================================
@@ -99,24 +116,27 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
 
     @classmethod
     def get_coll_item_by_type(cls, col_type: str = "text") -> Tuple[str, str]:
-        """通过 text/image 元素向上定位其所在的卡片容器"""
-        content_id = cls.COLL_CONTENT_TEXT_ID if col_type == "text" else cls.COLL_CONTENT_IMAGE_ID
-        return (
-            AppiumBy.XPATH,
-            f'//*[@resource-id="{content_id}"]/ancestor::*[@resource-id="{cls.COLL_CONTENT_CONTAINER_ID}"]',
-        )
+        """按收藏内容类型定位对应的卡片容器（text 严格排除含图片控件的卡片）"""
+        if col_type == "text":
+            return (
+                AppiumBy.XPATH,
+                f'//*[@resource-id="{cls.COLL_CONTENT_CONTAINER_ID}"'
+                f' and .//*[@resource-id="{cls.COLL_CONTENT_TEXT_ID}"]'
+                f' and not(.//*[@resource-id="{cls.COLL_CONTENT_IMAGE_ID}"])]',
+            )
+        if col_type == "image":
+            return (
+                AppiumBy.XPATH,
+                f'//*[@resource-id="{cls.COLL_CONTENT_CONTAINER_ID}"'
+                f' and .//*[@resource-id="{cls.COLL_CONTENT_IMAGE_ID}"]]',
+            )
+        raise ValueError(f"不支持的收藏类型: {col_type}")
 
     @classmethod
     def get_coll_item_parent_by_type(cls, col_type: str = "text", index: int = 0) -> Tuple[str, str]:
-        """通过 text/image 元素定位第 index 条卡片父容器"""
-        content_id_map = {
-            "text": cls.COLL_CONTENT_TEXT_ID,
-            "image": cls.COLL_CONTENT_IMAGE_ID,
-        }
-        content_id = content_id_map.get(col_type)
-        if not content_id:
-            raise ValueError(f"不支持的收藏类型: {col_type}")
-        return (AppiumBy.XPATH, f'(//*[@resource-id="{content_id}"]/parent::*)[{index + 1}]')
+        """按收藏内容类型与索引定位第 index 条卡片容器"""
+        by, expr = cls.get_coll_item_by_type(col_type)
+        return (by, f"({expr})[{index + 1}]")
 
 
 # =========================================================================

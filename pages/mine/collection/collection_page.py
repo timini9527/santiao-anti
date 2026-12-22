@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from dateutil import parser
 from datetime import datetime
@@ -32,17 +33,60 @@ class CollectionPage(ChatCollectionPage):
         logger.info(f"{LogIcon.SETUP} 点击【我的收藏】选项")
         self.click(CollectionLocator.MINE_COLLECTION_ENTRANCE, force_wait=True)
 
+    # 收藏页面-从单个收藏卡片提取来源昵称与收藏时间（兼容分离式 tv_meta+tv_date 与旧版单控件空格拼接）
+    def _extract_item_meta_and_time(self, item_elem: WebElement) -> tuple[str, str]:
+        """从单条收藏卡片容器中解析 (来源昵称, 收藏日期/时间)。"""
+        meta_elems = self.find_child_elements(item_elem, CollectionLocator.ROW_COLL_META)
+        time_elems = self.find_child_elements(item_elem, CollectionLocator.ROW_COLL_TIME)
+        meta_text = self.read_element_attr(meta_elems[0], "text").strip() if meta_elems else ""
+        time_text = self.read_element_attr(time_elems[0], "text").strip() if time_elems else ""
+        if time_text:
+            return meta_text or "Unknown", time_text
+        if meta_text:
+            parts = meta_text.split(" ")
+            if len(parts) >= 2:
+                return parts[0], " ".join(parts[1:])
+            return meta_text, ""
+        return "", ""
+
+    # 收藏页面-将中文日期/时间字符串归一化为可比较的排序键与精度标识
+    @staticmethod
+    def _parse_collection_time(time_str: str, ref_dt: datetime | None = None) -> tuple[datetime | None, bool]:
+        """
+        解析收藏时间文案，返回 (datetime 对象, 是否为仅日期精度)。
+        兼容中文短日期（如 '12月22日'、'2025年12月10日'）以及完整时间戳字符串（如 '2026/12/22 18:30:00'）。
+        """
+        raw = (time_str or "").strip()
+        if not raw:
+            return None, False
+        base_dt = ref_dt or datetime.now()
+        cn_match = re.fullmatch(r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?", raw)
+        if cn_match:
+            year = int(cn_match.group(1)) if cn_match.group(1) else base_dt.year
+            month = int(cn_match.group(2))
+            day = int(cn_match.group(3))
+            if cn_match.group(4) is not None:
+                hour = int(cn_match.group(4))
+                minute = int(cn_match.group(5))
+                second = int(cn_match.group(6)) if cn_match.group(6) else 0
+                return datetime(year, month, day, hour, minute, second), False
+            return datetime(year, month, day), True
+        try:
+            return parser.parse(raw), False
+        except Exception:
+            return None, False
+
     # 收藏页面-获取收藏页面最新 collect_details() 数据
     def get_collection_details_data(self, item_type: str = 'text', index: int = 0, max_scrolls: int = 10) -> list[dict] | dict | None:
         """ 获取收藏页面最新 collect_details() 数据 """
         locator_map = {
             'text': CollectionLocator.ROW_COLL_CONTENT_TEXT,
             'image': CollectionLocator.ROW_COLL_CONTENT_IMAGE,
-            'all': CollectionLocator.COLL_CONTENT_CONTAINER
+            'all': None,
         }
-        search_locator = locator_map.get(item_type)
-        if not search_locator:
+        if item_type not in locator_map:
             raise ValueError("无效类型")
+        search_locator = locator_map[item_type]
 
         logger.info(f"{LogIcon.FIND} 开始查找 {item_type} 类型的详情 (目标数量: {index+1})...")
 
@@ -55,38 +99,24 @@ class CollectionPage(ChatCollectionPage):
                 logger.info(f"{LogIcon.WARN} 第 {i+1} 屏未找到任何列表元素")
                 return None
 
-            for sw, swipe_elem in enumerate(swipe_elems):
-                elem_count = self.find_child_elements(swipe_elem, search_locator)
-                if elem_count and len(elem_count) > 0:
+            for swipe_elem in swipe_elems:
+                matched = True if search_locator is None else bool(self.find_child_elements(swipe_elem, search_locator))
+                if matched:
                     try:
-                        detail_elems = self.find_child_elements(swipe_elem, CollectionLocator.ROW_COLL_META)
-                        if not detail_elems:
-                            logger.warning(f"{LogIcon.WARN} 未找到收藏详情元数据元素")
+                        person, coll_time = self._extract_item_meta_and_time(swipe_elem)
+                        if not person and not coll_time:
+                            logger.warning(f"{LogIcon.WARN} 未找到收藏详情元数据元素（可能为屏幕底部未完整露出卡片）")
                             continue
-                        text_content = self.read_element_attr(detail_elems[0], "text")
-                        if not text_content:
-                            logger.warning(f"{LogIcon.WARN} 详情元素文本为空")
-                            continue
-                        
-                        # 重用空格分割+合并时间的统一策略
-                        parts = text_content.split(' ')
-                        if len(parts) >= 2:
-                            collected_details = {
-                                "collected_person": parts[0],
-                                "collected_time": " ".join(parts[1:])
-                            }
-                        else:
-                            collected_details = {
-                                "collected_person": "Unknown",
-                                "collected_time": text_content
-                            }
-                        
-                        logger.info(f"{LogIcon.FIND} 找到数据: {collected_details}")
-                        details_results.append(collected_details)
-                        logger.info(f"{LogIcon.SUCCESS} 找到第 {i} 条数据: {collected_details}")
 
-                        if index != -1 and len(details_results) >= index:
-                            logger.info(f"{LogIcon.SUCCESS} 目标数量 {index} 已达成，停止查找")
+                        collected_details = {
+                            "collected_person": person or "Unknown",
+                            "collected_time": coll_time,
+                        }
+                        logger.info(f"{LogIcon.SUCCESS} 找到第 {i} 屏数据: {collected_details}")
+                        details_results.append(collected_details)
+
+                        if index != -1 and len(details_results) >= max(index, 1):
+                            logger.info(f"{LogIcon.SUCCESS} 目标数量 {max(index, 1)} 已达成，停止查找")
                             if index == 0:
                                 return details_results[0]
                             return details_results
@@ -103,16 +133,23 @@ class CollectionPage(ChatCollectionPage):
             if not changed:
                 logger.warning(f"{LogIcon.FAIL} 已滑到底部，未找到指定元素")
                 break
-        if index == 1:
+        if index == 1 and not details_results:
             logger.info(f"{LogIcon.WARN} 没有找到数据: {details_results}")
             return None
         return details_results
 
     # 收藏页面-获取当前页面时间及被收藏人重构排序
     def get_sort_time(self, detail_list: list[dict[str, str]]) -> list[str]:
-        """ 获取当前页面时间及被收藏人 重构排序 """
+        """ 获取当前页面时间及被收藏人 重构排序（兼容中文短日期与标准时间倒序排序） """
         pastimes = [detail["collected_time"] for detail in detail_list]
-        pastimes = sorted(pastimes, reverse=True)
+
+        def _sort_key(time_str: str) -> tuple[int, datetime, str]:
+            parsed_dt, _ = self._parse_collection_time(time_str)
+            if parsed_dt is not None:
+                return (1, parsed_dt, time_str)
+            return (0, datetime.min, time_str)
+
+        pastimes = sorted(pastimes, key=_sort_key, reverse=True)
         logger.info(f"{LogIcon.ACTION} 获取当前页面时间及被收藏人 重构排序: {pastimes}")
         return pastimes
 
@@ -213,46 +250,52 @@ class CollectionPage(ChatCollectionPage):
 
     # 收藏页面-获取收藏的用户+时间
     def get_collection_user_time(self, index: int = 0) -> str:
-        """  获取收藏的用户+时间  """
+        """  获取收藏的用户+时间（兼容新版分离控件与旧版合并文本）  """
         items = self.get_collection_items()
         if not items or index >= len(items) or index < -len(items):
             logger.warning(f"{LogIcon.WARN} 未找到索引为 {index} 的收藏条目")
             return ""
-        meta_elems = self.find_child_elements(items[index], CollectionLocator.ROW_COLL_META)
-        content = self.read_element_attr(meta_elems[0], "text") if meta_elems else ""
+        user_part, time_part = self._extract_item_meta_and_time(items[index])
+        content = f"{user_part} {time_part}".strip()
         logger.info(f"{LogIcon.WAIT} 获取收藏的用户+时间: {content}")
         return content
 
     # 收藏页面-获取收藏的时间与用户昵称
     def get_collection_time(self, index: int = 0) -> tuple[str, str]:
         """  获取收藏的用户昵称和时间  """
-        content = self.get_collection_user_time(index)
-        if not content:
+        items = self.get_collection_items()
+        if not items or index >= len(items) or index < -len(items):
+            logger.warning(f"{LogIcon.WARN} 未找到索引为 {index} 的收藏条目")
+            return "", ""
+        user_part, time_part = self._extract_item_meta_and_time(items[index])
+        if not user_part and not time_part:
             logger.warning(f"{LogIcon.WARN} 收藏的用户与时间内容为空")
             return "", ""
-        parts = content.split(' ')
-        user_part = parts[0]
-        time_part = " ".join(parts[1:])
-        logger.info(f"{LogIcon.WAIT} 从内容中分割出用户昵称: '{user_part}', 时间: '{time_part}'")
+        logger.info(f"{LogIcon.WAIT} 解析出用户昵称: '{user_part}', 时间: '{time_part}'")
         return user_part, time_part
 
     # 收藏页面-验证收藏的时间
     def verify_collection_time(self, now_time: str, coll_time: str, max_diff_seconds: float = 60.0) -> bool:
-        """  验证收藏的时间  """
+        """  验证收藏的时间（兼容中文短日期 '12月22日' 与完整时间戳）  """
         logger.info(f"{LogIcon.WAIT} 正在验证收藏时间，当前设备时间: {now_time}, 收藏显示时间: {coll_time}")
-        try:
-            dt_now = parser.parse(now_time)
-            dt_coll = parser.parse(coll_time)
-            diff = abs((dt_now - dt_coll).total_seconds())
-            logger.info(f"{LogIcon.WAIT} 时间差值为 {diff} 秒, 允许的最大误差为 {max_diff_seconds} 秒")
+        dt_now = parser.parse(now_time)
+        dt_coll, is_date_only = self._parse_collection_time(coll_time, ref_dt=dt_now)
+        if dt_coll is None:
+            logger.warning(f"{LogIcon.WARN} 无法解析收藏时间文案: '{coll_time}'")
+            return False
 
-            if diff > max_diff_seconds:
-                logger.warning(f"{LogIcon.WARN} 收藏时间验证不匹配！当前时间: {now_time}, 收藏时间: {coll_time}, 差值: {diff}s")
-                return False
-            return True
-        except Exception as e:
-            logger.error(f"{LogIcon.FAIL} 收藏时间验证发生异常: {e}")
-            raise e
+        if is_date_only:
+            matched = (dt_now.year, dt_now.month, dt_now.day) == (dt_coll.year, dt_coll.month, dt_coll.day)
+            if not matched:
+                logger.warning(f"{LogIcon.WARN} 收藏日期不匹配！当前日期: {dt_now.strftime('%Y-%m-%d')}, 收藏日期: {coll_time}")
+            return matched
+
+        diff = abs((dt_now - dt_coll).total_seconds())
+        logger.info(f"{LogIcon.WAIT} 时间差值为 {diff} 秒, 允许的最大误差为 {max_diff_seconds} 秒")
+        if diff > max_diff_seconds:
+            logger.warning(f"{LogIcon.WARN} 收藏时间验证不匹配！当前时间: {now_time}, 收藏时间: {coll_time}, 差值: {diff}s")
+            return False
+        return True
 
             
     # 分享收藏-收藏页面的分享文本/图片
