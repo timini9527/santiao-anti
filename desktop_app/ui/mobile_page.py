@@ -31,8 +31,15 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit, QFrame, QApplication,
     QHeaderView, QSizePolicy, QDialog, QTextBrowser, QProgressBar, QTextEdit
 )
-from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
-from PyQt6.QtGui import QTextCursor, QFont, QTextCharFormat, QColor
+from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QSize, QRectF, QByteArray
+from PyQt6.QtGui import (
+    QTextCursor, QFont, QTextCharFormat, QColor,
+    QIcon, QPixmap, QPainter
+)
+try:
+    from PyQt6.QtSvg import QSvgRenderer
+except (ImportError, ModuleNotFoundError):
+    QSvgRenderer = None
 
 # 工业级运行时环境自愈：自适应注入项目根路径，同时完美兼容主程序模块化导入与独立脚本运行调试
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -799,7 +806,53 @@ class MobilePage(QWidget):
         self.tree = QTreeWidget()
         self.tree.setObjectName("caseTree")
         self.tree.setHeaderHidden(True)
-        self.tree.setStyleSheet("""
+        self.tree.setIconSize(QSize(16, 16))
+        _tree_icon_dir = self._resolve_tree_icon_dir()
+        _chevron_right = (_tree_icon_dir / "chevron_right.svg").as_posix() if (_tree_icon_dir / "chevron_right.svg").is_file() else ""
+        _chevron_down = (_tree_icon_dir / "chevron_down.svg").as_posix() if (_tree_icon_dir / "chevron_down.svg").is_file() else ""
+        _branch_qss = ""
+        if _chevron_right and _chevron_down:
+            _branch_qss = f"""
+            QTreeWidget#caseTree::branch:has-children:!has-siblings:closed,
+            QTreeWidget#caseTree::branch:closed:has-children:has-siblings {{
+                image: url("{_chevron_right}");
+            }}
+            QTreeWidget#caseTree::branch:open:has-children:!has-siblings,
+            QTreeWidget#caseTree::branch:open:has-children:has-siblings {{
+                image: url("{_chevron_down}");
+            }}
+            """
+        self.tree.setStyleSheet(_branch_qss + """
+            QTreeWidget#caseTree {
+                show-decoration-selected: 1;
+            }
+            QTreeWidget#caseTree::branch {
+                background: transparent;
+                border: none;
+            }
+            QTreeWidget#caseTree::branch:hover {
+                background-color: #f8fafc;
+            }
+            QTreeWidget#caseTree::branch:selected,
+            QTreeWidget#caseTree::branch:selected:hover {
+                background-color: #eff6ff;
+            }
+            QTreeWidget#caseTree::item {
+                border-radius: 0px;
+                border: none;
+                padding-left: 4px;
+                padding-right: 4px;
+            }
+            QTreeWidget#caseTree::item:hover {
+                background-color: #f8fafc;
+                color: #0f172a;
+            }
+            QTreeWidget#caseTree::item:selected,
+            QTreeWidget#caseTree::item:selected:hover {
+                background-color: #eff6ff;
+                color: #2563eb;
+                font-weight: 600;
+            }
             QTreeWidget#caseTree QScrollBar:vertical {
                 border: none;
                 background: transparent;
@@ -2013,13 +2066,14 @@ class MobilePage(QWidget):
 
         try:
             for c_idx, cat in enumerate(self.hierarchy_data):
-                # 1. 一级目录节点 (📖) - 挂载【运行目录】操作按钮，前缀纯净无状态球
+                # 1. 一级目录节点 - 线性文件夹图标，前缀纯净无状态点
                 cat_item = QTreeWidgetItem(self.tree)
                 cat_name = cat["display_name"]
                 cat_count = cat["count"]
                 total_collected += cat_count
 
-                cat_item.setText(0, f"📖  {cat_name} [{cat_count}]")
+                cat_item.setIcon(0, self._get_tree_node_icon("category", ""))
+                cat_item.setText(0, self._format_node_display_text("", "category", cat_name, cat_count))
                 cat_item.setToolTip(0, f"一级测试目录: {cat['target']}\n包含 {cat_count} 个测试用例")
                 cat_item.setData(0, Qt.ItemDataRole.UserRole, {"type": "category", "target": cat["target"], "name": cat_name, "count": cat_count})
 
@@ -2032,13 +2086,14 @@ class MobilePage(QWidget):
                 cat_expanded = (cat["target"] in self.expanded_targets) if has_memory else (c_idx == 0)
                 cat_item.setExpanded(cat_expanded)
 
-                # 2. 二级文件节点 (👾) - 挂载【📄 文档】与【运行文件】双按钮，前缀纯净无状态球
+                # 2. 二级文件节点 - 文档页图标 + 状态角标，挂载【文档】与【运行文件】双按钮
                 for f_idx, file_obj in enumerate(cat.get("files", [])):
                     file_item = QTreeWidgetItem(cat_item)
                     file_name = file_obj.get('display_name', file_obj['file'])
                     file_count = file_obj.get("count", 0)
 
-                    file_item.setText(0, f"👾  {file_name} [{file_count}]")
+                    file_item.setIcon(0, self._get_tree_node_icon("file", ""))
+                    file_item.setText(0, self._format_node_display_text("", "file", file_name, file_count))
                     file_item.setToolTip(0, f"二级测试文件: {file_obj['file']}\n包含 {file_count} 个测试用例")
                     file_item.setData(0, Qt.ItemDataRole.UserRole, {"type": "file", "target": file_obj["file"], "name": file_name, "count": file_count})
 
@@ -2048,13 +2103,14 @@ class MobilePage(QWidget):
                     file_expanded = (file_obj["file"] in self.expanded_targets) if has_memory else (c_idx == 0 and f_idx == 0)
                     file_item.setExpanded(file_expanded)
 
-                    # 3. 三级类节点 (🧱)
+                    # 3. 三级类节点 - IDE 风格 C 徽章 + 状态角标
                     for cl_idx, cls in enumerate(file_obj.get("classes", [])):
                         cls_item = QTreeWidgetItem(file_item)
                         cls_name = cls.get('display_name', cls['name'])
                         cls_nodeid = f"{file_obj['file']}::{cls['name']}"
 
-                        cls_item.setText(0, f"🧱  {cls_name}")
+                        cls_item.setIcon(0, self._get_tree_node_icon("class", ""))
+                        cls_item.setText(0, self._format_node_display_text("", "class", cls_name))
                         cls_item.setToolTip(0, f"三级测试类: {cls_nodeid}")
                         cls_item.setData(0, Qt.ItemDataRole.UserRole, {"type": "class", "target": cls_nodeid, "name": cls_name, "count": 0})
 
@@ -2099,41 +2155,150 @@ class MobilePage(QWidget):
         }
         return mapping.get(priority.upper(), f"{priority} (未定义级别)") if priority else "P2 (默认常规)"
 
+    _TREE_ICON_CACHE: Dict[Tuple[str, str], QIcon] = {}
+    _TREE_SVG_RAW_CACHE: Dict[str, str] = {}
+
+    @staticmethod
+    def _resolve_tree_icon_dir() -> Path:
+        """定位用例树 SVG 图标目录（优先源码/热重载目录，兜底打包资源目录）"""
+        local_dir = Path(_CURRENT_DIR).parent / "resources" / "tree_icons"
+        if local_dir.is_dir():
+            return local_dir
+        resolved = SmartPathResolver.get_asset_path("desktop_app/resources/tree_icons")
+        if resolved and os.path.isdir(resolved):
+            return Path(resolved)
+        return local_dir
+
+    @classmethod
+    def _load_tree_svg_template(cls, filename: str) -> str:
+        """读取并缓存本地 Lucide 纯线性 SVG 源码"""
+        cached = cls._TREE_SVG_RAW_CACHE.get(filename)
+        if cached is not None:
+            return cached
+        svg_path = cls._resolve_tree_icon_dir() / filename
+        try:
+            content = svg_path.read_text(encoding="utf-8")
+        except OSError:
+            content = ""
+        cls._TREE_SVG_RAW_CACHE[filename] = content
+        return content
+
+    @classmethod
+    def _normalize_tree_status(cls, status: str) -> str:
+        """将细粒度运行态归一化为图标渲染状态键"""
+        if status == "passed":
+            return "passed"
+        if status == "failed":
+            return "failed"
+        if status in ("broken", "error"):
+            return "broken"
+        if status in ("skipped", "ignored", "canceled"):
+            return "skipped"
+        return ""
+
+    @classmethod
+    def _get_tree_node_icon(cls, node_type: str, status: str = "") -> QIcon:
+        """
+        基于本地 Lucide 纯线性轮廓 SVG（与全站 assets/icons 同源），按全站色板渲染 @2x 高分屏 QIcon：
+        - category: Lucide folder（品牌蓝 #2563EB）
+        - file:     Lucide file-text（默认中性石板灰 #64748B，有结果时切语义色）
+        - class:    Lucide box（默认中性石板灰 #64748B，有结果时切语义色）
+        - test:     Lucide circle 状态标（未执行柔灰圆点，通过✓ / 失败✕ / 异常! / 跳过-）
+        - param:    Lucide circle 状态标（13.6px 轻量呈现，未执行极轻浅灰环）
+        """
+        norm_status = cls._normalize_tree_status(status)
+        cache_key = (node_type, "" if node_type == "category" else norm_status)
+        cached = cls._TREE_ICON_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        status_palette = {
+            "passed": "#10B981",
+            "failed": "#EF4444",
+            "broken": "#F59E0B",
+            "skipped": "#94A3B8",
+        }
+
+        if node_type == "category":
+            svg_name, color_hex = "category.svg", "#2563EB"
+        elif node_type == "file":
+            svg_name = "file.svg"
+            color_hex = status_palette.get(norm_status, "#64748B")
+        elif node_type == "class":
+            svg_name = "class.svg"
+            color_hex = status_palette.get(norm_status, "#64748B")
+        elif node_type in ("test", "param"):
+            if norm_status == "passed":
+                svg_name, color_hex = "status_passed.svg", "#10B981"
+            elif norm_status == "failed":
+                svg_name, color_hex = "status_failed.svg", "#EF4444"
+            elif norm_status == "broken":
+                svg_name, color_hex = "status_broken.svg", "#F59E0B"
+            elif norm_status == "skipped":
+                svg_name, color_hex = "status_skipped.svg", "#94A3B8"
+            elif node_type == "param":
+                svg_name, color_hex = "param_idle.svg", "#CBD5E1"
+            else:
+                svg_name, color_hex = "test_idle.svg", "#94A3B8"
+        else:
+            svg_name, color_hex = "test_idle.svg", "#94A3B8"
+
+        dpr = 2.0
+        logical_size = 16
+        pix = QPixmap(int(logical_size * dpr), int(logical_size * dpr))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(Qt.GlobalColor.transparent)
+
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        svg_template = cls._load_tree_svg_template(svg_name)
+        if QSvgRenderer is not None and svg_template:
+            svg_colored = svg_template.replace("currentColor", color_hex)
+            renderer = QSvgRenderer(QByteArray(svg_colored.encode("utf-8")))
+            if renderer.isValid():
+                if node_type == "param":
+                    target_rect = QRectF(1.2, 1.2, 13.6, 13.6)
+                else:
+                    target_rect = QRectF(0.4, 0.4, 15.2, 15.2)
+                renderer.render(p, target_rect)
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(color_hex))
+            pad = 4.0 if node_type == "param" else 3.0
+            p.drawEllipse(QRectF(pad, pad, logical_size - 2 * pad, logical_size - 2 * pad))
+
+        p.end()
+        icon = QIcon(pix)
+        cls._TREE_ICON_CACHE[cache_key] = icon
+        return icon
+
     @staticmethod
     def _format_node_display_text(status: str, node_type: str, name: str, count: int = 0, priority: str = "") -> str:
         """
-        统一格式化各级节点的文本：
-        - param (参数项)：  ⚪/🟢/🔴 ⚙️  [P0] [私聊模式]
-        - test (测试函数)：⚪/🟢/🔴 ⚙️  [P0] 发送基础 Text 消息
-        - class (测试类)：⚪/🟢/🔴 🧱  聊天模块-文本消息收发
-        - file (测试文件)：👾  聊天模块-文本消息收发 [13] (纯净导航，无状态球)
-        - category (目录)：📖  chat [13] (纯净导航，无状态球)
+        统一格式化各级节点的纯净显示文本（图标与状态由 _get_tree_node_icon 通过 setIcon 渲染）：
+        - param (参数项)：  [P0] [私聊模式]
+        - test (测试函数)： [P0] 发送基础 Text 消息
+        - class (测试类)：  聊天模块-文本消息收发
+        - file (测试文件)： 聊天模块-文本消息收发 [13]
+        - category (目录)： chat [13]
         """
-        if status == "passed":
-            ball = "🟢"
-        elif status == "failed":
-            ball = "🔴"
-        elif status in ("broken", "error"):
-            ball = "🟠"
-        elif status in ("skipped", "ignored", "canceled"):
-            ball = "⚪"
-        else:
-            ball = "⚪"
-
+        _ = status
         p_tag = f"[{priority.upper()}] " if priority else ""
 
         if node_type == "param":
-            return f"  {ball} ⚙️  {p_tag}[{name}]"
+            return f"{p_tag}[{name}]"
         elif node_type == "test":
-            return f"{ball} ⚙️  {p_tag}{name}"
+            return f"{p_tag}{name}"
         elif node_type == "class":
-            return f"{ball} 🧱  {name}"
+            return f"{name}"
         elif node_type == "file":
             cnt_str = f" [{count}]" if count else ""
-            return f"{ball} 👾  {name}{cnt_str}"
+            return f"{name}{cnt_str}"
         elif node_type == "category":
             cnt_str = f" [{count}]" if count else ""
-            return f"📖  {name}{cnt_str}"
+            return f"{name}{cnt_str}"
         return f"{name}"
 
     @staticmethod
@@ -2151,6 +2316,7 @@ class MobilePage(QWidget):
         status = self.node_status_map.get(node_id, "")
 
         test_item = QTreeWidgetItem(parent)
+        test_item.setIcon(0, self._get_tree_node_icon("test", status))
         test_item.setText(0, self._format_test_node_text(status, test_display, priority=priority))
         p_desc = self._get_priority_desc(priority)
         status_desc = "通过" if status == "passed" else ("失败" if status == "failed" else ("异常" if status in ("broken", "error") else ("跳过" if status in ("skipped", "ignored", "canceled") else "未执行")))
@@ -2178,6 +2344,7 @@ class MobilePage(QWidget):
                 sub_status = self.node_status_map.get(sub_node, "")
                 sub_status_desc = "通过" if sub_status == "passed" else ("失败" if sub_status == "failed" else ("异常" if sub_status in ("broken", "error") else ("跳过" if sub_status in ("skipped", "ignored", "canceled") else "未执行")))
 
+                sub_item.setIcon(0, self._get_tree_node_icon("param", sub_status))
                 sub_item.setText(0, self._format_node_display_text(sub_status, "param", str(p), priority=priority))
                 sub_item.setToolTip(0, f"参数项: {p}\n父用例: {test_display}\n节点: {sub_node}\n优先级: {p_desc}\n状态: {sub_status_desc}")
                 sub_item.setData(0, Qt.ItemDataRole.UserRole, {
@@ -3284,7 +3451,8 @@ class MobilePage(QWidget):
             else:
                 curr_status = self.node_status_map.get(target, "")
 
-            # 3. 统一应用各层级节点文本与提示
+            # 3. 统一应用各层级节点矢量图标、纯净文本与提示
+            item.setIcon(0, self._get_tree_node_icon(node_type, curr_status))
             item.setText(0, self._format_node_display_text(curr_status, node_type, name, count, priority=priority))
             if node_type == "category":
                 item.setToolTip(0, f"一级测试目录: {target}\n包含 {count} 个测试用例")
