@@ -103,11 +103,14 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
     # 3. 探测 iOS 设备（内嵌 tidevice -> 内嵌 pymobiledevice3 -> 外部 CLI -> macOS 原生 USB 总线 -> xcrun）
     ios_udids_seen = set()
 
-    # 3.1 首选：内嵌 tidevice._usbmux 直连 usbmuxd 探测
+    # 3.1 首选：内嵌 tidevice._usbmux 直连 usbmuxd 探测（仅保留 USB 直连，过滤局域网 Wi-Fi 广播设备）
     try:
         from tidevice._usbmux import Usbmux
 
         for dev in Usbmux().device_list():
+            conn_type = str(getattr(dev, "conn_type", "") or "").lower()
+            if conn_type and conn_type != "usb":
+                continue
             udid = getattr(dev, "udid", "").strip()
             if udid and udid not in ios_udids_seen:
                 ios_udids_seen.add(udid)
@@ -115,7 +118,7 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
     except Exception as e:
         logger.warning(f"内嵌 tidevice.Usbmux iOS 设备探测异常: {e}")
 
-    # 3.2 次选：内嵌 pymobiledevice3.usbmux 探测（兼容新版 async list_devices 协程）
+    # 3.2 次选：内嵌 pymobiledevice3.usbmux 探测（兼容新版 async list_devices 协程，仅保留 USB 直连）
     if not ios_udids_seen:
         try:
             from pymobiledevice3 import usbmux as pmd_usbmux
@@ -123,6 +126,8 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
             raw_res = pmd_usbmux.list_devices()
             pmd_devs = asyncio.run(raw_res) if asyncio.iscoroutine(raw_res) else raw_res
             for dev in pmd_devs or []:
+                if str(getattr(dev, "connection_type", "") or "").upper() != "USB":
+                    continue
                 udid = getattr(dev, "serial", "").strip()
                 if udid and udid not in ios_udids_seen:
                     ios_udids_seen.add(udid)
@@ -130,15 +135,15 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
         except Exception as e:
             logger.warning(f"内嵌 pymobiledevice3 iOS 设备探测异常: {e}")
 
-    # 3.3 备选：内置 --internal-tidevice / 外部 tidevice / idevice_id CLI 探测
+    # 3.3 备选：内置 --internal-tidevice / 外部 tidevice / idevice_id CLI 探测（仅 USB）
     if not ios_udids_seen:
         td_cmd = None
         if getattr(sys, "frozen", False):
-            td_cmd = [sys.executable, "--internal-tidevice", "list"]
+            td_cmd = [sys.executable, "--internal-tidevice", "list", "--usb"]
         else:
             tidevice_bin = toolchain.get("tidevice") or shutil.which("tidevice")
             if tidevice_bin:
-                td_cmd = [tidevice_bin, "list"]
+                td_cmd = [tidevice_bin, "list", "--usb"]
         if td_cmd:
             try:
                 out = subprocess.check_output(td_cmd, timeout=4, creationflags=no_window).decode(
@@ -147,6 +152,8 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
                 for line in out.strip().split("\n"):
                     parts = line.split()
                     if parts and "udid" not in parts[0].lower():
+                        if parts[-1].lower() in ("network", "wifi"):
+                            continue
                         udid = parts[0].strip()
                         if (
                             len(udid) >= 20
@@ -158,7 +165,7 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
             except Exception as e:
                 logger.warning(f"tidevice CLI iOS 设备探测异常: {e}")
 
-    # 3.3.5 Windows 原生 USB PnP 注册表兜底（VID_05AC&PID_12A8，与 UI 审查器对齐）
+    # 3.3.5 Windows 原生 USB PnP 注册表兜底（VID_05AC&PID_12A8，强校验 DN_STARTED 仅保留在线节点）
     if not ios_udids_seen and sys.platform == "win32":
         try:
             import ctypes
@@ -166,6 +173,7 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
             from ctypes import wintypes
 
             cfgmgr32 = ctypes.windll.cfgmgr32
+            dn_started = 0x00000008
             base_key = r"SYSTEM\CurrentControlSet\Enum\USB\VID_05AC" + "&PID_12A8"
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_key) as k:
                 idx = 0
@@ -177,8 +185,16 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
                         break
                     raw_id = sub.strip()
                     devnode = wintypes.DWORD()
+                    status = wintypes.DWORD()
+                    problem = wintypes.DWORD()
                     instance_id = f"USB\\VID_05AC&PID_12A8\\{raw_id}"
                     if cfgmgr32.CM_Locate_DevNodeW(ctypes.byref(devnode), instance_id, 0) != 0:
+                        continue
+                    if (
+                        cfgmgr32.CM_Get_DevNode_Status(ctypes.byref(status), ctypes.byref(problem), devnode, 0) != 0
+                        or not (status.value & dn_started)
+                        or problem.value != 0
+                    ):
                         continue
                     udid = f"{raw_id[:8]}-{raw_id[8:]}" if len(raw_id) == 24 and "-" not in raw_id else raw_id
                     if len(udid) >= 20 and udid not in ios_udids_seen:

@@ -41,6 +41,7 @@ def scan_unified_connected_devices() -> Dict[str, Any]:
             return "HarmonyOS"
         return "Android"
 
+    inspector_ok = False
     try:
         from desktop_app.ui.inspector.platforms.registry import get_connected_devices as inspector_scan
 
@@ -57,28 +58,31 @@ def scan_unified_connected_devices() -> Dict[str, Any]:
                 "is_real": is_real,
                 "desc": str(dev.get("name") or f"{'USB真机' if is_real else '模拟器'} ({tag})"),
             })
+        inspector_ok = True
     except Exception:
         pass
 
-    try:
-        from desktop_app.core.device_manager import DeviceManager
+    # 仅在四级探测模块不可用时回退 DeviceManager，避免旧打包态未过滤局域网 Wi-Fi 设备重新混入
+    if not inspector_ok:
+        try:
+            from desktop_app.core.device_manager import DeviceManager
 
-        base = DeviceManager.scan_connected_devices() or {}
-        for item in base.get("device_items", []):
-            udid = str(item.get("udid") or "").strip()
-            if not udid or udid in seen:
-                continue
-            seen.add(udid)
-            tag = _norm_tag(str(item.get("platform") or "android"))
-            is_real = bool(item.get("is_real", True))
-            merged.append({
-                "udid": udid,
-                "platform": tag,
-                "is_real": is_real,
-                "desc": str(item.get("desc") or f"{'USB真机' if is_real else '模拟器'} ({tag})"),
-            })
-    except Exception:
-        pass
+            base = DeviceManager.scan_connected_devices() or {}
+            for item in base.get("device_items", []):
+                udid = str(item.get("udid") or "").strip()
+                if not udid or udid in seen:
+                    continue
+                seen.add(udid)
+                tag = _norm_tag(str(item.get("platform") or "android"))
+                is_real = bool(item.get("is_real", True))
+                merged.append({
+                    "udid": udid,
+                    "platform": tag,
+                    "is_real": is_real,
+                    "desc": str(item.get("desc") or f"{'USB真机' if is_real else '模拟器'} ({tag})"),
+                })
+        except Exception:
+            pass
 
     return {
         "all_devices": [d["udid"] for d in merged],

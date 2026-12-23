@@ -564,38 +564,32 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
         async def _scan_ios_usbmux() -> List[Dict[str, Any]]:
             found_ios: List[Dict[str, Any]] = []
             mux_devs = await asyncio.wait_for(pmd_list_devices(), timeout=1.5)
-            # USB 直连设备排在局域网 Wi-Fi 设备前面，避免默认选中局域网设备
-            sorted_devs = sorted(
-                mux_devs or [],
-                key=lambda d: 0 if str(getattr(d, "connection_type", "") or "").upper() == "USB" else 1,
-            )
-            for mdev in sorted_devs:
+            for mdev in mux_devs or []:
+                # 仅保留本机 USB 物理直连设备，彻底过滤局域网 Wi-Fi 广播的他人设备 (ConnectionType=Network)
+                if str(getattr(mdev, "connection_type", "") or "").upper() != "USB":
+                    continue
                 udid = str(getattr(mdev, "serial", "") or "").strip()
                 if not udid or udid in seen_udids:
                     continue
-                is_usb = str(getattr(mdev, "connection_type", "") or "").upper() == "USB"
                 model_desc = "iPhone"
-                if is_usb:
-                    with contextlib.suppress(Exception):
-                        ld = await asyncio.wait_for(
-                            pmd_create_lockdown(serial=udid, autopair=False, connection_type="USB"),
-                            timeout=1.2,
-                        )
-                        try:
-                            m_name = getattr(ld, "display_name", None) or getattr(ld, "short_product_type", None) or ""
-                            d_name = getattr(ld, "device_name", None) or ""
-                            p_ver = str(getattr(ld, "product_version", "") or "")
-                            if p_ver:
-                                IosWdaManager._version_cache[udid] = p_ver
-                            if m_name and d_name and d_name != m_name:
-                                model_desc = f"{m_name} · {d_name}"
-                            elif m_name or d_name:
-                                model_desc = str(m_name or d_name)
-                        finally:
-                            with contextlib.suppress(Exception):
-                                await ld.close()
-                else:
-                    model_desc = "iPhone · Wi-Fi"
+                with contextlib.suppress(Exception):
+                    ld = await asyncio.wait_for(
+                        pmd_create_lockdown(serial=udid, autopair=False, connection_type="USB"),
+                        timeout=1.2,
+                    )
+                    try:
+                        m_name = getattr(ld, "display_name", None) or getattr(ld, "short_product_type", None) or ""
+                        d_name = getattr(ld, "device_name", None) or ""
+                        p_ver = str(getattr(ld, "product_version", "") or "")
+                        if p_ver:
+                            IosWdaManager._version_cache[udid] = p_ver
+                        if m_name and d_name and d_name != m_name:
+                            model_desc = f"{m_name} · {d_name}"
+                        elif m_name or d_name:
+                            model_desc = str(m_name or d_name)
+                    finally:
+                        with contextlib.suppress(Exception):
+                            await ld.close()
                 seen_udids.add(udid)
                 found_ios.append({
                     "udid": udid,
@@ -611,7 +605,7 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
     except Exception:
         pass
 
-    td_cmd = _resolve_tidevice_cmd("", "list")
+    td_cmd = _resolve_tidevice_cmd("", "list", "--usb")
     if td_cmd:
         try:
             out = subprocess.check_output(
@@ -624,6 +618,8 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
             for line in out.splitlines():
                 parts = line.strip().split()
                 if parts and "udid" not in parts[0].lower():
+                    if parts[-1].lower() in ("network", "wifi"):
+                        continue
                     udid = parts[0]
                     if udid and udid not in seen_udids and len(udid) >= 20:
                         seen_udids.add(udid)
@@ -637,13 +633,14 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
         except Exception:
             pass
 
-    if sys.platform == "win32":
+    if not devices and sys.platform == "win32":
         try:
             import ctypes
             import winreg
             from ctypes import wintypes
 
             cfgmgr32 = ctypes.windll.cfgmgr32
+            dn_started = 0x00000008
             base_key = r"SYSTEM\CurrentControlSet\Enum\USB\VID_05AC" + "&PID_12A8"
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_key) as k:
                 i = 0
@@ -657,7 +654,11 @@ def scan_ios_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
                         problem = wintypes.DWORD()
                         dev_inst = "USB\\VID_05AC" + "&PID_12A8\\" + raw_id
                         if cfgmgr32.CM_Locate_DevNodeW(ctypes.byref(devnode), dev_inst, 0) == 0:
-                            if cfgmgr32.CM_Get_DevNode_Status(ctypes.byref(status), ctypes.byref(problem), devnode, 0) == 0:
+                            if (
+                                cfgmgr32.CM_Get_DevNode_Status(ctypes.byref(status), ctypes.byref(problem), devnode, 0) == 0
+                                and (status.value & dn_started)
+                                and problem.value == 0
+                            ):
                                 udid = f"{raw_id[:8]}-{raw_id[8:]}" if (len(raw_id) == 24 and "-" not in raw_id) else raw_id
                                 if udid and udid not in seen_udids:
                                     seen_udids.add(udid)
