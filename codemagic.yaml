@@ -33,12 +33,32 @@ workflows:
           uname -a
           sw_vers
 
+          has_pyinstaller_shared_lib() {
+            "$1" -c "import sysconfig, sys; ok = bool(sysconfig.get_config_var('PYTHONFRAMEWORK')) or str(sysconfig.get_config_var('ENABLE_SHARED')) == '1'; sys.exit(0 if ok else 1)" 2>/dev/null
+          }
+
           PY313=""
-          if [ -x "/opt/homebrew/bin/python3.13" ]; then
+
+          # 1. 优先复用 Homebrew 原生 Framework 版 python@3.13
+          if [ -x "/opt/homebrew/bin/python3.13" ] && has_pyinstaller_shared_lib "/opt/homebrew/bin/python3.13"; then
             PY313="/opt/homebrew/bin/python3.13"
-          elif command -v python3.13 >/dev/null 2>&1; then
-            PY313="$(command -v python3.13)"
-          else
+          fi
+
+          # 2. 次优直接解析 Codemagic 预装 pyenv 3.13.x 真实路径（绕过未激活的 shims 代理壳）
+          if [ -z "${PY313}" ] && command -v pyenv >/dev/null 2>&1; then
+            PYENV_313="$(pyenv versions --bare | grep -E '^3\.13(\.|$)' | tail -n 1 || true)"
+            if [ -n "${PYENV_313}" ]; then
+              PYENV_BIN="$(pyenv prefix "${PYENV_313}")/bin/python3"
+              if [ -x "${PYENV_BIN}" ] && has_pyinstaller_shared_lib "${PYENV_BIN}"; then
+                PY313="${PYENV_BIN}"
+              else
+                echo "提示: pyenv 预装的 Python ${PYENV_313} 不含共享动态库/Framework，将改用 Homebrew 原生版本以兼容 PyInstaller"
+              fi
+            fi
+          fi
+
+          # 3. 兜底安装 Homebrew 原生 Framework 版 python@3.13
+          if [ -z "${PY313}" ]; then
             brew install python@3.13
             PY313="$(brew --prefix python@3.13)/bin/python3.13"
           fi
@@ -46,7 +66,7 @@ workflows:
           echo "使用 Python 解释器: ${PY313}"
           rm -rf .venv
           "${PY313}" -m venv .venv
-          .venv/bin/python -c "import platform, sys; print('Python:', sys.version, '| Arch:', platform.machine())"
+          .venv/bin/python -c "import platform, sys, sysconfig; print('Python:', sys.version, '| Arch:', platform.machine(), '| Shared:', sysconfig.get_config_var('ENABLE_SHARED'), '| Framework:', sysconfig.get_config_var('PYTHONFRAMEWORK'))"
 
       - name: 安装桌面端与打包核心依赖 (arm64)
         script: |
