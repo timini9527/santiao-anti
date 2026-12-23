@@ -1,0 +1,73 @@
+workflows:
+  build-mac-dmg-arm64:
+    name: 构建 macOS Apple Silicon (ARM64) 原生桌面端与 DMG 安装包
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+
+    environment:
+      vars:
+        # 跳过 Homebrew 自动全量更新与清理，缩短每次构建准备耗时
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        PYTHONUTF8: "1"
+
+    # Codemagic 缓存不支持符号链接（不可直接缓存 .venv），改为缓存纯 wheel 包目录配合 uv 秒级重建环境
+    cache:
+      cache_paths:
+        - $HOME/.cache/uv
+        - $HOME/Library/Caches/pip
+
+    # 严格限定仅在 build-mac 分支推送时自动触发，日常推送 main 不消耗每月免费额度；网页端可随时手动 Start new build
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: build-mac
+          include: true
+          source: true
+
+    scripts:
+      - name: 准备 Python 3.13 (ARM64) 原生运行环境
+        script: |
+          set -e
+          uname -a
+          sw_vers
+
+          PY313=""
+          if [ -x "/opt/homebrew/bin/python3.13" ]; then
+            PY313="/opt/homebrew/bin/python3.13"
+          elif command -v python3.13 >/dev/null 2>&1; then
+            PY313="$(command -v python3.13)"
+          else
+            brew install python@3.13
+            PY313="$(brew --prefix python@3.13)/bin/python3.13"
+          fi
+
+          echo "使用 Python 解释器: ${PY313}"
+          rm -rf .venv
+          "${PY313}" -m venv .venv
+          .venv/bin/python -c "import platform, sys; print('Python:', sys.version, '| Arch:', platform.machine())"
+
+      - name: 安装桌面端与打包核心依赖 (arm64)
+        script: |
+          set -e
+          .venv/bin/python -m pip install --upgrade pip uv
+          .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3"
+          .venv/bin/uv pip install --python .venv/bin/python \
+            PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest \
+            Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash \
+            pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools \
+            tidevice uiautomator2 grpcio
+          .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3" pymobiledevice3 av \
+            || echo "提示: 扩展投屏依赖跳过，使用内嵌 tidevice 引擎"
+
+      - name: 执行自动化打包生成原生 .app 与 .dmg 安装镜像 (arm64)
+        script: |
+          set -e
+          .venv/bin/python desktop_app/build_mac_app.py
+
+          echo "校验生成的 DMG 安装包..."
+          ls -lh dist/SetupInstaller/*.dmg
+
+    artifacts:
+      - dist/SetupInstaller/*.dmg
