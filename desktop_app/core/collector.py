@@ -11,14 +11,15 @@ from .paths import PROJECT_ROOT, TESTS_DIR
 
 # 内联 Pytest 收集脚本，避免依赖外部临时文件
 _PYTEST_COLLECT_SNIPPET = (
-    "import sys, json, pytest; "
-    "sys.stdout.reconfigure(encoding='utf-8'); "
+    "import sys, json, pytest\n"
+    "if hasattr(sys.stdout, 'reconfigure'):\n"
+    "    sys.stdout.reconfigure(encoding='utf-8')\n"
     "class _P:\n"
     "    def pytest_collection_modifyitems(self, items):\n"
     "        print('JSON_START')\n"
-    "        print(json.dumps([i.nodeid for i in items]))\n"
+    "        print(json.dumps([i.nodeid for i in items], ensure_ascii=False))\n"
     "        print('JSON_END')\n"
-    "pytest.main(['--collect-only', '--continue-on-collection-errors', '-q'], plugins=[_P()])"
+    "pytest.main(['--collect-only', '--continue-on-collection-errors', '-q'], plugins=[_P()])\n"
 )
 
 
@@ -118,6 +119,27 @@ class TestCollector(ast.NodeVisitor):
                                     params.append(str(elt.value))
                                 elif isinstance(elt, ast.Name):
                                     params.append(elt.id)
+                                elif isinstance(elt, ast.Call):
+                                    # 兼容 pytest.param(..., id="xxx") 静态提取
+                                    param_id = ""
+                                    for kw in elt.keywords:
+                                        if kw.arg == "id" and isinstance(kw.value, ast.Constant) and kw.value.value is not None:
+                                            param_id = str(kw.value.value)
+                                            break
+                                    if param_id:
+                                        params.append(param_id)
+                                    elif elt.args:
+                                        sub_vals = []
+                                        for sub_elt in elt.args:
+                                            if isinstance(sub_elt, ast.Constant):
+                                                sub_vals.append(str(sub_elt.value))
+                                            elif isinstance(sub_elt, ast.Name):
+                                                sub_vals.append(sub_elt.id)
+                                            else:
+                                                sub_vals.append("?")
+                                        params.append("-".join(sub_vals))
+                                    else:
+                                        params.append("?")
                                 elif isinstance(elt, (ast.Tuple, ast.List)):
                                     sub_vals = []
                                     for sub_elt in elt.elts:
@@ -334,12 +356,15 @@ def collect_all_tests(tests_dir: str = TESTS_DIR) -> List[Dict[str, Any]]:
 
         if py_exec:
             no_window = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            raw_out = subprocess.check_output(
+            proc = subprocess.run(
                 [py_exec, "-c", _PYTEST_COLLECT_SNIPPET],
+                stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 cwd=PROJECT_ROOT,
                 creationflags=no_window,
+                timeout=60,
             )
+            raw_out = proc.stdout or b""
             try:
                 out = raw_out.decode("utf-8")
             except UnicodeDecodeError:

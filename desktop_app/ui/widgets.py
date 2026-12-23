@@ -870,38 +870,57 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
     def highlightBlock(self, text: str) -> None:
         if not text:
             return
-        n = len(text)
+
+        # Qt QString 内部使用 UTF-16 码元计位，非 BMP Emoji (ord > 0xFFFF) 占 2 个码元；
+        # 必须将 Python 字符下标映射到 UTF-16 偏移，防止 setFormat 劈裂代理对产生乱码 
+        if any(ord(ch) > 0xFFFF for ch in text):
+            utf16_pos = [0] * (len(text) + 1)
+            acc = 0
+            for idx, ch in enumerate(text):
+                acc += 2 if ord(ch) > 0xFFFF else 1
+                utf16_pos[idx + 1] = acc
+            total_len = acc
+
+            def _apply_fmt(start: int, end: int, fmt: QTextCharFormat) -> None:
+                u_start = utf16_pos[start]
+                self.setFormat(u_start, utf16_pos[end] - u_start, fmt)
+        else:
+            total_len = len(text)
+
+            def _apply_fmt(start: int, end: int, fmt: QTextCharFormat) -> None:
+                self.setFormat(start, end - start, fmt)
+
         if self._RE_DIVIDER.match(text):
-            self.setFormat(0, n, self._fmt_divider)
+            self.setFormat(0, total_len, self._fmt_divider)
             return
 
         # 1. 整行基础语义色
         if self._RE_ERROR.search(text):
-            self.setFormat(0, n, self._fmt_error)
+            self.setFormat(0, total_len, self._fmt_error)
         elif self._RE_WARNING.search(text):
-            self.setFormat(0, n, self._fmt_warning)
+            self.setFormat(0, total_len, self._fmt_warning)
         elif self._RE_SUCCESS.search(text):
-            self.setFormat(0, n, self._fmt_success)
+            self.setFormat(0, total_len, self._fmt_success)
         elif self._RE_INFO_ACTION.search(text):
-            self.setFormat(0, n, self._fmt_info)
+            self.setFormat(0, total_len, self._fmt_info)
 
         # 2. 行内关键字段增强着色（方括号标签、平台标识、时间戳、级别词）
         for m in self._RE_BRACKET_TAG.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._fmt_bracket)
+            _apply_fmt(m.start(), m.end(), self._fmt_bracket)
 
         for m in self._RE_PLATFORM_TAG.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._fmt_platform)
+            _apply_fmt(m.start(), m.end(), self._fmt_platform)
 
         for m in self._RE_TIMESTAMP.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), self._fmt_timestamp)
+            _apply_fmt(m.start(), m.end(), self._fmt_timestamp)
 
         for m in self._RE_STATUS_WORD.finditer(text):
             w = m.group(1)
             if w == "PASSED":
-                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_pass)
+                _apply_fmt(m.start(), m.end(), self._fmt_word_pass)
             elif w in ("FAILED", "ERROR"):
-                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_fail)
+                _apply_fmt(m.start(), m.end(), self._fmt_word_fail)
             elif w in ("WARNING", "SKIPPED"):
-                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_warn)
+                _apply_fmt(m.start(), m.end(), self._fmt_word_warn)
             else:
-                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_info)
+                _apply_fmt(m.start(), m.end(), self._fmt_word_info)

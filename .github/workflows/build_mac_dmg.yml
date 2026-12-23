@@ -55,7 +55,7 @@ jobs:
               })
           if target in ("arm64", "both", "all"):
               items.append({
-                  "os": "macos-15",
+                  "os": "macos-latest",
                   "arch": "arm64",
                   "label": "AppleSilicon_M系列芯片专用",
                   "artifact_name": "Santiao_IM_macOS_AppleSilicon_arm64_DMG_Setup",

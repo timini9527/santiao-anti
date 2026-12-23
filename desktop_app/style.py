@@ -719,25 +719,14 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: transparent;
 }
 
-/* ==================== 6. 分割器美化 (极窄精致，告别粗厚视觉负担) ==================== */
-QSplitter::handle {
-    background-color: transparent;
-}
-QSplitter::handle:horizontal {
-    width: 3px;
-    background-color: #e2e8f0;
-    border-radius: 1px;
-}
-QSplitter::handle:vertical {
-    height: 3px;
-    background-color: #e2e8f0;
-    border-radius: 1px;
-}
-QSplitter::handle:hover {
-    background-color: #3b82f6;
-}
+/* ==================== 6. 分割器美化 (完全隐形无粗条，仅保留拖拽光标与热区) ==================== */
+QSplitter::handle,
+QSplitter::handle:horizontal,
+QSplitter::handle:vertical,
+QSplitter::handle:hover,
 QSplitter::handle:pressed {
-    background-color: #1d4ed8;
+    background-color: transparent;
+    border: none;
 }
 """
 

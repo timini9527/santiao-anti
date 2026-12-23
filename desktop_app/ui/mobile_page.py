@@ -548,16 +548,15 @@ class MobilePage(QWidget):
         top_header = self._create_top_header()
         root_layout.addWidget(top_header)
 
-        # 2. 左右核心大水平分割器 (main_h_splitter) - 支持右侧自由调宽与贴边自动隐藏
+        # 2. 左右核心大水平分割器 (main_h_splitter) - 完全隐形无粗条，保留 6px 可拖拽热区与 ↔ 光标
         self.main_h_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.main_h_splitter.setHandleWidth(6)
         self.main_h_splitter.setStyleSheet("""
-            QSplitter::handle:horizontal {
+            QSplitter::handle:horizontal,
+            QSplitter::handle:horizontal:hover,
+            QSplitter::handle:horizontal:pressed {
                 background-color: transparent;
-                border-radius: 2px;
-            }
-            QSplitter::handle:horizontal:hover, QSplitter::handle:horizontal:pressed {
-                background-color: #3b82f6;
+                border: none;
             }
         """)
 
@@ -796,9 +795,57 @@ class MobilePage(QWidget):
 
         layout.addLayout(search_box)
 
-        # 2.2 四级用例树 (隐藏头部，简洁纯净)
+        # 2.2 四级用例树 (隐藏头部，简洁纯净，极细 3px 滚动条)
         self.tree = QTreeWidget()
+        self.tree.setObjectName("caseTree")
         self.tree.setHeaderHidden(True)
+        self.tree.setStyleSheet("""
+            QTreeWidget#caseTree QScrollBar:vertical {
+                border: none;
+                background: transparent;
+                width: 3px;
+                margin: 2px 0;
+            }
+            QTreeWidget#caseTree QScrollBar::handle:vertical {
+                background: #cbd5e1;
+                min-height: 24px;
+                border-radius: 1px;
+            }
+            QTreeWidget#caseTree QScrollBar::handle:vertical:hover {
+                background: #94a3b8;
+            }
+            QTreeWidget#caseTree QScrollBar::add-line:vertical,
+            QTreeWidget#caseTree QScrollBar::sub-line:vertical {
+                height: 0px;
+                width: 0px;
+                background: transparent;
+            }
+            QTreeWidget#caseTree QScrollBar::add-page:vertical,
+            QTreeWidget#caseTree QScrollBar::sub-page:vertical {
+                background: transparent;
+            }
+            QTreeWidget#caseTree QScrollBar:horizontal {
+                border: none;
+                background: transparent;
+                height: 3px;
+                margin: 0 2px;
+            }
+            QTreeWidget#caseTree QScrollBar::handle:horizontal {
+                background: #cbd5e1;
+                min-width: 24px;
+                border-radius: 1px;
+            }
+            QTreeWidget#caseTree QScrollBar::add-line:horizontal,
+            QTreeWidget#caseTree QScrollBar::sub-line:horizontal {
+                width: 0px;
+                height: 0px;
+                background: transparent;
+            }
+            QTreeWidget#caseTree QScrollBar::add-page:horizontal,
+            QTreeWidget#caseTree QScrollBar::sub-page:horizontal {
+                background: transparent;
+            }
+        """)
         self.tree.setColumnCount(2)
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -1249,9 +1296,17 @@ class MobilePage(QWidget):
 
     # ==================== 3. 右边栏构建 (垂直分割器：上方报告 + 下方终端) ====================
     def _create_right_panel(self) -> QWidget:
-        # 右侧使用垂直分割器，完美实现日志吸底隐藏与向上自由拖动调节大小 (纤细4px手柄)
+        # 右侧使用垂直分割器，完全隐形无灰条/粗蓝条，保留 6px 可拖拽热区与 ↕ 光标
         self.right_v_splitter = QSplitter(Qt.Orientation.Vertical)
-        self.right_v_splitter.setHandleWidth(4)
+        self.right_v_splitter.setHandleWidth(6)
+        self.right_v_splitter.setStyleSheet("""
+            QSplitter::handle:vertical,
+            QSplitter::handle:vertical:hover,
+            QSplitter::handle:vertical:pressed {
+                background-color: transparent;
+                border: none;
+            }
+        """)
 
         # 3.1 上半部分：Allure 测试报告展示区
         report_section = self._create_report_section()

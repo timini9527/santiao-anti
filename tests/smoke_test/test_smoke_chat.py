@@ -323,6 +323,7 @@ class TestSmokeChatCore(BaseSmokeChat):
     @allure.severity(allure.severity_level.NORMAL)
     @pytest.mark.smoke
     @allure.story("单聊通知开关")
+    @allure.title("单聊通知开关")
     @pytest.mark.parametrize(
         ("switch_label", "getter_name", "toggler_name"),
         [
