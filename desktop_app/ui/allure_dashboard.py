@@ -1,37 +1,66 @@
 # -*- coding: utf-8 -*-
 """
 =======================================================
-三条 IM 自动化测试控制台 (原生桌面端) - Allure 原生看板
+三条 IM 自动化测试控制台 (原生桌面端) - Allure 现代纯白数据看板
 =======================================================
-零 WebView、纯原生 PyQt6 极速自绘 1:1 像素级复刻 Allure 看板：
-1. 强大的动态报告解析引擎 (AllureReportParser)：
-   - 自动扫描并解析最新 Allure HTML 报告 (widgets/*.json + data/test-cases/*.json)
-   - 自动回退解析原始结果文件 (allure_results/*-result.json)
-   - 彻底告别任何硬编码假数据，每次测试执行完成后毫秒级动态实时加载
-2. 环形进度仪表盘 (多状态彩段圆环 + 动态大字总数 + 动态通过率)
-3. 环形图右侧核心空白区优化：
-   - 4 大状态细分胶囊 (通过/失败/异常/跳过)
-   - 执行耗时与套件元信息
-   - 本次测试执行用例的动态明细滚动清单 (名称、状态图标、耗时)
-4. 动态测试套列表、动态缺陷类别卡片与真实运行环境卡片
+零 WebView、纯原生 PyQt6 + QPainter 抗锯齿矢量自绘：
+1. 动态报告解析引擎 (AllureReportParser)：
+   - 自动解析 Allure HTML 报告 (widgets/*.json + data/test-cases/*.json) 与原始结果 (allure_results/*-result.json)
+   - 提取精确毫秒耗时 (duration_ms) 与失败/异常摘要 (error_msg)
+2. 顶部极简下划线 Tab 导航 (总览 / 缺陷分析 / 多维图表 / 测试套件)，彻底告别内嵌竖栏套娃
+3. 现代纯白数据可视化：
+   - 紧凑 4 指标 KPI 卡片条
+   - 多色分段矢量环形图 (AllureDonutWidget) + 四态占比进度条
+   - 耗时区间矢量柱状图 (DurationBarChartWidget) + 均值/极值统计
+   - Top 耗时与异常用例横向条形排行 (TopCasesBarChartWidget)
 """
 from __future__ import annotations
-import os
-import re
+
 import glob
 import json
+import os
+import re
 from datetime import datetime
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
+from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QFrame, QScrollArea, QSizePolicy,
-    QStackedWidget
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtCore import Qt, QRectF
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont
 
 from desktop_app.core.paths import REPORTS_DIR
+
+
+def _format_duration_ms(dur_ms: int) -> str:
+    """将毫秒耗时格式化为简洁可读字符串"""
+    ms = max(0, int(dur_ms or 0))
+    if ms < 1000:
+        return f"{ms}ms"
+    if ms < 60_000:
+        return f"{ms / 1000.0:.2f}s"
+    mins = ms // 60_000
+    secs = (ms % 60_000) / 1000.0
+    return f"{mins}m {secs:.1f}s"
+
+
+def _extract_error_summary(raw_msg: str) -> str:
+    """将冗长异常堆栈提炼为单行可读失败摘要"""
+    if not raw_msg:
+        return ""
+    for line in str(raw_msg).splitlines():
+        cleaned = line.strip()
+        if cleaned:
+            return cleaned[:160] + ("..." if len(cleaned) > 160 else "")
+    return ""
 
 
 class AllureReportParser:
@@ -49,7 +78,6 @@ class AllureReportParser:
             if not os.path.isdir(p):
                 continue
 
-            # 直接是报告目录且包含 widgets/summary.json
             sum_f = os.path.join(p, "widgets", "summary.json")
             if os.path.exists(sum_f):
                 try:
@@ -60,7 +88,6 @@ class AllureReportParser:
                 except Exception:
                     pass
             elif name in ("allure_reports", "allure-reports", "reports"):
-                # 扫描子目录
                 try:
                     for sub in os.listdir(p):
                         sp = os.path.join(p, sub)
@@ -77,13 +104,10 @@ class AllureReportParser:
                     pass
 
         if candidates:
-            # 排序：时间降序
             candidates.sort(key=lambda x: x[0], reverse=True)
-            # 优先选择有执行数据的最新报告
-            for mtime, p_dir, tot in candidates:
+            for _mtime, p_dir, tot in candidates:
                 if tot > 0:
                     return p_dir
-            # 若均为 0 则返回最新的报告
             return candidates[0][1]
         return None
 
@@ -118,13 +142,13 @@ class AllureReportParser:
         return None
 
     @classmethod
-    def parse_report(cls, report_dir: Optional[str] = None, results_dir: Optional[str] = None, allow_fallback: bool = False) -> Dict[str, Any]:
-        """
-        全动态解析 Allure 报告或结果目录：
-        优先解析指定任务的 HTML 报告 widgets/*.json，若未生成则快速解析 results_dir/*.json
-        当未传入指定路径时，仅在 allow_fallback=True 时才扫描历史旧报告
-        """
-        # 确定目标报告与结果路径
+    def parse_report(
+        cls,
+        report_dir: Optional[str] = None,
+        results_dir: Optional[str] = None,
+        allow_fallback: bool = False,
+    ) -> Dict[str, Any]:
+        """全动态解析 Allure 报告或结果目录"""
         target_report = None
         target_results = None
 
@@ -148,7 +172,7 @@ class AllureReportParser:
             "skipped": 0,
             "percent": 0,
             "duration_ms": 0,
-            "duration_str": "0s",
+            "duration_str": "0ms",
             "time_range": "等待启动测试任务",
             "suites": [],
             "categories": [],
@@ -157,17 +181,15 @@ class AllureReportParser:
                 {"name": "Appium Server", "value": "127.0.0.1:4723 (主设备)"},
                 {"name": "Python Version", "value": "3.13 (Native 64-bit)"},
                 {"name": "Framework", "value": "Pytest + Appium + Allure"},
-                {"name": "OS Platform", "value": "Windows (原生桌面版)"}
-            ]
+                {"name": "OS Platform", "value": "Windows (原生桌面版)"},
+            ],
         }
 
-        # 1. 优先读取编译好的 HTML 报告
         if target_report and os.path.exists(os.path.join(target_report, "widgets", "summary.json")):
             data["task_id"] = os.path.basename(target_report)
             cls._parse_html_widgets(target_report, data)
             return data
 
-        # 2. 回退直接解析原始结果目录
         if target_results and os.path.isdir(target_results):
             data["task_id"] = os.path.basename(target_results)
             cls._parse_raw_results(target_results, data)
@@ -176,9 +198,8 @@ class AllureReportParser:
         return data
 
     @staticmethod
-    def _parse_html_widgets(report_dir: str, data: Dict[str, Any]):
+    def _parse_html_widgets(report_dir: str, data: Dict[str, Any]) -> None:
         """从 Allure HTML widgets 目录提取全量统计"""
-        # 1. summary.json
         summary_f = os.path.join(report_dir, "widgets", "summary.json")
         try:
             with open(summary_f, "r", encoding="utf-8") as f:
@@ -194,23 +215,19 @@ class AllureReportParser:
                 data["percent"] = int(round((data["passed"] / data["total"]) * 100))
 
             t_info = s_data.get("time", {})
-            dur = t_info.get("duration", 0)
+            dur = int(t_info.get("duration", 0) or 0)
             data["duration_ms"] = dur
-            if dur < 1000:
-                data["duration_str"] = f"{dur}ms"
-            else:
-                data["duration_str"] = f"{dur / 1000.0:.2f}s"
+            data["duration_str"] = _format_duration_ms(dur)
 
             st = t_info.get("start", 0)
             sp = t_info.get("stop", 0)
             if st and sp:
                 t1 = datetime.fromtimestamp(st / 1000.0).strftime("%Y/%m/%d %H:%M:%S")
                 t2 = datetime.fromtimestamp(sp / 1000.0).strftime("%H:%M:%S")
-                data["time_range"] = f"{t1} - {t2} ({data['duration_str']})"
+                data["time_range"] = f"{t1} - {t2}"
         except Exception:
             pass
 
-        # 2. suites.json
         suites_f = os.path.join(report_dir, "widgets", "suites.json")
         if os.path.exists(suites_f):
             try:
@@ -222,12 +239,11 @@ class AllureReportParser:
                         "name": s.get("name", "tests"),
                         "total": s_st.get("total", 0),
                         "passed": s_st.get("passed", 0),
-                        "failed": s_st.get("failed", 0) + s_st.get("broken", 0)
+                        "failed": s_st.get("failed", 0) + s_st.get("broken", 0),
                     })
             except Exception:
                 pass
 
-        # 3. categories.json
         cat_f = os.path.join(report_dir, "widgets", "categories.json")
         if os.path.exists(cat_f):
             try:
@@ -237,37 +253,38 @@ class AllureReportParser:
                     c_st = c.get("statistic", {})
                     data["categories"].append({
                         "name": c.get("name", "Test defects"),
-                        "count": c_st.get("total", 0)
+                        "count": c_st.get("total", 0),
                     })
             except Exception:
                 pass
 
-        # 4. individual cases from data/test-cases
         tc_dir = os.path.join(report_dir, "data", "test-cases")
         if os.path.exists(tc_dir):
             for cf in glob.glob(os.path.join(tc_dir, "*.json")):
                 try:
                     with open(cf, "r", encoding="utf-8") as f:
                         cd = json.load(f)
-                    dur = cd.get("time", {}).get("duration", 0)
-                    dur_str = f"{dur}ms" if dur < 1000 else f"{dur/1000.0:.1f}s"
+                    dur = int(cd.get("time", {}).get("duration", 0) or 0)
                     stop_ts = cd.get("time", {}).get("stop", 0)
                     finish_time = datetime.fromtimestamp(stop_ts / 1000.0).strftime("%H:%M:%S") if stop_ts else ""
+                    raw_err = cd.get("statusMessage") or cd.get("statusDetails", {}).get("message", "")
                     data["cases"].append({
                         "name": cd.get("name", "未命名用例"),
                         "fullName": cd.get("fullName", ""),
-                        "status": cd.get("status", "unknown"),
-                        "duration": dur_str,
+                        "status": str(cd.get("status", "unknown")).lower(),
+                        "duration": _format_duration_ms(dur),
+                        "duration_ms": dur,
                         "finish_time": finish_time,
                         "stop": stop_ts,
+                        "error_msg": _extract_error_summary(raw_err),
                         "labels": cd.get("labels", []),
-                        "parameters": cd.get("parameters", [])
+                        "parameters": cd.get("parameters", []),
                     })
                 except Exception:
                     pass
 
     @staticmethod
-    def _parse_raw_results(results_dir: str, data: Dict[str, Any]):
+    def _parse_raw_results(results_dir: str, data: Dict[str, Any]) -> None:
         """从 raw results 目录直接解析 *-result.json，全动态提取真实套件与类别"""
         res_files = glob.glob(os.path.join(results_dir, "*-result.json"))
         min_start = None
@@ -279,7 +296,7 @@ class AllureReportParser:
             try:
                 with open(rf, "r", encoding="utf-8") as f:
                     cd = json.load(f)
-                status = cd.get("status", "unknown").lower()
+                status = str(cd.get("status", "unknown")).lower()
                 data["total"] += 1
                 if status == "passed":
                     data["passed"] += 1
@@ -290,7 +307,6 @@ class AllureReportParser:
                 elif status == "skipped":
                     data["skipped"] += 1
 
-                # 动态提取真实所属套件名称 (支持 parentSuite, suite, package 或 fullName)
                 suite_name = "tests"
                 for lbl in cd.get("labels", []):
                     ln = lbl.get("name")
@@ -309,13 +325,12 @@ class AllureReportParser:
                 elif status in ("failed", "broken"):
                     suites_map[suite_name]["failed"] += 1
 
-                # 动态聚合缺陷类别
+                raw_err = cd.get("statusDetails", {}).get("message", "")
                 if status in ("failed", "broken"):
-                    err_msg = cd.get("statusDetails", {}).get("message", "")
                     cat_name = "Test defects"
-                    if "ConnectionError" in err_msg or "urlopen" in err_msg:
+                    if "ConnectionError" in raw_err or "urlopen" in raw_err:
                         cat_name = "Device connection error"
-                    elif "AssertionError" in err_msg:
+                    elif "AssertionError" in raw_err:
                         cat_name = "Assertion error"
                     cat_map[cat_name] = cat_map.get(cat_name, 0) + 1
 
@@ -326,19 +341,20 @@ class AllureReportParser:
                 if sp:
                     max_stop = max(max_stop, sp) if max_stop else sp
 
-                dur = (sp - st) if (sp and st and sp >= st) else 0
-                dur_str = f"{dur}ms" if dur < 1000 else f"{dur/1000.0:.1f}s"
+                dur = int(sp - st) if (sp and st and sp >= st) else 0
                 finish_time = datetime.fromtimestamp(sp / 1000.0).strftime("%H:%M:%S") if sp else ""
 
                 data["cases"].append({
                     "name": cd.get("name", "未命名用例"),
                     "fullName": cd.get("fullName", ""),
                     "status": status,
-                    "duration": dur_str,
+                    "duration": _format_duration_ms(dur),
+                    "duration_ms": dur,
                     "finish_time": finish_time,
                     "stop": sp,
+                    "error_msg": _extract_error_summary(raw_err),
                     "labels": cd.get("labels", []),
-                    "parameters": cd.get("parameters", [])
+                    "parameters": cd.get("parameters", []),
                 })
             except Exception:
                 pass
@@ -347,113 +363,31 @@ class AllureReportParser:
             data["percent"] = int(round((data["passed"] / data["total"]) * 100))
 
         if min_start and max_stop and max_stop >= min_start:
-            dur = max_stop - min_start
+            dur = int(max_stop - min_start)
             data["duration_ms"] = dur
-            data["duration_str"] = f"{dur}ms" if dur < 1000 else f"{dur/1000.0:.2f}s"
+            data["duration_str"] = _format_duration_ms(dur)
             t1 = datetime.fromtimestamp(min_start / 1000.0).strftime("%Y/%m/%d %H:%M:%S")
             t2 = datetime.fromtimestamp(max_stop / 1000.0).strftime("%H:%M:%S")
-            data["time_range"] = f"{t1} - {t2} ({data['duration_str']})"
+            data["time_range"] = f"{t1} - {t2}"
 
-        # 动态套件填入
         for s_name, s_stat in suites_map.items():
             data["suites"].append({
                 "name": s_name,
                 "total": s_stat["total"],
                 "passed": s_stat["passed"],
-                "failed": s_stat["failed"]
+                "failed": s_stat["failed"],
             })
 
         for c_name, c_cnt in cat_map.items():
             data["categories"].append({
                 "name": c_name,
-                "count": c_cnt
+                "count": c_cnt,
             })
 
 
-class AllureDonutWidget(QWidget):
-    """
-    原生自绘高保真 Allure 环形进度仪表盘 (多状态多色段圆环)：
-    - 绿色 passed、红色 failed、橙黄 broken、浅灰 skipped
-    - 中心大字展示实际通过率百分比
-    """
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.total = 0
-        self.passed = 0
-        self.failed = 0
-        self.broken = 0
-        self.skipped = 0
-        self.percent = 0
-        self.setFixedSize(140, 140)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-
-    def set_stats(self, total: int, passed: int, failed: int, broken: int = 0, skipped: int = 0):
-        self.total = max(total, 0)
-        self.passed = max(passed, 0)
-        self.failed = max(failed, 0)
-        self.broken = max(broken, 0)
-        self.skipped = max(skipped, 0)
-        if self.total > 0:
-            self.percent = int(round((self.passed / self.total) * 100))
-        else:
-            self.percent = 0
-        self.update()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-        w = float(self.width())
-        h = float(self.height())
-        side = min(w, h) - 18.0
-        cx = w / 2.0
-        cy = h / 2.0
-        rect = QRectF(cx - side / 2.0, cy - side / 2.0, side, side)
-
-        pen_width = 13.0
-        # 1. 底色灰圆环
-        bg_pen = QPen(QColor("#f1f5f9"), pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
-        painter.setPen(bg_pen)
-        painter.drawEllipse(rect)
-
-        # 2. 多色分段弧线绘制
-        if self.total > 0:
-            start_angle = 90 * 16  # 从正上方 12 点钟开始
-
-            segments = [
-                (self.passed, QColor("#10b981")),   # 绿色 passed
-                (self.failed, QColor("#ef4444")),   # 红色 failed
-                (self.broken, QColor("#f59e0b")),   # 橙黄色 broken
-                (self.skipped, QColor("#94a3b8")),  # 灰色 skipped
-            ]
-
-            curr_angle = start_angle
-            for count, color in segments:
-                if count <= 0:
-                    continue
-                span = int(round((count / float(self.total)) * 360.0 * 16.0))
-                # 顺时针绘制 (负跨度)
-                pen = QPen(color, pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
-                painter.setPen(pen)
-                painter.drawArc(rect, curr_angle, -span)
-                curr_angle -= span
-        else:
-            # 空状态：淡灰整圈
-            empty_pen = QPen(QColor("#e2e8f0"), pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
-            painter.setPen(empty_pen)
-            painter.drawArc(rect, 0, 360 * 16)
-
-        # 3. 绘制中心大字百分比
-        painter.setPen(QColor("#0f172a"))
-        font_pct = QFont("-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif", 18, QFont.Weight.Bold)
-        painter.setFont(font_pct)
-        pct_text = f"{self.percent}%"
-        painter.drawText(QRectF(cx - 45.0, cy - 18.0, 90.0, 36.0), Qt.AlignmentFlag.AlignCenter, pct_text)
-
-
 class TestCatalogIndex:
-    """用例元数据目录索引缓存，用于执行结果名称与左侧树1:1精准对齐"""
+    """用例元数据目录索引缓存，用于执行结果名称与左侧树 1:1 精准对齐"""
+
     _loaded = False
     _func_map: Dict[str, Dict[str, Any]] = {}
 
@@ -467,7 +401,7 @@ class TestCatalogIndex:
         return cls._func_map.get(func_name)
 
     @classmethod
-    def _ensure_loaded(cls):
+    def _ensure_loaded(cls) -> None:
         if cls._loaded:
             return
         cls._loaded = True
@@ -502,7 +436,7 @@ class TestCatalogIndex:
                         info = {
                             "display_name": t.get("display_name", f_name),
                             "priority": t_pri,
-                            "params": t.get("params", [])
+                            "params": t.get("params", []),
                         }
                         cls._func_map[f"{c_name}::{f_name}"] = info
                         if f_name not in cls._func_map:
@@ -512,7 +446,7 @@ class TestCatalogIndex:
                     info = {
                         "display_name": t.get("display_name", f_name),
                         "priority": t.get("priority", "P2"),
-                        "params": t.get("params", [])
+                        "params": t.get("params", []),
                     }
                     cls._func_map[f_name] = info
         except Exception:
@@ -520,13 +454,7 @@ class TestCatalogIndex:
 
     @classmethod
     def get_case_level3_title(cls, case_dict: Dict[str, Any]) -> str:
-        """
-        获取当前用例对应的三级标题（业务用例名称），保证与左侧用例树 1:1 完全对齐。
-        优先级：
-        1. tests_catalog.json 中的 display_name (例如：文本内容检索 - 消息存在-状态：已完成)
-        2. Allure 中的 story 标签 (方法级别业务说明)
-        3. Allure 中的 description 或清洗后的用例名
-        """
+        """获取当前用例对应的三级标题（业务用例名称），保证与左侧用例树 1:1 对齐"""
         cls._ensure_loaded()
         full_name = case_dict.get("fullName", "")
         func_name = ""
@@ -542,21 +470,17 @@ class TestCatalogIndex:
             if len(parts) >= 2 and parts[-2].startswith("Test"):
                 class_name = parts[-2]
 
-        # 1. 优先从用例目录元数据库中获取三级标题
         cat_info = cls.get_info(func_name, class_name)
         if cat_info and cat_info.get("display_name"):
-            disp_name = cat_info["display_name"].strip()
-            disp_name = re.sub(r"^\[P[0-4]\]\s*", "", disp_name).strip()
+            disp_name = re.sub(r"^\[P[0-4]\]\s*", "", cat_info["display_name"].strip()).strip()
             if disp_name:
                 return disp_name
 
-        # 2. 从 Allure 结果中的 labels 提取 story
         labels = case_dict.get("labels", [])
         stories = [lbl.get("value", "") for lbl in labels if lbl.get("name") == "story" and lbl.get("value")]
         if stories:
             return str(stories[0]).strip()
 
-        # 3. 兜底清洗 raw_name
         raw_name = case_dict.get("name", "")
         clean_name = re.sub(r"^\[P[0-4]\]\s*", "", raw_name).strip()
         clean_name = re.sub(r"\s*\[[\d\w,\s\'-_]+\]$", "", clean_name).strip()
@@ -565,16 +489,11 @@ class TestCatalogIndex:
 
         if func_name:
             return func_name.replace("test_", "").replace("_", " ")
-
         return raw_name
 
     @classmethod
     def match_case_to_param(cls, func_name: str, class_name: str, case_dict: Dict[str, Any]) -> Tuple[Optional[str], str]:
-        """
-        1:1 标准精准映射：
-        将 Allure 测试用例直接与用例树中的参数化子项进行 1:1 对齐，杜绝任何画蛇添足的模糊猜测。
-        """
-        import re
+        """将 Allure 测试用例与用例树中的参数化子项进行 1:1 对齐"""
         cat_info = cls.get_info(func_name, class_name)
         priority = "P2"
         if not cat_info:
@@ -586,55 +505,870 @@ class TestCatalogIndex:
             return None, priority
 
         raw_name = case_dict.get("name", "")
-
-        # 1. 直接命中规范标题或携带 [参数名] 的名称 (例如 [P2] [私聊模式-...] 或 test_xxx[私聊模式-...])
         m = re.search(r"\[([^\]]+)\](?:\s*$)?", raw_name)
         if m:
             candidate = m.group(1).strip()
             if candidate in params_list:
                 return candidate, priority
 
-        # 2. 检查名称是否直接完全包含参数项字面量
         for p_item in params_list:
             if p_item in raw_name:
                 return p_item, priority
 
-        # 3. 提取 case_dict 实际参数并拼接对比
         case_params = case_dict.get("parameters", [])
         if case_params:
             param_vals = [str(p.get("value", "")).strip().strip("'\"") for p in case_params if p.get("value") is not None]
             combined_vals = " ".join(param_vals)
             for p_item in params_list:
-                # 若参数项的所有拆分子段都在实际入参中出现，则 1:1 命中
                 sub_parts = [sp.strip() for sp in p_item.split("-") if sp.strip()]
                 if sub_parts and all(sp in combined_vals or sp in raw_name for sp in sub_parts):
                     return p_item, priority
 
-        # 4. 若参数列表只有 1 项，直接返回
         if len(params_list) == 1:
             return params_list[0], priority
 
         return None, priority
 
 
+# ==============================================================================
+# 原生 QPainter 抗锯齿矢量图表组件
+# ==============================================================================
+class AllureDonutWidget(QWidget):
+    """高精度多色分段矢量环形仪表盘（支持自定义尺寸、中心通过率与副标）"""
+
+    def __init__(self, size: int = 136, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.total = 0
+        self.passed = 0
+        self.failed = 0
+        self.broken = 0
+        self.skipped = 0
+        self.percent = 0
+        self.setFixedSize(size, size)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.setStyleSheet("background: transparent; border: none;")
+
+    def set_stats(self, total: int, passed: int, failed: int, broken: int = 0, skipped: int = 0) -> None:
+        self.total = max(int(total or 0), 0)
+        self.passed = max(int(passed or 0), 0)
+        self.failed = max(int(failed or 0), 0)
+        self.broken = max(int(broken or 0), 0)
+        self.skipped = max(int(skipped or 0), 0)
+        self.percent = int(round((self.passed / self.total) * 100)) if self.total > 0 else 0
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        w = float(self.width())
+        h = float(self.height())
+        pen_width = max(11.0, min(w, h) * 0.105)
+        side = min(w, h) - pen_width - 8.0
+        cx, cy = w / 2.0, h / 2.0
+        rect = QRectF(cx - side / 2.0, cy - side / 2.0, side, side)
+
+        # 底环轨道
+        bg_pen = QPen(QColor("#f1f5f9"), pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
+        painter.setPen(bg_pen)
+        painter.drawEllipse(rect)
+
+        if self.total > 0:
+            segments = [
+                (self.passed, QColor("#10b981")),
+                (self.failed, QColor("#ef4444")),
+                (self.broken, QColor("#f59e0b")),
+                (self.skipped, QColor("#94a3b8")),
+            ]
+            active_segs = [(c, col) for c, col in segments if c > 0]
+            gap_deg = 2.0 if len(active_segs) > 1 else 0.0
+            curr_angle = 90.0 * 16.0
+            for count, color in active_segs:
+                raw_span = (count / float(self.total)) * 360.0
+                draw_span = max(2.0, raw_span - gap_deg)
+                pen = QPen(color, pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
+                painter.setPen(pen)
+                painter.drawArc(rect, int(round(curr_angle)), -int(round(draw_span * 16.0)))
+                curr_angle -= raw_span * 16.0
+        else:
+            empty_pen = QPen(QColor("#e2e8f0"), pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap)
+            painter.setPen(empty_pen)
+            painter.drawEllipse(rect)
+
+        # 中心主数字 + 副标
+        painter.setPen(QColor("#0f172a"))
+        f_pct = QFont("Segoe UI", max(14, int(w * 0.145)), QFont.Weight.Bold)
+        painter.setFont(f_pct)
+        painter.drawText(QRectF(cx - 46.0, cy - 20.0, 92.0, 26.0), Qt.AlignmentFlag.AlignCenter, f"{self.percent}%")
+
+        painter.setPen(QColor("#64748b"))
+        f_sub = QFont("Microsoft YaHei UI", 9, QFont.Weight.Medium)
+        painter.setFont(f_sub)
+        sub_txt = f"{self.total} 条用例" if self.total > 0 else "待执行"
+        painter.drawText(QRectF(cx - 46.0, cy + 6.0, 92.0, 18.0), Qt.AlignmentFlag.AlignCenter, sub_txt)
+
+
+class DurationBarChartWidget(QWidget):
+    """原生矢量耗时区间柱状图（虚线网格 + 渐变圆角柱体 + 柱顶数值标注）"""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._buckets: List[Tuple[str, int, str]] = [
+            ("< 1s", 0, "#10b981"),
+            ("1 - 5s", 0, "#2563eb"),
+            ("5 - 10s", 0, "#f59e0b"),
+            ("> 10s", 0, "#ef4444"),
+        ]
+        self.setMinimumHeight(148)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setStyleSheet("background: transparent; border: none;")
+
+    def set_buckets(self, fast: int, norm: int, slow: int, warn: int) -> None:
+        self._buckets = [
+            ("极速 <1s", max(0, fast), "#10b981"),
+            ("常规 1-5s", max(0, norm), "#2563eb"),
+            ("较慢 5-10s", max(0, slow), "#f59e0b"),
+            ("超时 >10s", max(0, warn), "#ef4444"),
+        ]
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        w = float(self.width())
+        h = float(self.height())
+        pad_l, pad_r, pad_t, pad_b = 14.0, 14.0, 22.0, 28.0
+        chart_w = max(40.0, w - pad_l - pad_r)
+        chart_h = max(40.0, h - pad_t - pad_b)
+        base_y = pad_t + chart_h
+
+        # 3 条轻量化水平虚线网格
+        grid_pen = QPen(QColor("#e2e8f0"), 1.0, Qt.PenStyle.DashLine)
+        painter.setPen(grid_pen)
+        for ratio in (0.0, 0.5):
+            gy = pad_t + chart_h * ratio
+            painter.drawLine(int(pad_l), int(gy), int(w - pad_r), int(gy))
+
+        # 底部实线基轴
+        axis_pen = QPen(QColor("#cbd5e1"), 1.0, Qt.PenStyle.SolidLine)
+        painter.setPen(axis_pen)
+        painter.drawLine(int(pad_l), int(base_y), int(w - pad_r), int(base_y))
+
+        max_val = max((cnt for _, cnt, _ in self._buckets), default=0)
+        scale_max = max(max_val, 1)
+        count = len(self._buckets)
+        col_w = chart_w / float(count)
+        bar_w = min(44.0, max(20.0, col_w * 0.42))
+
+        f_val = QFont("Segoe UI", 10, QFont.Weight.Bold)
+        f_lbl = QFont("Microsoft YaHei UI", 9, QFont.Weight.Medium)
+
+        for idx, (label, val, hex_col) in enumerate(self._buckets):
+            cx = pad_l + col_w * (idx + 0.5)
+            bx = cx - bar_w / 2.0
+
+            if val > 0:
+                bh = max(8.0, (val / float(scale_max)) * (chart_h - 4.0))
+                by = base_y - bh
+                grad = QLinearGradient(bx, by, bx, base_y)
+                c_top = QColor(hex_col)
+                c_bot = QColor(hex_col)
+                c_bot.setAlpha(185)
+                grad.setColorAt(0.0, c_top)
+                grad.setColorAt(1.0, c_bot)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(grad))
+                painter.drawRoundedRect(QRectF(bx, by, bar_w, bh), 5.0, 5.0)
+                val_color = QColor(hex_col)
+                val_y = by - 18.0
+            else:
+                # 零值微弱基座线，视觉平衡不空洞
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor("#f1f5f9"))
+                painter.drawRoundedRect(QRectF(bx, base_y - 4.0, bar_w, 4.0), 2.0, 2.0)
+                val_color = QColor("#94a3b8")
+                val_y = base_y - 22.0
+
+            painter.setFont(f_val)
+            painter.setPen(val_color)
+            painter.drawText(QRectF(cx - col_w / 2.0, val_y, col_w, 16.0), Qt.AlignmentFlag.AlignCenter, str(val))
+
+            painter.setFont(f_lbl)
+            painter.setPen(QColor("#64748b"))
+            painter.drawText(QRectF(cx - col_w / 2.0, base_y + 6.0, col_w, 18.0), Qt.AlignmentFlag.AlignCenter, label)
+
+
+class TopCasesBarChartWidget(QWidget):
+    """原生矢量 Top 用例耗时/异常横向条形排行图"""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._items: List[Tuple[str, int, str, str]] = []  # (title, duration_ms, duration_str, status)
+        self.setMinimumHeight(96)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setStyleSheet("background: transparent; border: none;")
+
+    def set_items(self, items: List[Tuple[str, int, str, str]]) -> None:
+        self._items = items[:6]
+        row_h = 30
+        target_h = max(84, len(self._items) * row_h + 12) if self._items else 84
+        self.setFixedHeight(target_h)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        w = float(self.width())
+        h = float(self.height())
+
+        if not self._items:
+            painter.setPen(QColor("#94a3b8"))
+            painter.setFont(QFont("Microsoft YaHei UI", 10))
+            painter.drawText(
+                QRectF(0.0, 0.0, w, h),
+                Qt.AlignmentFlag.AlignCenter,
+                "暂无执行用例排行数据，运行测试用例后将自动展示耗时与异常 Top 榜单",
+            )
+            return
+
+        status_colors = {
+            "passed": "#10b981",
+            "failed": "#ef4444",
+            "broken": "#f59e0b",
+            "skipped": "#94a3b8",
+        }
+        max_ms = max((max(ms, 1) for _, ms, _, _ in self._items), default=1)
+
+        title_w = min(280.0, max(140.0, w * 0.42))
+        dur_w = 68.0
+        gap = 12.0
+        bar_x = 18.0 + title_w + gap
+        bar_max_w = max(60.0, w - bar_x - dur_w - 14.0)
+
+        f_title = QFont("Microsoft YaHei UI", 9)
+        f_dur = QFont("Consolas", 9, QFont.Weight.Bold)
+        fm_title = QFontMetrics(f_title)
+
+        row_h = 30.0
+        for idx, (title, dur_ms, dur_str, status) in enumerate(self._items):
+            y = 6.0 + idx * row_h
+            cy = y + row_h / 2.0
+            col_hex = status_colors.get(status, "#64748b")
+
+            # 状态圆点
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(col_hex))
+            painter.drawEllipse(QRectF(4.0, cy - 3.5, 7.0, 7.0))
+
+            # 截断标题
+            painter.setFont(f_title)
+            painter.setPen(QColor("#1e293b"))
+            elided = fm_title.elidedText(title, Qt.TextElideMode.ElideRight, int(title_w))
+            painter.drawText(QRectF(18.0, y, title_w, row_h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
+
+            # 条形轨道
+            track_rect = QRectF(bar_x, cy - 5.0, bar_max_w, 10.0)
+            painter.setBrush(QColor("#f1f5f9"))
+            painter.drawRoundedRect(track_rect, 5.0, 5.0)
+
+            # 条形填充
+            ratio = max(0.04, min(1.0, max(dur_ms, 1) / float(max_ms)))
+            fill_w = max(8.0, bar_max_w * ratio)
+            painter.setBrush(QColor(col_hex))
+            painter.drawRoundedRect(QRectF(bar_x, cy - 5.0, fill_w, 10.0), 5.0, 5.0)
+
+            # 右侧耗时文本
+            painter.setFont(f_dur)
+            painter.setPen(QColor(col_hex if status in ("failed", "broken") else "#475569"))
+            painter.drawText(
+                QRectF(bar_x + bar_max_w + 8.0, y, dur_w, row_h),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                dur_str,
+            )
+
+
+# ==============================================================================
+# 现代纯白 Allure 可视化测试报告主看板
+# ==============================================================================
 class AllureDashboardWidget(QFrame):
     """
-    1:1 原生复刻的 Allure 可视化测试报告仪表盘卡片：
-    - 绝无写死假数据，完全动态绑定最新一次实际执行的报告/结果
-    - 彻底填满红框区域，提供 4 状态明细胶囊与用例执行明细清单
+    现代纯白 Allure 可视化测试报告看板：
+    - 顶部极简下划线 Tab 栏（总览 / 缺陷分析 / 多维图表 / 测试套件），取代局促的内嵌侧边栏
+    - 纯白卡片 + 精致细灰边框 + 真矢量环形图/柱状图/Top 条形图
+    - 100% 兼容现有移动 IM 控制台与报告中心调用契约
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.current_role: str = "business"
         self.current_data: Dict[str, Any] = {}
-        self.init_ui()
+        self.nav_btns: List[QPushButton] = []
+        self._init_ui()
         self.reset_to_ready_state()
 
-    def reset_to_ready_state(self):
-        """重置为干净、专业的初始就绪状态（用例数 0，圆环就绪，提示等待运行测试用例）"""
+    def _init_ui(self) -> None:
+        self.setObjectName("allureDashboardWidget")
+        self.setMinimumHeight(50)
+        self.setStyleSheet("""
+            AllureDashboardWidget#allureDashboardWidget {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+            AllureDashboardWidget#allureDashboardWidget QStackedWidget#allureStack,
+            AllureDashboardWidget#allureDashboardWidget QWidget#allureWrap {
+                background-color: transparent;
+                border: none;
+            }
+        """)
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # ================= 1. 顶部极简下划线 Tab 导航栏 =================
+        self.top_nav_bar = QFrame()
+        self.top_nav_bar.setObjectName("allureTopNav")
+        self.top_nav_bar.setFixedHeight(40)
+        self.top_nav_bar.setStyleSheet("""
+            QFrame#allureTopNav {
+                background-color: #ffffff;
+                border: none;
+                border-bottom: 1px solid #e2e8f0;
+                border-top-left-radius: 8px;
+                border-top-right-radius: 8px;
+            }
+        """)
+        nav_layout = QHBoxLayout(self.top_nav_bar)
+        nav_layout.setContentsMargins(14, 0, 14, 0)
+        nav_layout.setSpacing(6)
+
+        self._tab_defs = [
+            ("总览", 0),
+            ("缺陷分析", 1),
+            ("多维图表", 2),
+            ("测试套件", 3),
+        ]
+        for label, idx in self._tab_defs:
+            btn = QPushButton(label)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(39)
+            btn.clicked.connect(lambda _ch=False, i=idx: self.switch_nav_page(i))
+            nav_layout.addWidget(btn)
+            self.nav_btns.append(btn)
+
+        nav_layout.addStretch()
+
+        # 右侧紧凑元信息：时间 + 任务编号 + 视角徽章
+        self.lbl_time_range = QLabel("等待启动测试任务")
+        self.lbl_time_range.setStyleSheet("color: #64748b; font-size: 11px; background: transparent; border: none;")
+        nav_layout.addWidget(self.lbl_time_range)
+
+        self.lbl_task_badge = QLabel("等待执行")
+        self.lbl_task_badge.setStyleSheet(
+            "background-color: #ffffff; color: #475569; font-size: 10.5px; font-weight: 600; "
+            "font-family: Consolas, monospace; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+        )
+        nav_layout.addWidget(self.lbl_task_badge)
+
+        self.lbl_role_badge = QLabel("业务精简视角")
+        self.lbl_role_badge.setStyleSheet(
+            "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
+        )
+        nav_layout.addWidget(self.lbl_role_badge)
+
+        root_layout.addWidget(self.top_nav_bar)
+
+        # 兼容历史属性访问（无外部破坏风险）
+        self.sidebar = self.top_nav_bar
+
+        # ================= 2. 多视图堆栈内容区 =================
+        self.stack = QStackedWidget()
+        self.stack.setObjectName("allureStack")
+        self.stack.setMinimumHeight(40)
+
+        self.page_overview = self._create_overview_page()
+        self.page_categories = self._create_categories_page()
+        self.page_charts = self._create_charts_page()
+        self.page_suites = self._create_suites_page()
+
+        self.stack.addWidget(self.page_overview)    # 0
+        self.stack.addWidget(self.page_categories)  # 1
+        self.stack.addWidget(self.page_charts)      # 2
+        self.stack.addWidget(self.page_suites)      # 3
+
+        root_layout.addWidget(self.stack, stretch=1)
+        self._update_nav_styles(0)
+
+    def switch_nav_page(self, index: int) -> None:
+        """切换顶部 Tab 对应的报告视图"""
+        if 0 <= index < self.stack.count():
+            self.stack.setCurrentIndex(index)
+            self._update_nav_styles(index)
+
+    def _update_nav_styles(self, active_index: int) -> None:
+        for idx, btn in enumerate(self.nav_btns):
+            if idx == active_index:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background: transparent;
+                        border: none;
+                        border-bottom: 2px solid #2563eb;
+                        color: #2563eb;
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        padding: 0 10px;
+                    }
+                """)
+            else:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background: transparent;
+                        border: none;
+                        border-bottom: 2px solid transparent;
+                        color: #64748b;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        padding: 0 10px;
+                    }
+                    QPushButton:hover {
+                        color: #0f172a;
+                    }
+                """)
+
+    # ------------------------------------------------------------------
+    # 公共卡片构造辅件
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _create_kpi_tile(title: str, val: str, sub: str, accent: str) -> Tuple[QFrame, QLabel, QLabel]:
+        card = QFrame()
+        card.setObjectName("allureKpiTile")
+        card.setFixedHeight(64)
+        card.setStyleSheet(f"""
+            QFrame#allureKpiTile {{
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-left: 3px solid {accent};
+                border-radius: 8px;
+            }}
+        """)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(12, 7, 12, 7)
+        lay.setSpacing(2)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        lbl_t = QLabel(title)
+        lbl_t.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600;")
+        top.addWidget(lbl_t)
+        top.addStretch()
+        lay.addLayout(top)
+
+        bot = QHBoxLayout()
+        bot.setContentsMargins(0, 0, 0, 0)
+        bot.setSpacing(8)
+        lbl_v = QLabel(val)
+        lbl_v.setStyleSheet(f"color: {accent}; font-size: 18px; font-weight: 800; font-family: 'Segoe UI', sans-serif;")
+        lbl_s = QLabel(sub)
+        lbl_s.setStyleSheet("color: #94a3b8; font-size: 10.5px;")
+        bot.addWidget(lbl_v)
+        bot.addWidget(lbl_s, 1, Qt.AlignmentFlag.AlignBottom)
+        lay.addLayout(bot)
+        return card, lbl_v, lbl_s
+
+    @staticmethod
+    def _create_status_bar_row(name: str, color: str) -> Tuple[QWidget, QFrame, QLabel]:
+        """构建单条四态占比进度行（圆点 + 名称 + 比例条 + 数值）"""
+        row_w = QWidget()
+        row_w.setObjectName("allureWrap")
+        lay = QHBoxLayout(row_w)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.setSpacing(8)
+
+        dot = QFrame()
+        dot.setFixedSize(8, 8)
+        dot.setStyleSheet(f"background-color: {color}; border-radius: 4px; border: none;")
+        lay.addWidget(dot)
+
+        lbl_name = QLabel(name)
+        lbl_name.setFixedWidth(32)
+        lbl_name.setStyleSheet("color: #334155; font-size: 11.5px; font-weight: 600;")
+        lay.addWidget(lbl_name)
+
+        track = QFrame()
+        track.setObjectName("statusBarTrack")
+        track.setFixedHeight(6)
+        track.setStyleSheet("QFrame#statusBarTrack { background-color: #f1f5f9; border-radius: 3px; border: none; }")
+        t_lay = QHBoxLayout(track)
+        t_lay.setContentsMargins(0, 0, 0, 0)
+        t_lay.setSpacing(0)
+
+        fill = QFrame()
+        fill.setFixedHeight(6)
+        fill.setStyleSheet(f"background-color: {color}; border-radius: 3px; border: none;")
+        fill.setFixedWidth(0)
+        t_lay.addWidget(fill)
+        t_lay.addStretch(1)
+        lay.addWidget(track, stretch=1)
+
+        lbl_val = QLabel("0 (0%)")
+        lbl_val.setFixedWidth(68)
+        lbl_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lbl_val.setStyleSheet("color: #475569; font-size: 11px; font-weight: 600; font-family: Consolas, monospace;")
+        lay.addWidget(lbl_val)
+        return row_w, fill, lbl_val
+
+    @staticmethod
+    def _update_status_bar_row(fill: QFrame, lbl_val: QLabel, count: int, total: int) -> None:
+        pct = int(round((count / total) * 100)) if total > 0 else 0
+        lbl_val.setText(f"{count} ({pct}%)")
+        track = fill.parentWidget()
+        track_w = track.width() if (track and track.width() > 20) else 100
+        fill_w = max(4, int(round(track_w * (count / float(total))))) if (total > 0 and count > 0) else 0
+        fill.setFixedWidth(fill_w)
+
+    # ------------------------------------------------------------------
+    # 页面 0: 总览 (Overview)
+    # ------------------------------------------------------------------
+    def _create_overview_page(self) -> QWidget:
+        page = QWidget()
+        page.setObjectName("allureWrap")
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
+
+        self.overview_scroll = QScrollArea()
+        self.overview_scroll.setWidgetResizable(True)
+        self.overview_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.overview_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        content_area = QWidget()
+        content_area.setObjectName("allureWrap")
+        root = QVBoxLayout(content_area)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(12)
+
+        # Row 1: 4 张紧凑 KPI 卡片
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(10)
+        kpi_total_c, self.kpi_total_val, self.kpi_total_sub = self._create_kpi_tile("总用例数", "0", "等待执行", "#2563eb")
+        kpi_rate_c, self.kpi_rate_val, self.kpi_rate_sub = self._create_kpi_tile("通过率", "0%", "通过 0 / 0", "#10b981")
+        kpi_fail_c, self.kpi_fail_val, self.kpi_fail_sub = self._create_kpi_tile("失败与异常", "0", "失败 0 · 异常 0", "#ef4444")
+        kpi_dur_c, self.kpi_dur_val, self.kpi_dur_sub = self._create_kpi_tile("总执行耗时", "0ms", "均耗 0ms", "#7c3aed")
+        kpi_row.addWidget(kpi_total_c)
+        kpi_row.addWidget(kpi_rate_c)
+        kpi_row.addWidget(kpi_fail_c)
+        kpi_row.addWidget(kpi_dur_c)
+        root.addLayout(kpi_row)
+
+        # Row 2: 左 36% 环形图+四态进度 | 右 64% 用例明细清单
+        split_row = QHBoxLayout()
+        split_row.setSpacing(12)
+
+        # 左卡：结果概览
+        left_card = QFrame()
+        left_card.setObjectName("allureOverviewLeft")
+        left_card.setMinimumWidth(250)
+        left_card.setStyleSheet("""
+            QFrame#allureOverviewLeft {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+        """)
+        l_lay = QVBoxLayout(left_card)
+        l_lay.setContentsMargins(14, 12, 14, 12)
+        l_lay.setSpacing(10)
+
+        lbl_l_head = QLabel("结果概览")
+        lbl_l_head.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        l_lay.addWidget(lbl_l_head)
+
+        self.donut = AllureDonutWidget(size=132)
+        l_lay.addWidget(self.donut, alignment=Qt.AlignmentFlag.AlignCenter)
+
+        bars_box = QVBoxLayout()
+        bars_box.setSpacing(5)
+        w_p, self.ov_fill_passed, self.ov_lbl_passed = self._create_status_bar_row("通过", "#10b981")
+        w_f, self.ov_fill_failed, self.ov_lbl_failed = self._create_status_bar_row("失败", "#ef4444")
+        w_b, self.ov_fill_broken, self.ov_lbl_broken = self._create_status_bar_row("异常", "#f59e0b")
+        w_s, self.ov_fill_skipped, self.ov_lbl_skipped = self._create_status_bar_row("跳过", "#94a3b8")
+        for rw in (w_p, w_f, w_b, w_s):
+            bars_box.addWidget(rw)
+        l_lay.addLayout(bars_box)
+        l_lay.addStretch()
+
+        split_row.addWidget(left_card, stretch=4)
+
+        # 右卡：用例执行明细
+        right_card = QFrame()
+        right_card.setObjectName("allureOverviewRight")
+        right_card.setStyleSheet("""
+            QFrame#allureOverviewRight {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+        """)
+        r_lay = QVBoxLayout(right_card)
+        r_lay.setContentsMargins(14, 12, 14, 12)
+        r_lay.setSpacing(8)
+
+        r_head = QHBoxLayout()
+        r_head.setContentsMargins(0, 0, 0, 0)
+        self.lbl_cases_header = QLabel("用例执行明细")
+        self.lbl_cases_header.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        r_head.addWidget(self.lbl_cases_header)
+        r_head.addStretch()
+
+        self.lbl_cases_summary_pill = QLabel("等待执行")
+        self.lbl_cases_summary_pill.setStyleSheet(
+            "background-color: #ffffff; color: #64748b; font-size: 11px; font-weight: 600; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+        )
+        r_head.addWidget(self.lbl_cases_summary_pill)
+        r_lay.addLayout(r_head)
+
+        self.cases_scroll = QScrollArea()
+        self.cases_scroll.setMinimumHeight(170)
+        self.cases_scroll.setWidgetResizable(True)
+        self.cases_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.cases_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        self.cases_container = QWidget()
+        self.cases_container.setObjectName("allureWrap")
+        self.cases_list_layout = QVBoxLayout(self.cases_container)
+        self.cases_list_layout.setContentsMargins(0, 0, 4, 0)
+        self.cases_list_layout.setSpacing(6)
+        self.cases_scroll.setWidget(self.cases_container)
+        r_lay.addWidget(self.cases_scroll, stretch=1)
+
+        split_row.addWidget(right_card, stretch=7)
+        root.addLayout(split_row, stretch=1)
+
+        self.overview_scroll.setWidget(content_area)
+        page_layout.addWidget(self.overview_scroll)
+        return page
+
+    # ------------------------------------------------------------------
+    # 页面 1: 缺陷分析 (Categories)
+    # ------------------------------------------------------------------
+    def _create_categories_page(self) -> QWidget:
+        page = QWidget()
+        page.setObjectName("allureWrap")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head_box = QHBoxLayout()
+        lbl_title = QLabel("缺陷分类与报错追踪")
+        lbl_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;")
+        head_box.addWidget(lbl_title)
+
+        self.lbl_cat_page_badge = QLabel("0 项缺陷")
+        self.lbl_cat_page_badge.setStyleSheet(
+            "background-color: #ffffff; color: #64748b; font-size: 11px; font-weight: 600; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+        )
+        head_box.addWidget(self.lbl_cat_page_badge)
+        head_box.addStretch()
+        layout.addLayout(head_box)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        self.cat_page_container = QWidget()
+        self.cat_page_container.setObjectName("allureWrap")
+        self.cat_page_layout = QVBoxLayout(self.cat_page_container)
+        self.cat_page_layout.setContentsMargins(0, 0, 4, 0)
+        self.cat_page_layout.setSpacing(10)
+
+        scroll.setWidget(self.cat_page_container)
+        layout.addWidget(scroll, stretch=1)
+        return page
+
+    # ------------------------------------------------------------------
+    # 页面 2: 多维图表 (Charts & Metrics)
+    # ------------------------------------------------------------------
+    def _create_charts_page(self) -> QWidget:
+        page = QWidget()
+        page.setObjectName("allureWrap")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        container = QWidget()
+        container.setObjectName("allureWrap")
+        root = QVBoxLayout(container)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(12)
+
+        # 上排：左 环形状态分布卡 | 右 耗时区间柱状图卡
+        top_row = QHBoxLayout()
+        top_row.setSpacing(12)
+
+        # 左卡：状态分布环形图 + 明细条
+        dist_card = QFrame()
+        dist_card.setObjectName("allureChartDistCard")
+        dist_card.setStyleSheet("""
+            QFrame#allureChartDistCard {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+        """)
+        d_lay = QVBoxLayout(dist_card)
+        d_lay.setContentsMargins(14, 12, 14, 12)
+        d_lay.setSpacing(10)
+
+        lbl_d_title = QLabel("执行状态分布")
+        lbl_d_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        d_lay.addWidget(lbl_d_title)
+
+        d_body = QHBoxLayout()
+        d_body.setSpacing(16)
+        self.chart_donut = AllureDonutWidget(size=126)
+        d_body.addWidget(self.chart_donut, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+        d_bars = QVBoxLayout()
+        d_bars.setSpacing(8)
+        d_bars.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        cw_p, self.ch_fill_passed, self.ch_lbl_passed = self._create_status_bar_row("通过", "#10b981")
+        cw_f, self.ch_fill_failed, self.ch_lbl_failed = self._create_status_bar_row("失败", "#ef4444")
+        cw_b, self.ch_fill_broken, self.ch_lbl_broken = self._create_status_bar_row("异常", "#f59e0b")
+        cw_s, self.ch_fill_skipped, self.ch_lbl_skipped = self._create_status_bar_row("跳过", "#94a3b8")
+        for rw in (cw_p, cw_f, cw_b, cw_s):
+            d_bars.addWidget(rw)
+        d_body.addLayout(d_bars, stretch=1)
+        d_lay.addLayout(d_body, stretch=1)
+        top_row.addWidget(dist_card, stretch=5)
+
+        # 右卡：耗时区间柱状图 + 极值统计
+        dur_card = QFrame()
+        dur_card.setObjectName("allureChartDurCard")
+        dur_card.setStyleSheet("""
+            QFrame#allureChartDurCard {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+        """)
+        u_lay = QVBoxLayout(dur_card)
+        u_lay.setContentsMargins(14, 12, 14, 12)
+        u_lay.setSpacing(6)
+
+        u_head = QHBoxLayout()
+        u_head.setContentsMargins(0, 0, 0, 0)
+        lbl_u_title = QLabel("用例耗时区间分布")
+        lbl_u_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        u_head.addWidget(lbl_u_title)
+        u_head.addStretch()
+
+        self.lbl_dur_metrics = QLabel("均耗 0ms · 最慢 0ms")
+        self.lbl_dur_metrics.setStyleSheet("color: #64748b; font-size: 11px; font-family: Consolas, monospace;")
+        u_head.addWidget(self.lbl_dur_metrics)
+        u_lay.addLayout(u_head)
+
+        self.dur_bar_chart = DurationBarChartWidget()
+        u_lay.addWidget(self.dur_bar_chart, stretch=1)
+        top_row.addWidget(dur_card, stretch=5)
+
+        root.addLayout(top_row)
+
+        # 下排：Top 耗时与异常用例横向排行卡
+        top_cases_card = QFrame()
+        top_cases_card.setObjectName("allureTopCasesCard")
+        top_cases_card.setStyleSheet("""
+            QFrame#allureTopCasesCard {
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+            }
+        """)
+        tc_lay = QVBoxLayout(top_cases_card)
+        tc_lay.setContentsMargins(14, 12, 14, 12)
+        tc_lay.setSpacing(8)
+
+        tc_head = QHBoxLayout()
+        tc_head.setContentsMargins(0, 0, 0, 0)
+        lbl_tc_title = QLabel("用例耗时与异常排行 (Top 6)")
+        lbl_tc_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        tc_head.addWidget(lbl_tc_title)
+        tc_head.addStretch()
+
+        lbl_tc_sub = QLabel("优先置顶失败/异常用例，其次按耗时降序")
+        lbl_tc_sub.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        tc_head.addWidget(lbl_tc_sub)
+        tc_lay.addLayout(tc_head)
+
+        self.top_cases_chart = TopCasesBarChartWidget()
+        tc_lay.addWidget(self.top_cases_chart)
+        root.addWidget(top_cases_card)
+
+        root.addStretch()
+        scroll.setWidget(container)
+        layout.addWidget(scroll, stretch=1)
+        return page
+
+    # ------------------------------------------------------------------
+    # 页面 3: 测试套件 (Suites)
+    # ------------------------------------------------------------------
+    def _create_suites_page(self) -> QWidget:
+        page = QWidget()
+        page.setObjectName("allureWrap")
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(10)
+
+        head_box = QHBoxLayout()
+        lbl_title = QLabel("功能测试套件层级")
+        lbl_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;")
+        head_box.addWidget(lbl_title)
+
+        self.lbl_suites_page_badge = QLabel("0 个测试套")
+        self.lbl_suites_page_badge.setStyleSheet(
+            "background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
+        )
+        head_box.addWidget(self.lbl_suites_page_badge)
+        head_box.addStretch()
+        layout.addLayout(head_box)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
+        self.suites_page_container = QWidget()
+        self.suites_page_container.setObjectName("allureWrap")
+        self.suites_page_layout = QVBoxLayout(self.suites_page_container)
+        self.suites_page_layout.setContentsMargins(0, 0, 4, 0)
+        self.suites_page_layout.setSpacing(10)
+
+        scroll.setWidget(self.suites_page_container)
+        layout.addWidget(scroll, stretch=1)
+        return page
+
+    # ------------------------------------------------------------------
+    # 状态与视角切换接口
+    # ------------------------------------------------------------------
+    def reset_to_ready_state(self) -> None:
+        """重置为干净的初始就绪状态"""
         self.current_data = {
-            "task_id": "就绪",
+            "task_id": "等待执行",
             "report_path": "",
             "total": 0,
             "passed": 0,
@@ -643,600 +1377,157 @@ class AllureDashboardWidget(QFrame):
             "skipped": 0,
             "percent": 0,
             "duration_ms": 0,
-            "duration_str": "0s",
-            "time_range": "等待启动测试任务",
+            "duration_str": "0ms",
+            "time_range": "尚未执行测试",
             "suites": [],
             "categories": [],
             "cases": [],
-            "env": [
-                {"name": "Appium Server", "value": "127.0.0.1:4723 (主设备)"},
-                {"name": "Python Version", "value": "3.13 (Native 64-bit)"},
-                {"name": "Framework", "value": "Pytest + Appium + Allure"},
-                {"name": "OS Platform", "value": "Windows (原生桌面版)"}
-            ]
+            "env": [],
         }
         self.apply_report_data(self.current_data)
-        self.lbl_task_badge.setText("等待执行")
-        self.lbl_task_badge.setStyleSheet("""
-            background-color: #f1f5f9;
-            color: #475569;
-            font-size: 10px;
-            font-weight: 600;
-            padding: 2px 8px;
-            border-radius: 4px;
-            border: 1px solid #e2e8f0;
-        """)
-        self.lbl_time_range.setText("尚未执行测试 (请在左侧选择测试用例并点击运行)")
 
-    def init_ui(self):
-        self.setStyleSheet("""
-            AllureDashboardWidget {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-            }
-        """)
-        main_layout = QHBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-
-        # 侧边栏与语言状态
-        self._is_sidebar_folded = False
-        self._is_english_mode = False
-        self.nav_btns: List[QPushButton] = []
-        self.nav_items = [
-            ("🏠", "总览", "Overview"),
-            ("🗂️", "类别", "Categories"),
-            ("📊", "图表", "Charts"),
-            ("📦", "功能", "Suites"),
-        ]
-
-        # ================= 1. 左侧深色导航条 (Allure 经典 Sidebar) =================
-        self.sidebar = QFrame()
-        self.sidebar.setFixedWidth(52)
-        self.sidebar.setStyleSheet("""
-            QFrame {
-                background-color: #2c323f;
-                border-top-left-radius: 8px;
-                border-bottom-left-radius: 8px;
-            }
-        """)
-        side_layout = QVBoxLayout(self.sidebar)
-        side_layout.setContentsMargins(0, 12, 0, 12)
-        side_layout.setSpacing(8)
-
-        logo_lbl = QLabel("🌈")
-        logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        logo_lbl.setStyleSheet("font-size: 20px; margin-bottom: 6px;")
-        side_layout.addWidget(logo_lbl)
-
-        # 动态创建 4 大导航按钮
-        for idx in range(len(self.nav_items)):
-            btn = QPushButton()
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda ch, i=idx: self.switch_nav_page(i))
-            side_layout.addWidget(btn)
-            self.nav_btns.append(btn)
-
-        side_layout.addStretch()
-
-        self.btn_lang = QPushButton("Zh")
-        self.btn_lang.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_lang.setStyleSheet("color: #64748b; font-size: 10px; font-weight: bold; background: #1e2430; border-radius: 4px; padding: 2px 4px; margin: 0 8px; border: none;")
-        self.btn_lang.clicked.connect(self.toggle_language)
-        side_layout.addWidget(self.btn_lang)
-
-        self.btn_fold = QPushButton("‹ 折叠")
-        self.btn_fold.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_fold.setStyleSheet("background: transparent; border: none; color: #94a3b8; font-size: 10px; padding: 6px 0;")
-        self.btn_fold.clicked.connect(self.toggle_sidebar_fold)
-        side_layout.addWidget(self.btn_fold)
-
-        main_layout.addWidget(self.sidebar)
-
-        # ================= 2. 中间多视图堆栈区 (QStackedWidget) =================
-        self.stack = QStackedWidget()
-        self.setMinimumHeight(50)
-        self.stack.setMinimumHeight(50)
-        
-        # 页面 0: 总览
-        self.page_overview = self._create_overview_page()
-        self.stack.addWidget(self.page_overview)
-
-        # 页面 1: 类别
-        self.page_categories = self._create_categories_page()
-        self.stack.addWidget(self.page_categories)
-
-        # 页面 2: 图表
-        self.page_charts = self._create_charts_page()
-        self.stack.addWidget(self.page_charts)
-
-        # 页面 3: 功能/套件
-        self.page_suites = self._create_suites_page()
-        self.stack.addWidget(self.page_suites)
-
-        main_layout.addWidget(self.stack, stretch=1)
-        self._update_nav_styles(0)
-
-    # ================= 导航切换与折叠交互 =================
-    def switch_nav_page(self, index: int):
-        """点击侧边栏平滑切换右侧 Allure 视图"""
-        if 0 <= index < self.stack.count():
-            self.stack.setCurrentIndex(index)
-            self._update_nav_styles(index)
-
-    def _update_nav_styles(self, active_index: int):
-        """刷新侧边栏 4 大按键文本与激活高亮态"""
-        for idx, btn in enumerate(self.nav_btns):
-            is_active = (idx == active_index)
-            icon, cn_name, en_name = self.nav_items[idx]
-            name = en_name if self._is_english_mode else cn_name
-            text = icon if self._is_sidebar_folded else f"{icon}\n{name}"
-            btn.setText(text)
-            if is_active:
-                btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: #1e2430;
-                        color: #38bdf8;
-                        border: none;
-                        border-left: 3px solid #38bdf8;
-                        font-size: 11px;
-                        font-weight: 700;
-                        padding: 8px 0px;
-                        text-align: center;
-                    }
-                """)
-            else:
-                btn.setStyleSheet("""
-                    QPushButton {
-                        background: transparent;
-                        border: none;
-                        color: #94a3b8;
-                        font-size: 11px;
-                        padding: 8px 0px;
-                        text-align: center;
-                    }
-                    QPushButton:hover {
-                        background-color: #1e2430;
-                        color: #ffffff;
-                    }
-                """)
-
-    def toggle_sidebar_fold(self):
-        """侧边栏折叠与展开无缝切换"""
-        self._is_sidebar_folded = not self._is_sidebar_folded
-        target_w = 38 if self._is_sidebar_folded else 54
-        self.sidebar.setFixedWidth(target_w)
-        fold_text = "›" if self._is_sidebar_folded else ("‹ Fold" if self._is_english_mode else "‹ 折叠")
-        self.btn_fold.setText(fold_text)
-        self._update_nav_styles(self.stack.currentIndex())
-
-    def toggle_language(self):
-        """切换中英文显示"""
-        self._is_english_mode = not self._is_english_mode
-        self.btn_lang.setText("En" if self._is_english_mode else "Zh")
-        fold_text = "›" if self._is_sidebar_folded else ("‹ Fold" if self._is_english_mode else "‹ 折叠")
-        self.btn_fold.setText(fold_text)
-        self._update_nav_styles(self.stack.currentIndex())
-
-    # ================= 视图构建：页面 0 (总览) =================
-    def _create_overview_page(self) -> QWidget:
-        page = QWidget()
-        page_layout = QVBoxLayout(page)
-        page_layout.setContentsMargins(0, 0, 0, 0)
-        page_layout.setSpacing(0)
-
-        # 内部使用 QScrollArea 容器包裹，彻底解决 QSplitter 向上拖动时的死锁硬限制
-        self.overview_scroll = QScrollArea()
-        self.overview_scroll.setWidgetResizable(True)
-        self.overview_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.overview_scroll.setStyleSheet("background: transparent;")
-
-        content_area = QWidget()
-        content_layout = QHBoxLayout(content_area)
-        content_layout.setContentsMargins(16, 12, 16, 12)
-        content_layout.setSpacing(16)
-
-        # 2.1 中间主要展示列 (标题 + 环形图 & 红框用例明细 + 测试套 + 环境)
-        mid_col = QVBoxLayout()
-        mid_col.setSpacing(12)
-
-        # 标题行与动态执行时间
-        title_box = QHBoxLayout()
-        self.lbl_title = QLabel("ALLURE REPORT")
-        self.lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;")
-        title_box.addWidget(self.lbl_title)
-
-        self.lbl_task_badge = QLabel("就绪")
-        self.lbl_task_badge.setStyleSheet("""
-            background-color: #f1f5f9;
-            color: #475569;
-            font-size: 10px;
-            font-weight: 600;
-            padding: 2px 8px;
-            border-radius: 4px;
-            border: 1px solid #e2e8f0;
-        """)
-        title_box.addWidget(self.lbl_task_badge)
-
-        self.lbl_role_badge = QLabel("💼 业务精简视角")
-        self.lbl_role_badge.setStyleSheet("""
-            background-color: #eff6ff;
-            color: #2563eb;
-            font-size: 10px;
-            font-weight: 700;
-            padding: 2px 8px;
-            border-radius: 4px;
-            border: 1px solid #bfdbfe;
-        """)
-        title_box.addWidget(self.lbl_role_badge)
-        title_box.addStretch()
-        mid_col.addLayout(title_box)
-
-        self.lbl_time_range = QLabel("2026/09/29 18:37:48 - 18:37:53 (5s 170ms)")
-        self.lbl_time_range.setStyleSheet("color: #64748b; font-size: 11px;")
-        mid_col.addWidget(self.lbl_time_range)
-
-        # 环形图与红框核心区域
-        chart_and_detail_card = QFrame()
-        chart_and_detail_card.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border: 1px solid #f1f5f9;
-                border-radius: 8px;
-            }
-        """)
-        cad_layout = QHBoxLayout(chart_and_detail_card)
-        cad_layout.setContentsMargins(10, 8, 10, 8)
-        cad_layout.setSpacing(16)
-
-        # 左区：环形图 + 用例数量 (上下居中排列，紧凑优雅，为右侧测试结果框释放更多横向空间)
-        left_stat_box = QVBoxLayout()
-        left_stat_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        left_stat_box.setSpacing(6)
-        left_stat_box.setContentsMargins(4, 4, 4, 4)
-
-        # 1. 环形图 (中心自绘 100% 通过率大字)
-        self.donut = AllureDonutWidget()
-        left_stat_box.addWidget(self.donut, alignment=Qt.AlignmentFlag.AlignCenter)
-
-        # 2. 用例数量容器 (大字数字 + 测试用例说明，居中放置在 100% 环形图正下方)
-        num_box = QVBoxLayout()
-        num_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        num_box.setSpacing(1)
-
-        self.lbl_case_number = QLabel("0")
-        self.lbl_case_number.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_case_number.setStyleSheet("font-size: 26px; font-weight: 800; color: #0f172a;")
-        self.lbl_case_desc = QLabel("测试用例")
-        self.lbl_case_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_case_desc.setStyleSheet("color: #64748b; font-size: 12px; font-weight: 600;")
-
-        num_box.addWidget(self.lbl_case_number)
-        num_box.addWidget(self.lbl_case_desc)
-        left_stat_box.addLayout(num_box)
-
-        cad_layout.addLayout(left_stat_box)
-
-        # 右区：4 状态明细 + 用例清单 (更宽敞舒展的测试结果框)
-        detail_panel = QFrame()
-        detail_panel.setStyleSheet("""
-            QFrame {
-                background-color: #f8fafc;
-                border: 1px solid #e2e8f0;
-                border-radius: 6px;
-                padding: 6px 10px;
-            }
-        """)
-        dp_layout = QVBoxLayout(detail_panel)
-        dp_layout.setContentsMargins(6, 6, 6, 6)
-        dp_layout.setSpacing(6)
-
-        status_row = QHBoxLayout()
-        status_row.setSpacing(8)
-
-        self.pill_passed = QLabel("🟢 通过: 0")
-        self.pill_passed.setStyleSheet("background: #ecfdf5; color: #059669; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #a7f3d0;")
-        status_row.addWidget(self.pill_passed)
-
-        self.pill_failed = QLabel("🔴 失败: 0")
-        self.pill_failed.setStyleSheet("background: #fef2f2; color: #e11d48; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fecdd3;")
-        status_row.addWidget(self.pill_failed)
-
-        self.pill_broken = QLabel("🟠 异常: 0")
-        self.pill_broken.setStyleSheet("background: #fffbeb; color: #d97706; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fde68a;")
-        status_row.addWidget(self.pill_broken)
-
-        self.pill_skipped = QLabel("⚪ 跳过: 0")
-        self.pill_skipped.setStyleSheet("background: #f1f5f9; color: #64748b; font-weight: 600; font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;")
-        status_row.addWidget(self.pill_skipped)
-        status_row.addStretch()
-
-        dp_layout.addLayout(status_row)
-
-        self.cases_scroll = QScrollArea()
-        self.cases_scroll.setMinimumHeight(150)
-        self.cases_scroll.setWidgetResizable(True)
-        self.cases_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.cases_scroll.setStyleSheet("""
-            QScrollArea {
-                background: transparent;
-                border: none;
-            }
-            QScrollBar:horizontal {
-                border: none;
-                background: transparent;
-                height: 6px;
-                margin: 0px;
-            }
-            QScrollBar::handle:horizontal {
-                background: #cbd5e1;
-                min-width: 24px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:horizontal:hover {
-                background: #94a3b8;
-            }
-            QScrollBar::handle:horizontal:pressed {
-                background: #64748b;
-            }
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-                width: 0px;
-                height: 0px;
-                background: transparent;
-            }
-            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-                background: transparent;
-            }
-            QScrollBar:vertical {
-                border: none;
-                background: transparent;
-                width: 6px;
-                margin: 0px;
-            }
-            QScrollBar::handle:vertical {
-                background: #cbd5e1;
-                min-height: 24px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #94a3b8;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-                width: 0px;
-                background: transparent;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background: transparent;
-            }
-        """)
-
-        self.cases_container = QWidget()
-        self.cases_list_layout = QVBoxLayout(self.cases_container)
-        self.cases_list_layout.setContentsMargins(0, 0, 0, 0)
-        self.cases_list_layout.setSpacing(4)
-
-        self.cases_scroll.setWidget(self.cases_container)
-        dp_layout.addWidget(self.cases_scroll, stretch=1)
-
-        cad_layout.addWidget(detail_panel, stretch=1)
-        mid_col.addWidget(chart_and_detail_card, stretch=1)
-        mid_col.addStretch()
-
-        content_layout.addLayout(mid_col, stretch=8)
-
-        # 右侧列 (趋势卡片 + 类别卡片)
-        right_col = QVBoxLayout()
-        right_col.setSpacing(12)
-
-        trend_box = QFrame()
-        trend_box.setStyleSheet("background-color: #fafafa; border: 1px solid #f1f5f9; border-radius: 6px; padding: 12px 14px;")
-        trend_layout = QVBoxLayout(trend_box)
-        trend_layout.setContentsMargins(4, 4, 4, 4)
-
-        lbl_trend_title = QLabel("趋势")
-        lbl_trend_title.setStyleSheet("font-weight: 700; color: #334155; font-size: 12px;")
-        trend_layout.addWidget(lbl_trend_title)
-
-        lbl_no_info = QLabel("历史趋势持续记录中")
-        lbl_no_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_no_info.setStyleSheet("color: #94a3b8; font-size: 11px; margin: 24px 0;")
-        trend_layout.addWidget(lbl_no_info)
-        right_col.addWidget(trend_box)
-
-        self.cat_box = QFrame()
-        self.cat_box.setStyleSheet("background-color: #fafafa; border: 1px solid #f1f5f9; border-radius: 6px; padding: 12px 14px;")
-        self.cat_layout = QVBoxLayout(self.cat_box)
-        self.cat_layout.setContentsMargins(4, 4, 4, 4)
-        self.cat_layout.setSpacing(6)
-
-        self.lbl_cat_title = QLabel("类别")
-        self.lbl_cat_title.setStyleSheet("font-weight: 700; color: #334155; font-size: 12px;")
-        self.cat_layout.addWidget(self.lbl_cat_title)
-
-        self.cat_items_layout = QVBoxLayout()
-        self.cat_items_layout.setSpacing(4)
-        self.cat_layout.addLayout(self.cat_items_layout)
-
-        right_col.addWidget(self.cat_box)
-        right_col.addStretch()
-
-        content_layout.addLayout(right_col, stretch=2)
-
-        self.overview_scroll.setWidget(content_area)
-        page_layout.addWidget(self.overview_scroll)
-        return page
-
-    # ================= 视图构建：页面 1 (类别 Defect Categories) =================
-    def _create_categories_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
-
-        # 标题栏
-        head_box = QHBoxLayout()
-        lbl_title = QLabel("🗂️ 缺陷类别分析 (Categories Defect Breakdown)")
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        head_box.addWidget(lbl_title)
-
-        self.lbl_cat_page_badge = QLabel("0 项缺陷分类")
-        self.lbl_cat_page_badge.setStyleSheet("background-color: #fef3c7; color: #d97706; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 4px; border: 1px solid #fde68a;")
-        head_box.addWidget(self.lbl_cat_page_badge)
-        head_box.addStretch()
-        layout.addLayout(head_box)
-
-        # 滚动内容区
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-
-        self.cat_page_container = QWidget()
-        self.cat_page_layout = QVBoxLayout(self.cat_page_container)
-        self.cat_page_layout.setContentsMargins(0, 0, 0, 0)
-        self.cat_page_layout.setSpacing(10)
-
-        scroll.setWidget(self.cat_page_container)
-        layout.addWidget(scroll, stretch=1)
-        return page
-
-    # ================= 视图构建：页面 2 (图表 Charts & Metrics) =================
-    def _create_charts_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
-
-        head_box = QHBoxLayout()
-        lbl_title = QLabel("📊 测试多维图表 (Analytics & Metrics)")
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        head_box.addWidget(lbl_title)
-        head_box.addStretch()
-        layout.addLayout(head_box)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-
-        self.charts_page_container = QWidget()
-        self.charts_page_layout = QVBoxLayout(self.charts_page_container)
-        self.charts_page_layout.setContentsMargins(0, 0, 0, 0)
-        self.charts_page_layout.setSpacing(12)
-
-        scroll.setWidget(self.charts_page_container)
-        layout.addWidget(scroll, stretch=1)
-        return page
-
-    # ================= 视图构建：页面 3 (功能 Suites & Behaviors) =================
-    def _create_suites_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
-
-        head_box = QHBoxLayout()
-        lbl_title = QLabel("📦 功能测试套件层级 (Suites & Behaviors)")
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        head_box.addWidget(lbl_title)
-
-        self.lbl_suites_page_badge = QLabel("0 个测试套")
-        self.lbl_suites_page_badge.setStyleSheet("background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 4px; border: 1px solid #bfdbfe;")
-        head_box.addWidget(self.lbl_suites_page_badge)
-        head_box.addStretch()
-        layout.addLayout(head_box)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-
-        self.suites_page_container = QWidget()
-        self.suites_page_layout = QVBoxLayout(self.suites_page_container)
-        self.suites_page_layout.setContentsMargins(0, 0, 0, 0)
-        self.suites_page_layout.setSpacing(10)
-
-        scroll.setWidget(self.suites_page_container)
-        layout.addWidget(scroll, stretch=1)
-        return page
-
-    # ================= 视角切换与精细化渲染 =================
-    def set_role_view(self, role: str):
-        """
-        切换看板角色视角：
-        - business: 业务精简视角 (面向产品/交付，聚焦业务验收概览与缺陷结论，隐藏底层开发 Suites 套件)
-        - tech: 开发完整视角 (面向测试开发，全量开放 4 大导航与所有用例节点耗时明细)
-        """
+    def set_running_state(self, display_name: str = "当前用例") -> None:
+        """测试执行中状态呈现"""
+        self.lbl_task_badge.setText("运行中...")
+        self.lbl_task_badge.setStyleSheet(
+            "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
+        )
+        self.lbl_time_range.setText(f"正在执行: {display_name}")
+        self.lbl_cases_summary_pill.setText("实时执行中")
+        self.lbl_cases_summary_pill.setStyleSheet(
+            "background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
+        )
+
+        self._clear_layout(self.cases_list_layout)
+        lbl_run = QLabel(f"正在执行测试任务 [{display_name}]，下方日志终端实时输出中，完成后自动生成报告。")
+        lbl_run.setWordWrap(True)
+        lbl_run.setStyleSheet("color: #2563eb; font-size: 12px; padding: 12px 4px;")
+        self.cases_list_layout.addWidget(lbl_run)
+        self.cases_list_layout.addStretch()
+
+    def set_role_view(self, role: str) -> None:
+        """切换业务精简视角 / 开发完整视角"""
         role_key = "tech" if role in ("tech", "完整视角") else "business"
         self.current_role = role_key
 
-        # 1. 侧边栏 Suites 导航显隐控制 (精简视角隐藏底层功能 Suites 套件)
         if len(self.nav_btns) > 3:
-            is_tech = (role_key == "tech")
+            is_tech = role_key == "tech"
             self.nav_btns[3].setVisible(is_tech)
-            # 若切到精简视角且当前停留在 Suites 视图，平滑切回总览页
             if not is_tech and self.stack.currentIndex() == 3:
                 self.switch_nav_page(0)
 
-        # 2. 标题角色徽章更新
-        if hasattr(self, "lbl_role_badge"):
-            if role_key == "tech":
-                self.lbl_role_badge.setText("🛠️ 开发完整视角")
-                self.lbl_role_badge.setStyleSheet("""
-                    background-color: #f5f3ff;
-                    color: #7c3aed;
-                    font-size: 10px;
-                    font-weight: 700;
-                    padding: 2px 8px;
-                    border-radius: 4px;
-                    border: 1px solid #ddd6fe;
-                """)
-            else:
-                self.lbl_role_badge.setText("💼 业务精简视角")
-                self.lbl_role_badge.setStyleSheet("""
-                    background-color: #eff6ff;
-                    color: #2563eb;
-                    font-size: 10px;
-                    font-weight: 700;
-                    padding: 2px 8px;
-                    border-radius: 4px;
-                    border: 1px solid #bfdbfe;
-                """)
+        if role_key == "tech":
+            self.lbl_role_badge.setText("开发完整视角")
+            self.lbl_role_badge.setStyleSheet(
+                "background-color: #f5f3ff; color: #7c3aed; font-size: 10.5px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #ddd6fe;"
+            )
+        else:
+            self.lbl_role_badge.setText("业务精简视角")
+            self.lbl_role_badge.setStyleSheet(
+                "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
+            )
 
-        # 3. 动态按新视角重绘当前用例明细列表
         self._render_cases_detail_list(self.current_data)
 
+    # ------------------------------------------------------------------
+    # 动态数据加载与渲染
+    # ------------------------------------------------------------------
+    def load_latest_report(self) -> None:
+        data = AllureReportParser.parse_report(allow_fallback=True)
+        self.apply_report_data(data)
 
+    def load_report_from_path(self, report_dir: Optional[str] = None, results_dir: Optional[str] = None) -> None:
+        data = AllureReportParser.parse_report(report_dir=report_dir, results_dir=results_dir, allow_fallback=False)
+        self.apply_report_data(data)
+
+    def apply_report_data(self, data: Dict[str, Any]) -> None:
+        """将解析出的真实动态数据渲染到全部 4 个视图"""
+        self.current_data = data
+        total = int(data.get("total", 0) or 0)
+        passed = int(data.get("passed", 0) or 0)
+        failed = int(data.get("failed", 0) or 0)
+        broken = int(data.get("broken", 0) or 0)
+        skipped = int(data.get("skipped", 0) or 0)
+        percent = int(round((passed / total) * 100)) if total > 0 else 0
+        dur_ms = int(data.get("duration_ms", 0) or 0)
+        dur_str = data.get("duration_str") or _format_duration_ms(dur_ms)
+
+        # 1. 顶部元信息
+        task_id = str(data.get("task_id", "等待执行"))
+        short_id = task_id if len(task_id) <= 24 else (task_id[:22] + "...")
+        self.lbl_task_badge.setText(short_id)
+        self.lbl_task_badge.setStyleSheet(
+            "background-color: #ffffff; color: #475569; font-size: 10.5px; font-weight: 600; "
+            "font-family: Consolas, monospace; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+        )
+        self.lbl_time_range.setText(data.get("time_range") or "尚未执行测试")
+
+        # 2. 顶部 4 KPI
+        self.kpi_total_val.setText(str(total))
+        self.kpi_total_sub.setText(f"套件 {len(data.get('suites', []))} 个" if total > 0 else "等待执行")
+
+        self.kpi_rate_val.setText(f"{percent}%")
+        self.kpi_rate_sub.setText(f"通过 {passed} / {total}")
+
+        bad_cnt = failed + broken
+        self.kpi_fail_val.setText(str(bad_cnt))
+        self.kpi_fail_sub.setText(f"失败 {failed} · 异常 {broken}")
+        fail_col = "#ef4444" if bad_cnt > 0 else "#10b981"
+        self.kpi_fail_val.setStyleSheet(f"color: {fail_col}; font-size: 18px; font-weight: 800; font-family: 'Segoe UI', sans-serif;")
+
+        avg_ms = int(round(dur_ms / total)) if total > 0 else 0
+        self.kpi_dur_val.setText(dur_str)
+        self.kpi_dur_sub.setText(f"均耗 {_format_duration_ms(avg_ms)}")
+
+        # 3. 环形图 + 四态比例条（总览 & 图表页同步）
+        self.donut.set_stats(total, passed, failed, broken, skipped)
+        self.chart_donut.set_stats(total, passed, failed, broken, skipped)
+        for fill, lbl, cnt in (
+            (self.ov_fill_passed, self.ov_lbl_passed, passed),
+            (self.ov_fill_failed, self.ov_lbl_failed, failed),
+            (self.ov_fill_broken, self.ov_lbl_broken, broken),
+            (self.ov_fill_skipped, self.ov_lbl_skipped, skipped),
+            (self.ch_fill_passed, self.ch_lbl_passed, passed),
+            (self.ch_fill_failed, self.ch_lbl_failed, failed),
+            (self.ch_fill_broken, self.ch_lbl_broken, broken),
+            (self.ch_fill_skipped, self.ch_lbl_skipped, skipped),
+        ):
+            self._update_status_bar_row(fill, lbl, cnt, total)
+
+        # 4. 刷新各子视图
+        self._render_cases_detail_list(data)
+        self._render_categories_page(data)
+        self._render_charts_page(data)
+        self._render_suites_page(data)
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count() > 0:
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
 
     @staticmethod
     def _format_case_time(c: Dict[str, Any]) -> str:
-        """格式化用例执行完成后的时间信息 (包含完成时刻与执行耗时)"""
         finish_time = c.get("finish_time", "")
         duration = c.get("duration", "")
         if finish_time and duration:
-            return f"{finish_time} ({duration})"
-        elif finish_time:
+            return f"{finish_time} · {duration}"
+        if finish_time:
             return finish_time
-        elif duration:
-            return f"耗时 {duration}"
-        return ""
+        return str(duration or "")
 
     @staticmethod
     def _format_case_full_title(c: Dict[str, Any]) -> str:
-        """
-        格式化执行用例标题，确保与左侧用例树 100% 保持完全一致：
-        - 参数化子项：[优先级] [参数名称]，例如 [P2] [私聊模式-合并转发-1-选100个边界-全量消息类型]
-        - 普通用例项：[优先级] 用例显示名称，例如 [P0] 【名片发送】发送好友名片-状态：已完成
-        """
+        """格式化执行用例标题，与左侧用例树 100% 保持一致"""
         raw_name = c.get("name", "未命名用例")
-
-        # 1. 如果标题已经具备规范的 [P0]/[P1]/[P2]/[P3]/[P4] 前缀，直接使用
         if re.match(r"^\[P[0-4]\]\s+", raw_name):
             return raw_name
 
-        # 2. 提取优先级标签 (优先读取 labels 中的 tag/severity)
         priority = "P2"
         labels = c.get("labels", [])
         for lbl in labels:
@@ -1249,13 +1540,12 @@ class AllureDashboardWidget(QFrame):
             for lbl in labels:
                 if lbl.get("name") == "severity":
                     sev = str(lbl.get("value", "")).upper()
-                    sev_map = {'BLOCKER': 'P0', 'CRITICAL': 'P1', 'NORMAL': 'P2', 'MINOR': 'P3', 'TRIVIAL': 'P4'}
+                    sev_map = {"BLOCKER": "P0", "CRITICAL": "P1", "NORMAL": "P2", "MINOR": "P3", "TRIVIAL": "P4"}
                     for k, v in sev_map.items():
                         if k in sev:
                             priority = v
                             break
 
-        # 3. 提取 fullName 中的类名与函数名
         full_name = c.get("fullName", "")
         func_name = ""
         class_name = ""
@@ -1270,13 +1560,10 @@ class AllureDashboardWidget(QFrame):
             if len(parts) >= 2 and parts[-2].startswith("Test"):
                 class_name = parts[-2]
 
-        # 4. 如果 raw_name 中自带 [xxx] 参数项后缀，如 test_xxx[私聊模式-合并转发-1-选100个边界-全量消息类型]
         m_param_in_raw = re.search(r"\[([^\]]+)\]$", raw_name)
         if m_param_in_raw:
-            param_part = m_param_in_raw.group(1).strip()
-            return f"[{priority}] [{param_part}]"
+            return f"[{priority}] [{m_param_in_raw.group(1).strip()}]"
 
-        # 5. 查询测试用例元数据索引库进行 1:1 高精度正交特征与互斥消解匹配
         matched_param, p_from_cat = TestCatalogIndex.match_case_to_param(func_name, class_name, c)
         if p_from_cat:
             priority = p_from_cat
@@ -1291,14 +1578,12 @@ class AllureDashboardWidget(QFrame):
                 disp_name = re.sub(r"^\[P[0-4]\]\s*", "", disp_name).strip()
                 return f"[{priority}] {disp_name}"
 
-        # 6. 安全兜底格式化
         clean_name = re.sub(r"^\[P[0-4]\]\s*", "", raw_name).strip()
         clean_name = re.sub(r"\s*\[[\d\w,\s\'-_]+\]$", "", clean_name).strip()
         return f"[{priority}] {clean_name}"
 
     @staticmethod
     def _get_summary_level3_title(cases: List[Dict[str, Any]]) -> str:
-        """从当前批次测试用例集合中智能提炼三级标题（业务用例名称）"""
         if not cases:
             return ""
         titles: List[str] = []
@@ -1308,534 +1593,325 @@ class AllureDashboardWidget(QFrame):
             if t and t not in seen:
                 seen.add(t)
                 titles.append(t)
-
         if not titles:
             return ""
         if len(titles) == 1:
             return titles[0]
-        elif len(titles) == 2:
+        if len(titles) == 2:
             return f"{titles[0]} / {titles[1]}"
-        else:
-            return f"{titles[0]} 等 {len(titles)} 项测试用例"
+        return f"{titles[0]} 等 {len(titles)} 项"
 
-    def _render_cases_detail_list(self, data: Optional[Dict[str, Any]] = None):
-        """根据当前激活视角 (业务精简视角 / 开发完整视角) 动态精细化渲染用例明细清单"""
+    def _build_case_row_card(self, c: Dict[str, Any], is_tech: bool) -> QFrame:
+        """构建精致的纯白单条用例明细行（失败/异常时直接内嵌单行报错摘要）"""
+        st = str(c.get("status", "unknown")).lower()
+        palette = {
+            "passed": ("#10b981", "#ecfdf5", "#059669", "#a7f3d0", "通过"),
+            "failed": ("#ef4444", "#fef2f2", "#dc2626", "#fecdd3", "失败"),
+            "broken": ("#f59e0b", "#fffbeb", "#d97706", "#fde68a", "异常"),
+            "skipped": ("#94a3b8", "#ffffff", "#64748b", "#e2e8f0", "跳过"),
+        }
+        dot_col, badge_bg, badge_fg, badge_bd, badge_txt = palette.get(
+            st, ("#94a3b8", "#ffffff", "#64748b", "#e2e8f0", st)
+        )
+
+        row_card = QFrame()
+        row_card.setObjectName("allureCaseRow")
+        border_col = "#fecdd3" if st == "failed" else ("#fde68a" if st == "broken" else "#f1f5f9")
+        row_card.setStyleSheet(f"""
+            QFrame#allureCaseRow {{
+                background-color: #ffffff;
+                border: 1px solid {border_col};
+                border-radius: 6px;
+            }}
+            QFrame#allureCaseRow:hover {{
+                border-color: #cbd5e1;
+            }}
+        """)
+        v_lay = QVBoxLayout(row_card)
+        v_lay.setContentsMargins(10, 7, 10, 7)
+        v_lay.setSpacing(4)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(8)
+
+        dot = QFrame()
+        dot.setFixedSize(7, 7)
+        dot.setStyleSheet(f"background-color: {dot_col}; border-radius: 3.5px; border: none;")
+        top.addWidget(dot)
+
+        title = self._format_case_full_title(c)
+        lbl_name = QLabel(title)
+        lbl_name.setWordWrap(False)
+        font_fam = "font-family: Consolas, 'Microsoft YaHei UI', monospace;" if is_tech else ""
+        weight = "700" if st in ("failed", "broken") else "600"
+        name_col = badge_fg if st in ("failed", "broken") else "#1e293b"
+        lbl_name.setStyleSheet(f"color: {name_col}; font-size: 11.5px; font-weight: {weight}; {font_fam}")
+        lbl_name.setToolTip(title)
+        top.addWidget(lbl_name, stretch=1)
+
+        t_str = self._format_case_time(c)
+        if t_str:
+            lbl_time = QLabel(t_str)
+            lbl_time.setStyleSheet("color: #94a3b8; font-size: 10.5px; font-family: Consolas, monospace;")
+            top.addWidget(lbl_time)
+
+        lbl_badge = QLabel(badge_txt)
+        lbl_badge.setStyleSheet(
+            f"background-color: {badge_bg}; color: {badge_fg}; border: 1px solid {badge_bd}; "
+            "border-radius: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;"
+        )
+        top.addWidget(lbl_badge)
+        v_lay.addLayout(top)
+
+        err_msg = c.get("error_msg", "")
+        if err_msg and st in ("failed", "broken"):
+            lbl_err = QLabel(err_msg)
+            lbl_err.setWordWrap(True)
+            lbl_err.setToolTip(err_msg)
+            lbl_err.setStyleSheet(
+                f"color: {badge_fg}; font-size: 11px; font-family: Consolas, 'Microsoft YaHei UI', monospace; "
+                "padding-left: 15px;"
+            )
+            v_lay.addWidget(lbl_err)
+
+        return row_card
+
+    def _render_cases_detail_list(self, data: Optional[Dict[str, Any]] = None) -> None:
         target_data = data if data is not None else self.current_data
         cases = target_data.get("cases", [])
-
-        while self.cases_list_layout.count() > 0:
-            item = self.cases_list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        self._clear_layout(self.cases_list_layout)
 
         if not cases:
-            lbl_empty = QLabel("💡 暂无测试执行数据，请在左侧选择测试用例并点击运行，测试完成后将实时在此呈现")
-            lbl_empty.setStyleSheet("color: #94a3b8; font-size: 11px; padding: 4px;")
+            self.lbl_cases_header.setText("用例执行明细")
+            self.lbl_cases_summary_pill.setText("等待执行")
+            self.lbl_cases_summary_pill.setStyleSheet(
+                "background-color: #ffffff; color: #64748b; font-size: 11px; font-weight: 600; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+            )
+            lbl_empty = QLabel("暂无测试执行数据，请在左侧选择测试用例并点击运行，测试完成后结果将实时呈现在此。")
+            lbl_empty.setWordWrap(True)
+            lbl_empty.setStyleSheet("color: #94a3b8; font-size: 11.5px; padding: 16px 4px;")
             self.cases_list_layout.addWidget(lbl_empty)
+            self.cases_list_layout.addStretch()
             return
 
-        is_business = (self.current_role == "business")
+        is_tech = self.current_role == "tech"
+        defects = [c for c in cases if c.get("status") in ("failed", "broken")]
+        others = [c for c in cases if c.get("status") not in ("failed", "broken")]
+        lvl3 = self._get_summary_level3_title(cases)
+        self.lbl_cases_header.setText(f"用例执行明细 · {lvl3}" if lvl3 else "用例执行明细")
 
-        if is_business:
-            # ================= 业务精简视角 =================
-            # 智能聚焦：业务验收结论，优先高亮失败/异常缺陷，弱化底层琐碎耗时
-            defects = [c for c in cases if c.get("status") in ("failed", "broken")]
-            passed_cases = [c for c in cases if c.get("status") == "passed"]
-            skipped_cases = [c for c in cases if c.get("status") == "skipped"]
-            level3_title = self._get_summary_level3_title(cases)
-
-            if defects:
-                # 顶部警示条
-                warn_card = QFrame()
-                warn_card.setStyleSheet("background-color: #fef2f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 8px 12px;")
-                warn_l = QVBoxLayout(warn_card)
-                warn_l.setContentsMargins(0, 0, 0, 0)
-                warn_l.setSpacing(4)
-
-                if level3_title:
-                    lbl_lvl3 = QLabel(level3_title)
-                    lbl_lvl3.setStyleSheet("color: #9f1239; font-size: 13px; font-weight: 800;")
-                    warn_l.addWidget(lbl_lvl3)
-
-                lbl_warn = QLabel(f"⚠️ 发现 {len(defects)} 项业务阻断/异常缺陷，请优先验收排查：")
-                lbl_warn.setStyleSheet("color: #e11d48; font-size: 11px; font-weight: 700;")
-                warn_l.addWidget(lbl_warn)
-                self.cases_list_layout.addWidget(warn_card)
-
-                # 优先罗列缺陷用例 (展示完整的子用例/参数信息)
-                for c in defects:
-                    row = QHBoxLayout()
-                    row.setSpacing(6)
-                    st = c.get("status", "failed")
-                    dot = "🔴" if st == "failed" else "🟠"
-                    case_title = self._format_case_full_title(c)
-                    lbl_c_name = QLabel(f"{dot} 【缺陷】{case_title}")
-                    lbl_c_name.setStyleSheet("color: #e11d48; font-size: 11px; font-weight: 700;")
-                    row.addWidget(lbl_c_name)
-                    row.addStretch()
-
-                    # 渲染用例执行完成后的时间
-                    time_str = self._format_case_time(c)
-                    if time_str:
-                        lbl_c_time = QLabel(time_str)
-                        lbl_c_time.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 500; margin-right: 4px;")
-                        row.addWidget(lbl_c_time)
-
-                    lbl_tag = QLabel("需修复" if st == "failed" else "异常中断")
-                    lbl_tag.setStyleSheet("background: #fee2e2; color: #b91c1c; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px;")
-                    row.addWidget(lbl_tag)
-
-                    container = QWidget()
-                    container.setLayout(row)
-                    self.cases_list_layout.addWidget(container)
-
-                # 其余通过用例
-                if passed_cases:
-                    lbl_other = QLabel(f"✅ 其余 {len(passed_cases)} 项常规业务用例均验证通过：")
-                    lbl_other.setStyleSheet("color: #059669; font-size: 11px; font-weight: 600; margin-top: 4px;")
-                    self.cases_list_layout.addWidget(lbl_other)
-                    for c in passed_cases:
-                        row = QHBoxLayout()
-                        row.setSpacing(6)
-                        case_title = self._format_case_full_title(c)
-                        lbl_c_name = QLabel(f"🟢 {case_title}")
-                        lbl_c_name.setStyleSheet("color: #334155; font-size: 11px;")
-                        row.addWidget(lbl_c_name)
-                        row.addStretch()
-
-                        # 渲染用例执行完成后的时间
-                        time_str = self._format_case_time(c)
-                        if time_str:
-                            lbl_c_time = QLabel(time_str)
-                            lbl_c_time.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 500; margin-right: 4px;")
-                            row.addWidget(lbl_c_time)
-
-                        lbl_st = QLabel("通过")
-                        lbl_st.setStyleSheet("color: #059669; font-size: 10px; font-weight: 600;")
-                        row.addWidget(lbl_st)
-                        container = QWidget()
-                        container.setLayout(row)
-                        self.cases_list_layout.addWidget(container)
-            else:
-                # 全部通过的大横幅卡片
-                ok_card = QFrame()
-                ok_card.setStyleSheet("background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 8px 12px;")
-                ok_l = QVBoxLayout(ok_card)
-                ok_l.setContentsMargins(0, 0, 0, 0)
-                ok_l.setSpacing(4)
-
-                if level3_title:
-                    lbl_lvl3 = QLabel(level3_title)
-                    lbl_lvl3.setStyleSheet("color: #065f46; font-size: 13px; font-weight: 800;")
-                    ok_l.addWidget(lbl_lvl3)
-
-                lbl_ok = QLabel(f"🎉 业务验收全部通过！共验证 {len(cases)} 项核心业务功能")
-                lbl_ok.setStyleSheet("color: #059669; font-size: 11px; font-weight: 600;")
-                ok_l.addWidget(lbl_ok)
-                self.cases_list_layout.addWidget(ok_card)
-
-                for c in cases:
-                    row = QHBoxLayout()
-                    row.setSpacing(6)
-                    status = c.get("status", "unknown").lower()
-                    dot = "🟢" if status == "passed" else "⚪"
-                    case_title = self._format_case_full_title(c)
-                    lbl_c_name = QLabel(f"{dot} {case_title}")
-                    lbl_c_name.setStyleSheet("color: #0f172a; font-size: 11px;")
-                    row.addWidget(lbl_c_name)
-                    row.addStretch()
-
-                    # 渲染用例执行完成后的时间
-                    time_str = self._format_case_time(c)
-                    if time_str:
-                        lbl_c_time = QLabel(time_str)
-                        lbl_c_time.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 500; margin-right: 4px;")
-                        row.addWidget(lbl_c_time)
-
-                    lbl_st = QLabel("已验证" if status == "passed" else "跳过")
-                    st_col = "#059669" if status == "passed" else "#94a3b8"
-                    lbl_st.setStyleSheet(f"color: {st_col}; font-size: 10px; font-weight: 600;")
-                    row.addWidget(lbl_st)
-                    container = QWidget()
-                    container.setLayout(row)
-                    self.cases_list_layout.addWidget(container)
+        if defects:
+            self.lbl_cases_summary_pill.setText(f"{len(defects)} 项异常需关注")
+            self.lbl_cases_summary_pill.setStyleSheet(
+                "background-color: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #fecdd3;"
+            )
         else:
-            # ================= 开发完整视角 =================
-            # 面向测试开发：全量用例节点、毫秒级执行耗时、底层状态全开
-            level3_title = self._get_summary_level3_title(cases)
-            title_prefix = f"【{level3_title}】 " if level3_title else ""
-            top_tech = QLabel(f"🧪 {title_prefix}全量用例节点清单 ({len(cases)} items | 毫秒级耗时追踪)")
-            top_tech.setStyleSheet("color: #475569; font-size: 11px; font-weight: 700; margin-bottom: 2px;")
-            self.cases_list_layout.addWidget(top_tech)
+            self.lbl_cases_summary_pill.setText(f"全部通过 ({len(cases)} 项)")
+            self.lbl_cases_summary_pill.setStyleSheet(
+                "background-color: #ecfdf5; color: #059669; font-size: 11px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #a7f3d0;"
+            )
 
-            for c in cases:
-                row = QHBoxLayout()
-                row.setSpacing(6)
-                status = c.get("status", "unknown").lower()
-                if status == "passed":
-                    dot = "🟢"
-                    st_color = "#059669"
-                elif status == "failed":
-                    dot = "🔴"
-                    st_color = "#e11d48"
-                elif status == "broken":
-                    dot = "🟠"
-                    st_color = "#d97706"
-                else:
-                    dot = "⚪"
-                    st_color = "#64748b"
+        ordered = defects + others
+        for c in ordered:
+            self.cases_list_layout.addWidget(self._build_case_row_card(c, is_tech=is_tech))
+        self.cases_list_layout.addStretch()
 
-                case_title = self._format_case_full_title(c)
-                lbl_c_name = QLabel(f"{dot} {case_title}")
-                lbl_c_name.setStyleSheet("color: #0f172a; font-size: 11px; font-family: monospace;")
-                row.addWidget(lbl_c_name)
-                row.addStretch()
-
-                # 渲染用例执行完成后的时间 (优先展示 完成时刻 + 耗时)
-                time_str = self._format_case_time(c)
-                if time_str:
-                    lbl_c_time = QLabel(time_str)
-                    lbl_c_time.setStyleSheet(f"color: {st_color}; font-size: 10px; font-weight: 700;")
-                    row.addWidget(lbl_c_time)
-                else:
-                    lbl_c_dur = QLabel(f"{c.get('duration', '')}")
-                    lbl_c_dur.setStyleSheet(f"color: {st_color}; font-size: 10px; font-weight: 700;")
-                    row.addWidget(lbl_c_dur)
-
-                container = QWidget()
-                container.setLayout(row)
-                self.cases_list_layout.addWidget(container)
-
-    # ================= 动态数据加载接口 =================
-    def load_latest_report(self):
-        """扫描本地最新的测试报告并动态渲染 (仅限主动刷新或显式调用)"""
-        data = AllureReportParser.parse_report(allow_fallback=True)
-        self.apply_report_data(data)
-
-    def load_report_from_path(self, report_dir: Optional[str] = None, results_dir: Optional[str] = None):
-        """精准加载单次测试任务产生的最新报告或原始结果，绝不偷换历史旧报告"""
-        data = AllureReportParser.parse_report(report_dir=report_dir, results_dir=results_dir, allow_fallback=False)
-        self.apply_report_data(data)
-
-    def set_running_state(self, display_name: str = "当前用例"):
-        """当正在执行测试时，展示优雅的实时运行中状态"""
-        self.lbl_task_badge.setText("🚀 正在运行中...")
-        self.lbl_task_badge.setStyleSheet("background-color: #eff6ff; color: #2563eb; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;")
-        self.lbl_time_range.setText(f"正在实时执行: {display_name}，报告将在测试结束后自动动态呈现...")
-
-        # 清空用例列表，呈现运行中状态
-        while self.cases_list_layout.count() > 0:
-            item = self.cases_list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        lbl_running_cases = QLabel(f"⏳ 正在执行测试任务 [{display_name}]，测试日志正在下方终端实时输出...")
-        lbl_running_cases.setStyleSheet("color: #2563eb; font-size: 11px; padding: 4px;")
-        self.cases_list_layout.addWidget(lbl_running_cases)
-
-        # 清理结束，保持运行中状态展示
-
-    def apply_report_data(self, data: Dict[str, Any]):
-        """将解析出的真实动态数据完整渲染到 UI"""
-        self.current_data = data
-        total = data.get("total", 0)
-        passed = data.get("passed", 0)
-        failed = data.get("failed", 0)
-        broken = data.get("broken", 0)
-        skipped = data.get("skipped", 0)
-        percent = data.get("percent", 0)
-
-        # 1. 顶部标题与时间
-        task_id = data.get("task_id", "")
-        short_id = task_id if len(task_id) <= 24 else (task_id[:22] + "...")
-        self.lbl_task_badge.setText(short_id)
-        self.lbl_task_badge.setStyleSheet("background-color: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;")
-
-        self.lbl_time_range.setText(data.get("time_range") or "等待启动测试任务")
-
-        # 2. 环形图与大字用例数
-        self.donut.set_stats(total=total, passed=passed, failed=failed, broken=broken, skipped=skipped)
-        self.lbl_case_number.setText(str(total))
-
-        # 3. 红框区域：4 大状态药丸胶囊
-        p_pct = int(round((passed / total) * 100)) if total > 0 else 0
-        f_pct = int(round((failed / total) * 100)) if total > 0 else 0
-        b_pct = int(round((broken / total) * 100)) if total > 0 else 0
-        s_pct = int(round((skipped / total) * 100)) if total > 0 else 0
-
-        self.pill_passed.setText(f"🟢 通过: {passed} ({p_pct}%)")
-        self.pill_failed.setText(f"🔴 失败: {failed} ({f_pct}%)")
-        self.pill_broken.setText(f"🟠 异常: {broken} ({b_pct}%)")
-        self.pill_skipped.setText(f"⚪ 跳过: {skipped} ({s_pct}%)")
-
-        # 4. 红框区域：根据当前视角 (精简/完整) 动态精细化渲染用例明细列表
-        self._render_cases_detail_list(data)
-
-        # 5. 动态渲染类别缺陷卡片
-        while self.cat_items_layout.count() > 0:
-            item = self.cat_items_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
+    def _render_categories_page(self, data: Dict[str, Any]) -> None:
+        self._clear_layout(self.cat_page_layout)
         cats = data.get("categories", [])
-        self.lbl_cat_title.setText(f"类别  总共 {len(cats)} 项" if cats else "类别")
-        if cats:
-            for c in cats:
-                lbl_cat = QLabel(f"{c.get('name')}  {c.get('count')}")
-                lbl_cat.setStyleSheet("background-color: #fef3c7; color: #d97706; font-weight: 700; font-size: 11px; padding: 4px 10px; border-radius: 4px; border: 1px solid #fde68a;")
-                self.cat_items_layout.addWidget(lbl_cat)
-        else:
-            lbl_pass_cat = QLabel("All passed (无缺陷分类)")
-            lbl_pass_cat.setStyleSheet("background-color: #ecfdf5; color: #059669; font-weight: 700; font-size: 11px; padding: 4px 10px; border-radius: 4px; border: 1px solid #a7f3d0;")
-            self.cat_items_layout.addWidget(lbl_pass_cat)
+        failed_cases = [tc for tc in data.get("cases", []) if tc.get("status") in ("failed", "broken")]
 
-        # 8. 同步全量渲染其他 3 个视图页面
-        self._render_categories_page(data)
-        self._render_charts_page(data)
-        self._render_suites_page(data)
-
-    def _render_categories_page(self, data: Dict[str, Any]):
-        """动态渲染【类别】视图页面"""
-        while self.cat_page_layout.count() > 0:
-            item = self.cat_page_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
-        cats = data.get("categories", [])
-        self.lbl_cat_page_badge.setText(f"{len(cats)} 项缺陷分类")
-
-        if cats:
-            for c in cats:
+        if cats or failed_cases:
+            badge_cnt = len(cats) if cats else 1
+            self.lbl_cat_page_badge.setText(f"{badge_cnt} 类 · {len(failed_cases)} 条异常")
+            self.lbl_cat_page_badge.setStyleSheet(
+                "background-color: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #fecdd3;"
+            )
+            render_cats = cats or [{"name": "测试执行异常", "count": len(failed_cases)}]
+            for c in render_cats:
                 card = QFrame()
-                card.setStyleSheet("background-color: #ffffff; border: 1px solid #fecdd3; border-radius: 8px; padding: 12px;")
-                c_layout = QVBoxLayout(card)
-                c_layout.setContentsMargins(4, 4, 4, 4)
-                c_layout.setSpacing(8)
+                card.setObjectName("allureCatItemCard")
+                card.setStyleSheet("""
+                    QFrame#allureCatItemCard {
+                        background-color: #ffffff;
+                        border: 1px solid #e2e8f0;
+                        border-left: 3px solid #ef4444;
+                        border-radius: 8px;
+                    }
+                """)
+                c_lay = QVBoxLayout(card)
+                c_lay.setContentsMargins(14, 10, 14, 10)
+                c_lay.setSpacing(8)
 
                 head = QHBoxLayout()
-                lbl_n = QLabel(f"⚠️ {c.get('name', 'Test defects')}")
-                lbl_n.setStyleSheet("font-weight: 800; color: #e11d48; font-size: 13px;")
+                lbl_n = QLabel(str(c.get("name", "Test defects")))
+                lbl_n.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px;")
                 head.addWidget(lbl_n)
                 head.addStretch()
 
-                lbl_cnt = QLabel(f"影响用例: {c.get('count', 0)} 条")
-                lbl_cnt.setStyleSheet("background: #fef2f2; color: #e11d48; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #fecdd3;")
+                lbl_cnt = QLabel(f"影响 {c.get('count', 0)} 条")
+                lbl_cnt.setStyleSheet(
+                    "background: #fef2f2; color: #dc2626; font-weight: 700; font-size: 11px; "
+                    "padding: 2px 8px; border-radius: 4px; border: 1px solid #fecdd3;"
+                )
                 head.addWidget(lbl_cnt)
-                c_layout.addLayout(head)
+                c_lay.addLayout(head)
 
-                # 罗列失败用例
-                cases = [tc for tc in data.get("cases", []) if tc.get("status") in ("failed", "broken")]
-                if cases:
-                    for tc in cases:
-                        row = QHBoxLayout()
-                        lbl_tcn = QLabel(f"🔴 {tc.get('name')}")
-                        lbl_tcn.setStyleSheet("color: #334155; font-size: 11px;")
-                        lbl_tcd = QLabel(f"{tc.get('duration', '')}")
-                        lbl_tcd.setStyleSheet("color: #e11d48; font-size: 10px; font-weight: 700;")
-                        row.addWidget(lbl_tcn)
-                        row.addStretch()
-                        row.addWidget(lbl_tcd)
-                        w = QWidget()
-                        w.setLayout(row)
-                        c_layout.addWidget(w)
+                for tc in failed_cases:
+                    c_lay.addWidget(self._build_case_row_card(tc, is_tech=True))
                 self.cat_page_layout.addWidget(card)
         else:
+            self.lbl_cat_page_badge.setText("0 项缺陷")
+            self.lbl_cat_page_badge.setStyleSheet(
+                "background-color: #ecfdf5; color: #059669; font-size: 11px; font-weight: 700; "
+                "padding: 2px 8px; border-radius: 4px; border: 1px solid #a7f3d0;"
+            )
             card = QFrame()
-            card.setStyleSheet("background-color: #ffffff; border: 1px solid #a7f3d0; border-radius: 8px; padding: 24px;")
-            c_layout = QVBoxLayout(card)
-            lbl_ok = QLabel("🎉 暂无缺陷分类")
+            card.setObjectName("allureCatEmptyCard")
+            card.setStyleSheet("""
+                QFrame#allureCatEmptyCard {
+                    background-color: #ffffff;
+                    border: 1px solid #e2e8f0;
+                    border-radius: 8px;
+                }
+            """)
+            c_lay = QVBoxLayout(card)
+            c_lay.setContentsMargins(20, 28, 20, 28)
+            c_lay.setSpacing(6)
+            lbl_ok = QLabel("当前无缺陷分类")
             lbl_ok.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_ok.setStyleSheet("font-size: 16px; font-weight: 800; color: #059669;")
-            lbl_sub = QLabel("当前所有用例执行全部通过，或尚未执行测试任务。")
+            lbl_ok.setStyleSheet("font-size: 14px; font-weight: 700; color: #059669;")
+            lbl_sub = QLabel("所有已执行用例均验证通过，或尚未运行测试任务。")
             lbl_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_sub.setStyleSheet("color: #64748b; font-size: 12px; margin-top: 6px;")
-            c_layout.addWidget(lbl_ok)
-            c_layout.addWidget(lbl_sub)
+            lbl_sub.setStyleSheet("color: #94a3b8; font-size: 12px;")
+            c_lay.addWidget(lbl_ok)
+            c_lay.addWidget(lbl_sub)
             self.cat_page_layout.addWidget(card)
 
         self.cat_page_layout.addStretch()
 
-    def _render_charts_page(self, data: Dict[str, Any]):
-        """动态渲染【图表】多维统计分析视图"""
-        while self.charts_page_layout.count() > 0:
-            item = self.charts_page_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+    def _render_charts_page(self, data: Dict[str, Any]) -> None:
+        cases = data.get("cases", [])
+        dur_fast = dur_norm = dur_slow = dur_warn = 0
+        durations: List[int] = []
+        ranked: List[Tuple[str, int, str, str]] = []
 
-        total = data.get("total", 0)
-        passed = data.get("passed", 0)
-        failed = data.get("failed", 0)
-        broken = data.get("broken", 0)
-        skipped = data.get("skipped", 0)
-
-        # 1. 状态分布横向占比卡片
-        card_dist = QFrame()
-        card_dist.setStyleSheet("background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;")
-        dist_layout = QVBoxLayout(card_dist)
-        dist_layout.setContentsMargins(4, 4, 4, 4)
-        dist_layout.setSpacing(10)
-
-        lbl_dist_title = QLabel("📈 测试执行结果多色状态分布")
-        lbl_dist_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;")
-        dist_layout.addWidget(lbl_dist_title)
-
-        # 多状态分段条
-        bar_box = QHBoxLayout()
-        bar_box.setSpacing(3)
-        if total > 0:
-            segs = [
-                (passed, "#10b981", "通过"),
-                (failed, "#ef4444", "失败"),
-                (broken, "#f59e0b", "异常"),
-                (skipped, "#94a3b8", "跳过"),
-            ]
-            for cnt, col, name in segs:
-                if cnt > 0:
-                    pct = int(round((cnt / total) * 100))
-                    seg_bar = QFrame()
-                    seg_bar.setFixedHeight(14)
-                    seg_bar.setStyleSheet(f"background-color: {col}; border-radius: 3px;")
-                    seg_bar.setToolTip(f"{name}: {cnt} ({pct}%)")
-                    bar_box.addWidget(seg_bar, stretch=cnt)
-        else:
-            empty_bar = QFrame()
-            empty_bar.setFixedHeight(14)
-            empty_bar.setStyleSheet("background-color: #f1f5f9; border-radius: 3px;")
-            bar_box.addWidget(empty_bar, stretch=1)
-        dist_layout.addLayout(bar_box)
-
-        # 图例
-        legend_row = QHBoxLayout()
-        legend_row.setSpacing(16)
-        legend_row.addWidget(QLabel(f"🟢 通过: {passed}"))
-        legend_row.addWidget(QLabel(f"🔴 失败: {failed}"))
-        legend_row.addWidget(QLabel(f"🟠 异常: {broken}"))
-        legend_row.addWidget(QLabel(f"⚪ 跳过: {skipped}"))
-        legend_row.addStretch()
-        dist_layout.addLayout(legend_row)
-        self.charts_page_layout.addWidget(card_dist)
-
-        # 2. 执行耗时区间矩阵卡片
-        card_dur = QFrame()
-        card_dur.setStyleSheet("background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;")
-        dur_layout = QVBoxLayout(card_dur)
-        dur_layout.setContentsMargins(4, 4, 4, 4)
-        dur_layout.setSpacing(10)
-
-        lbl_dur_title = QLabel("⏱️ 用例执行耗时区间分布")
-        lbl_dur_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;")
-        dur_layout.addWidget(lbl_dur_title)
-
-        # 计算耗时分布
-        dur_fast = 0   # <1s
-        dur_norm = 0   # 1-5s
-        dur_slow = 0   # 5-10s
-        dur_warn = 0   # >10s
-
-        for tc in data.get("cases", []):
-            d_str = tc.get("duration", "")
-            if "ms" in d_str:
+        for tc in cases:
+            ms = int(tc.get("duration_ms", 0) or 0)
+            if ms <= 0:
+                d_str = str(tc.get("duration", ""))
+                if "ms" in d_str:
+                    try:
+                        ms = int(float(d_str.replace("ms", "").strip()))
+                    except Exception:
+                        ms = 0
+                elif "s" in d_str:
+                    try:
+                        ms = int(float(d_str.replace("s", "").strip()) * 1000)
+                    except Exception:
+                        ms = 0
+            durations.append(ms)
+            if ms < 1000:
                 dur_fast += 1
-            elif "s" in d_str:
-                try:
-                    s_val = float(d_str.replace("s", "").strip())
-                    if s_val < 1.0:
-                        dur_fast += 1
-                    elif s_val <= 5.0:
-                        dur_norm += 1
-                    elif s_val <= 10.0:
-                        dur_slow += 1
-                    else:
-                        dur_warn += 1
-                except Exception:
-                    dur_norm += 1
+            elif ms <= 5000:
+                dur_norm += 1
+            elif ms <= 10000:
+                dur_slow += 1
+            else:
+                dur_warn += 1
 
-        boxes_row = QHBoxLayout()
-        boxes_row.setSpacing(12)
+            ranked.append((
+                self._format_case_full_title(tc),
+                ms,
+                tc.get("duration") or _format_duration_ms(ms),
+                str(tc.get("status", "unknown")).lower(),
+            ))
 
-        def make_dur_chip(icon: str, title: str, count: int, col: str):
-            f = QFrame()
-            f.setStyleSheet(f"background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px;")
-            fl = QVBoxLayout(f)
-            fl.setContentsMargins(2, 2, 2, 2)
-            t = QLabel(f"{icon} {title}")
-            t.setStyleSheet("font-size: 11px; color: #64748b; font-weight: 600;")
-            v = QLabel(str(count))
-            v.setStyleSheet(f"font-size: 22px; font-weight: 800; color: {col}; margin-top: 4px;")
-            fl.addWidget(t)
-            fl.addWidget(v)
-            return f
+        self.dur_bar_chart.set_buckets(dur_fast, dur_norm, dur_slow, dur_warn)
 
-        boxes_row.addWidget(make_dur_chip("⚡", "极速 (<1s)", dur_fast, "#059669"))
-        boxes_row.addWidget(make_dur_chip("⏱️", "常规 (1-5s)", dur_norm, "#2563eb"))
-        boxes_row.addWidget(make_dur_chip("⏳", "较慢 (5-10s)", dur_slow, "#d97706"))
-        boxes_row.addWidget(make_dur_chip("⚠️", "超时 (>10s)", dur_warn, "#e11d48"))
-        dur_layout.addLayout(boxes_row)
-        self.charts_page_layout.addWidget(card_dur)
+        if durations:
+            avg_ms = int(round(sum(durations) / len(durations)))
+            max_ms = max(durations)
+            min_ms = min(durations)
+            self.lbl_dur_metrics.setText(
+                f"均耗 {_format_duration_ms(avg_ms)} · 最慢 {_format_duration_ms(max_ms)} · 最快 {_format_duration_ms(min_ms)}"
+            )
+        else:
+            self.lbl_dur_metrics.setText("均耗 0ms · 最慢 0ms")
 
-        self.charts_page_layout.addStretch()
+        # 失败/异常置顶，其余按耗时降序
+        ranked.sort(key=lambda item: (0 if item[3] in ("failed", "broken") else 1, -item[1]))
+        self.top_cases_chart.set_items(ranked[:6])
 
-    def _render_suites_page(self, data: Dict[str, Any]):
-        """动态渲染【功能/套件】层级视图"""
-        while self.suites_page_layout.count() > 0:
-            item = self.suites_page_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
+    def _render_suites_page(self, data: Dict[str, Any]) -> None:
+        self._clear_layout(self.suites_page_layout)
         suites = data.get("suites", [])
         self.lbl_suites_page_badge.setText(f"{len(suites)} 个测试套")
 
         if suites:
+            cases = data.get("cases", [])
             for s in suites:
                 card = QFrame()
-                card.setStyleSheet("background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;")
-                s_layout = QVBoxLayout(card)
-                s_layout.setContentsMargins(4, 4, 4, 4)
-                s_layout.setSpacing(8)
+                card.setObjectName("allureSuiteCard")
+                card.setStyleSheet("""
+                    QFrame#allureSuiteCard {
+                        background-color: #ffffff;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 8px;
+                    }
+                """)
+                s_lay = QVBoxLayout(card)
+                s_lay.setContentsMargins(14, 10, 14, 10)
+                s_lay.setSpacing(8)
 
                 head = QHBoxLayout()
-                lbl_name = QLabel(f"📦 {s.get('name', 'tests')}")
-                lbl_name.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px;")
+                lbl_name = QLabel(str(s.get("name", "tests")))
+                lbl_name.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px;")
                 head.addWidget(lbl_name)
                 head.addStretch()
 
-                s_tot = s.get("total", 0)
-                s_bad = s.get("failed", 0)
-                bg_col = "#ef4444" if s_bad > 0 else "#10b981"
-                lbl_badge = QLabel(f"共 {s_tot} 项 (失败: {s_bad})")
-                lbl_badge.setStyleSheet(f"background-color: {bg_col}; color: #ffffff; font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px;")
+                s_tot = int(s.get("total", 0) or 0)
+                s_bad = int(s.get("failed", 0) or 0)
+                bg_col = "#fef2f2" if s_bad > 0 else "#ecfdf5"
+                fg_col = "#dc2626" if s_bad > 0 else "#059669"
+                bd_col = "#fecdd3" if s_bad > 0 else "#a7f3d0"
+                lbl_badge = QLabel(f"共 {s_tot} 项 · 异常 {s_bad}")
+                lbl_badge.setStyleSheet(
+                    f"background-color: {bg_col}; color: {fg_col}; border: 1px solid {bd_col}; "
+                    "font-weight: 700; font-size: 11px; padding: 2px 8px; border-radius: 4px;"
+                )
                 head.addWidget(lbl_badge)
-                s_layout.addLayout(head)
+                s_lay.addLayout(head)
 
-                # 展示用例明细
-                cases = data.get("cases", [])
-                if cases:
-                    for c in cases:
-                        row = QHBoxLayout()
-                        st = c.get("status", "unknown").lower()
-                        dot = "🟢" if st == "passed" else ("🔴" if st == "failed" else ("🟠" if st == "broken" else "⚪"))
-                        lbl_cn = QLabel(f"{dot} {c.get('name')}")
-                        lbl_cn.setStyleSheet("color: #334155; font-size: 11px;")
-                        lbl_cd = QLabel(f"{c.get('duration', '')}")
-                        lbl_cd.setStyleSheet("color: #64748b; font-size: 10px; font-weight: 700;")
-                        row.addWidget(lbl_cn)
-                        row.addStretch()
-                        row.addWidget(lbl_cd)
-                        w = QWidget()
-                        w.setLayout(row)
-                        s_layout.addWidget(w)
+                for c in cases:
+                    s_lay.addWidget(self._build_case_row_card(c, is_tech=True))
                 self.suites_page_layout.addWidget(card)
         else:
             card = QFrame()
-            card.setStyleSheet("background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px;")
-            c_layout = QVBoxLayout(card)
-            lbl_empty = QLabel("💡 暂无测试套件数据")
+            card.setObjectName("allureSuiteEmptyCard")
+            card.setStyleSheet("""
+                QFrame#allureSuiteEmptyCard {
+                    background-color: #ffffff;
+                    border: 1px solid #e2e8f0;
+                    border-radius: 8px;
+                }
+            """)
+            c_lay = QVBoxLayout(card)
+            c_lay.setContentsMargins(20, 28, 20, 28)
+            c_lay.setSpacing(6)
+            lbl_empty = QLabel("暂无测试套件数据")
             lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_empty.setStyleSheet("font-size: 15px; font-weight: 700; color: #64748b;")
-            lbl_tip = QLabel("请在左侧选择测试用例并点击运行，测试完成后套件层级与结果将在此动态呈现。")
+            lbl_empty.setStyleSheet("font-size: 14px; font-weight: 700; color: #475569;")
+            lbl_tip = QLabel("请在左侧选择测试用例并点击运行，测试完成后套件层级与结果将自动呈现。")
             lbl_tip.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_tip.setStyleSheet("color: #94a3b8; font-size: 12px; margin-top: 6px;")
-            c_layout.addWidget(lbl_empty)
-            c_layout.addWidget(lbl_tip)
+            lbl_tip.setStyleSheet("color: #94a3b8; font-size: 12px;")
+            c_lay.addWidget(lbl_empty)
+            c_lay.addWidget(lbl_tip)
             self.suites_page_layout.addWidget(card)
 
         self.suites_page_layout.addStretch()

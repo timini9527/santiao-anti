@@ -35,18 +35,24 @@ def create_ios_driver(
     normalized_caps["platformName"] = "iOS"
     normalized_caps["appium:automationName"] = "XCUITest"
 
-    # 2. 支持环境变量动态覆盖（与 Android / HarmonyOS 保持一致，便于桌面控制台与 CI 统一下发）
+    # 2. 支持环境变量动态覆盖（控制台优先，留空自动回退 devices.yaml，支持三设备独立配置）
     env_udid = os.environ.get("REMOTE_UDID")
     env_udid2 = os.environ.get("REMOTE_UDID2")
-    env_appium = os.environ.get("REMOTE_APPIUM_URL")
-    env_appium2 = os.environ.get("REMOTE_APPIUM_URL2")
+    env_udid3 = os.environ.get("REMOTE_UDID3")
+    env_appium = os.environ.get("REMOTE_APPIUM_URL") or os.environ.get("REMOTE_APPIUM")
+    env_appium2 = os.environ.get("REMOTE_APPIUM_URL2") or os.environ.get("REMOTE_APPIUM2")
+    env_appium3 = os.environ.get("REMOTE_APPIUM_URL3") or os.environ.get("REMOTE_APPIUM3")
 
-    if "sender" in device_key.lower():
+    key_lower = device_key.lower()
+    if "sender" in key_lower:
         if env_udid and env_udid.strip():
             normalized_caps["appium:udid"] = env_udid.strip()
-    elif "receiver" in device_key.lower():
+    elif "receiver" in key_lower:
         if env_udid2 and env_udid2.strip():
             normalized_caps["appium:udid"] = env_udid2.strip()
+    elif "device3" in key_lower:
+        if env_udid3 and env_udid3.strip():
+            normalized_caps["appium:udid"] = env_udid3.strip()
 
     # 3. 端口与 WDA 地址自适应联动 (多机并发隔离核心：支持 ios_sender=8100, ios_receiver=8101)
     wda_port = int(normalized_caps.get("appium:wdaLocalPort") or 8100)
@@ -70,7 +76,11 @@ def create_ios_driver(
 
     options = XCUITestOptions().load_capabilities(normalized_caps)
     appium_url = device_config.get("appiumServerUrl", "http://127.0.0.1:4725")
-    target_appium = env_appium if "sender" in device_key.lower() else (env_appium2 if "receiver" in device_key.lower() else None)
+    target_appium = (
+        env_appium
+        if "sender" in key_lower
+        else (env_appium2 if "receiver" in key_lower else (env_appium3 if "device3" in key_lower else None))
+    )
     if target_appium and target_appium.strip():
         if not target_appium.startswith("http"):
             target_appium = f"http://{target_appium}"

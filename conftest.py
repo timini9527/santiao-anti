@@ -17,60 +17,93 @@ from core.logger_utils import logger, LogIcon
 
 # socket.setdefaulttimeout(15)
 
-def _get_default_env() -> str:
-    """从 config/devices.yaml 中读取默认的运行环境，保持配置的一致性"""
+def _load_devices_yaml_globals() -> dict[str, str]:
+    """从 config/devices.yaml 一次性读取全局环境与三端槽位平台配置。"""
+    defaults = {
+        "current_env": "dev",
+        "current_platform": "android",
+        "receiver_platform": "",
+        "device3_platform": "",
+    }
     try:
         config_path = os.path.join(os.path.dirname(__file__), "config", "devices.yaml")
         with open(config_path, "r", encoding="utf-8") as f:
-            raw_data = yaml.safe_load(f)
-            return raw_data.get("current_env", "dev")
+            raw_data = yaml.safe_load(f) or {}
+        if not isinstance(raw_data, dict):
+            return defaults
+        return {
+            "current_env": str(raw_data.get("current_env") or "dev").strip().lower(),
+            "current_platform": str(raw_data.get("current_platform") or "android").strip().lower(),
+            "receiver_platform": str(raw_data.get("receiver_platform") or "").strip().lower(),
+            "device3_platform": str(raw_data.get("device3_platform") or "").strip().lower(),
+        }
     except Exception:
-        return "dev"
+        return defaults
+
+
+def _get_default_env() -> str:
+    """从 config/devices.yaml 中读取默认的运行环境，保持配置的一致性"""
+    return _load_devices_yaml_globals()["current_env"]
 
 
 def _get_default_platform() -> str:
     """从 config/devices.yaml 中读取默认的目标测试平台 (如 android, harmonyos, ios)"""
-    try:
-        config_path = os.path.join(os.path.dirname(__file__), "config", "devices.yaml")
-        with open(config_path, "r", encoding="utf-8") as f:
-            raw_data = yaml.safe_load(f)
-            return raw_data.get("current_platform", "android")
-    except Exception:
-        return "android"
+    return _load_devices_yaml_globals()["current_platform"]
 
 
 def pytest_addoption(parser):
-    """注册命令行参数 --env 与 --platform，允许动态指定执行环境与目标设备平台"""
+    """注册命令行参数 --env 与 --platform，允许动态指定执行环境与目标设备平台（优先级：CLI > 控制台环境变量 > devices.yaml）"""
     parser.addoption(
         "--env",
         action="store",
-        default=_get_default_env(),
-        help="运行环境可选值: dev, test (默认读取 devices.yaml 中的配置)"
+        default=None,
+        help="运行环境可选值: dev, test (默认优先读取环境变量 ENV，其次读取 devices.yaml 中的 current_env)"
     )
     parser.addoption(
         "--platform",
         action="store",
         default=None,
-        help="目标设备平台可选值: android, harmonyos (默认读取 devices.yaml 中的 current_platform)"
+        help="目标设备平台可选值: android, harmonyos, ios (默认优先读取环境变量 PLATFORM，其次读取 devices.yaml 中的 current_platform)"
     )
 
 
 def pytest_configure(config):
-    """在测试启动时，将命令行传入的环境与平台同步到系统环境变量，确保全局统一"""
+    """在测试启动时，按 CLI > 控制台环境变量 > devices.yaml 优先级同步全局运行环境与目标平台"""
+    yaml_globals = _load_devices_yaml_globals()
     env = config.getoption("--env")
     if env:
+        env = env.strip().lower()
         os.environ["ENV"] = env
         os.environ["TEST_ENV"] = env
-        logger.info(f"{LogIcon.SETUP} 全局测试环境已设定为: {env}")
+        logger.info(f"{LogIcon.SETUP} 命令行参数已动态覆盖全局测试环境为: {env}")
+    else:
+        resolved_env = (
+            os.environ.get("ENV")
+            or os.environ.get("TEST_ENV")
+            or yaml_globals["current_env"]
+        ).strip().lower()
+        os.environ["ENV"] = resolved_env
+        os.environ["TEST_ENV"] = resolved_env
+        logger.info(f"{LogIcon.SETUP} 全局测试环境已初始化为: {resolved_env}")
 
     platform = config.getoption("--platform")
     if platform:
-        os.environ["PLATFORM"] = platform.strip().lower()
-        logger.info(f"{LogIcon.SETUP} 命令行参数已动态覆盖目标测试平台为: {os.environ['PLATFORM']}")
+        cli_plat = platform.strip().lower()
+        os.environ["PLATFORM"] = cli_plat
+        # 命令行显式指定 --platform 时，同步覆盖未单独指定环境变量的槽位，避免仍落回 devices.yaml 异构配置
+        for slot_env in ("SENDER_PLATFORM", "RECEIVER_PLATFORM", "DEVICE3_PLATFORM"):
+            os.environ.setdefault(slot_env, cli_plat)
+        logger.info(f"{LogIcon.SETUP} 命令行参数已动态覆盖目标测试平台为: {cli_plat}")
     else:
-        def_plat = _get_default_platform()
-        os.environ.setdefault("PLATFORM", def_plat.strip().lower())
-        logger.info(f"{LogIcon.SETUP} 全局目标测试平台已初始化为: {os.environ['PLATFORM']}")
+        os.environ.setdefault("PLATFORM", yaml_globals["current_platform"])
+
+    eff_sender = (os.environ.get("SENDER_PLATFORM") or os.environ.get("PLATFORM") or yaml_globals["current_platform"]).strip().lower()
+    eff_receiver = (os.environ.get("RECEIVER_PLATFORM") or yaml_globals["receiver_platform"] or eff_sender).strip().lower()
+    eff_device3 = (os.environ.get("DEVICE3_PLATFORM") or yaml_globals["device3_platform"] or eff_sender).strip().lower()
+    logger.info(
+        f"{LogIcon.SETUP} 三端设备槽位目标平台: "
+        f"设备1(sender)={eff_sender} | 设备2(receiver)={eff_receiver} | 设备3(device3)={eff_device3}"
+    )
 
     # 注：不再在 pytest 启动期自动改写 locators/ 源码（避免污染 Git 工作区与并发竞态）；
     # 如需切换 IDE 静态跳转基类，请手动运行 scripts/sync_ide_platform.py。
@@ -464,15 +497,19 @@ def driver_receiver(request: pytest.FixtureRequest):
 
 
 @pytest.fixture(scope="session")
-def driver_android_sender(driver_sender):
-    """启动安卓主测/发送方设备 (显式端前缀，等价于 driver_sender)"""
-    return driver_sender
+def driver_android_sender(request: pytest.FixtureRequest):
+    """启动安卓主测/发送方设备 (显式锁定安卓，不受 current_platform 异构开关劫持)"""
+    yield from _managed_driver_lifecycle(
+        "android_sender", request=request, go_main=True, main_timeout=0.3, label="安卓发送方(android_sender)"
+    )
 
 
 @pytest.fixture(scope="session")
-def driver_android_receiver(driver_receiver):
-    """启动安卓接收方设备 (显式端前缀，等价于 driver_receiver)"""
-    return driver_receiver
+def driver_android_receiver(request: pytest.FixtureRequest):
+    """启动安卓接收方设备 (显式锁定安卓，不受 receiver_platform 异构开关劫持)"""
+    yield from _managed_driver_lifecycle(
+        "android_receiver", request=request, go_main=True, main_timeout=0.3, label="安卓接收方(android_receiver)"
+    )
 
 
 @pytest.fixture(scope="session")

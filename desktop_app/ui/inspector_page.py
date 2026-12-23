@@ -37,7 +37,7 @@ class UndockedPlaceholder(QFrame):
         self.setObjectName("undockedPlaceholder")
         self.setStyleSheet("""
             QFrame#undockedPlaceholder {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 border: 1px dashed #cbd5e1;
                 border-radius: 12px;
                 margin: 24px;
@@ -157,10 +157,10 @@ class InspectorPage(QWidget):
         # 双模态切换按钮
         self.btn_undock = QPushButton("⧉ 弹出独立窗口")
         self.btn_undock.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_undock.setFixedHeight(26)
+        self.btn_undock.setFixedHeight(28)
         self.btn_undock.setStyleSheet("""
             QPushButton {
-                background-color: #f1f5f9;
+                background-color: #ffffff;
                 color: #334155;
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
@@ -169,9 +169,9 @@ class InspectorPage(QWidget):
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: #e2e8f0;
-                color: #0f172a;
-                border-color: #94a3b8;
+                background-color: #eff6ff;
+                color: #2563eb;
+                border-color: #bfdbfe;
             }
         """)
         self.btn_undock.clicked.connect(self._toggle_undock_mode)

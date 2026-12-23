@@ -161,11 +161,14 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def apply_white_luxury_theme(self) -> None:
         self.setStyleSheet("""
-            QMainWindow { background-color: #f8fafc; }
+            QMainWindow { background-color: #ffffff; }
             QWidget {
                 color: #0f172a;
                 font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
                 font-size: 12px;
+            }
+            QLabel, QCheckBox {
+                background-color: transparent;
             }
             QToolTip {
                 background-color: #ffffff;
@@ -258,7 +261,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 border-radius: 6px; gridline-color: #f1f5f9; color: #0f172a; font-size: 12px;
             }
             QHeaderView::section {
-                background-color: #f8fafc; color: #475569; border: none;
+                background-color: #ffffff; color: #475569; border: none;
                 border-bottom: 1px solid #e2e8f0; padding: 6px 10px; font-weight: 700; font-size: 11px;
             }
             QLineEdit {
@@ -268,7 +271,7 @@ class HarmonyAppiumInspector(QMainWindow):
             }
             QLineEdit:focus { border: 1px solid #0284c7; }
             QLabel#breadcrumb {
-                background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+                background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
                 padding: 6px 12px; color: #0284c7;
                 font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; line-height: 1.4;
             }
@@ -507,7 +510,7 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_search_dom = QPushButton("搜索 (Ctrl+F)")
         btn_search_dom.setIcon(get_tech_icon("search", "#0284c7"))
         btn_search_dom.setIconSize(QSize(15, 15))
-        btn_search_dom.setFixedHeight(30)
+        btn_search_dom.setFixedHeight(28)
         btn_search_dom.setProperty("class", "sub-action-btn")
         btn_search_dom.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_search_dom.clicked.connect(self.toggle_dom_search)
@@ -516,7 +519,7 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_expand = QPushButton("展开全部")
         btn_expand.setIcon(get_tech_icon("expand", "#475569"))
         btn_expand.setIconSize(QSize(14, 14))
-        btn_expand.setFixedHeight(30)
+        btn_expand.setFixedHeight(28)
         btn_expand.setProperty("class", "sub-action-btn")
         btn_expand.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_expand.clicked.connect(lambda: self.tree_widget.expandAll())
@@ -525,7 +528,7 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_collapse = QPushButton("折叠全部")
         btn_collapse.setIcon(get_tech_icon("collapse", "#475569"))
         btn_collapse.setIconSize(QSize(14, 14))
-        btn_collapse.setFixedHeight(30)
+        btn_collapse.setFixedHeight(28)
         btn_collapse.setProperty("class", "sub-action-btn")
         btn_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_collapse.clicked.connect(lambda: self.tree_widget.collapseAll())
@@ -729,7 +732,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.input_sync_box = QFrame()
         self.input_sync_box.setObjectName("inputSyncBox")
         self.input_sync_box.setStyleSheet(
-            "#inputSyncBox { background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }"
+            "#inputSyncBox { background-color: #ffffff; border-radius: 8px; border: 1px solid #e2e8f0; }"
         )
         sync_layout = QVBoxLayout(self.input_sync_box)
         sync_layout.setContentsMargins(10, 8, 10, 8)
@@ -783,7 +786,7 @@ class HarmonyAppiumInspector(QMainWindow):
         loc_box = QFrame()
         loc_box.setObjectName("locBox")
         loc_box.setStyleSheet(
-            "#locBox { background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }"
+            "#locBox { background-color: #ffffff; border-radius: 8px; border: 1px solid #e2e8f0; }"
         )
         loc_layout = QVBoxLayout(loc_box)
         loc_layout.setContentsMargins(10, 8, 10, 8)
@@ -1102,7 +1105,7 @@ class HarmonyAppiumInspector(QMainWindow):
         elif self.current_platform == "ios":
             self.lbl_platform_badge.setText("iOS")
             self.lbl_platform_badge.setStyleSheet(
-                "background-color: #f1f5f9; color: #334155; font-weight: 700; "
+                "background-color: #ffffff; color: #334155; font-weight: 700; "
                 "font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #cbd5e1;"
             )
             self.btn_ios_service.show()
@@ -1972,37 +1975,8 @@ class HarmonyAppiumInspector(QMainWindow):
         self._apply_selected_node(node_id)
 
         menu = QMenu(self.tree_widget)
-        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        menu.setWindowFlags(
-            Qt.WindowType.Popup
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.NoDropShadowWindowHint
-        )
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #ffffff;
-                color: #0f172a;
-                border: 1px solid #cbd5e1;
-                border-radius: 8px;
-                padding: 5px;
-                font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-                font-size: 12px;
-            }
-            QMenu::item {
-                padding: 6px 14px 6px 10px;
-                border-radius: 6px;
-                background-color: transparent;
-                color: #1e293b;
-            }
-            QMenu::icon {
-                padding-left: 6px;
-            }
-            QMenu::item:selected {
-                background-color: #e0f2fe;
-                color: #0284c7;
-                font-weight: 600;
-            }
-        """)
+        from desktop_app.ui.widgets import apply_translucent_menu_style
+        apply_translucent_menu_style(menu)
         copy_icon = get_tech_icon("copy", "#0284c7")
         act_copy_self = menu.addAction(copy_icon, "复制当前节点 XML")
         act_copy_subtree = menu.addAction(copy_icon, "复制节点及子节点 XML")

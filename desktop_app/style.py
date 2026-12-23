@@ -9,7 +9,6 @@
 3. 细致圆角、精美表单阴影与高对比度极客终端
 """
 import os
-import sys
 
 from desktop_app.core.path_resolver import SmartPathResolver
 from desktop_app.core.paths import WRITABLE_ROOT
@@ -41,19 +40,22 @@ def _resolve_arrow_icon_dir() -> str:
     return _RESOURCES_DIR
 
 
-def _get_or_create_arrow_icons() -> tuple[str, str]:
-    """获取或自愈生成下拉箭头高清图标绝对路径 (支持 Windows 正斜杠标准 URL 规范)"""
+def _get_or_create_ui_icons() -> tuple[str, str, str]:
+    """获取或自愈生成下拉箭头与复选框勾选高清图标绝对路径 (支持 Windows 正斜杠标准 URL 规范)"""
     icon_dir = _resolve_arrow_icon_dir()
     icon_normal = os.path.join(icon_dir, "chevron_down.png").replace("\\", "/")
     icon_hover = os.path.join(icon_dir, "chevron_down_hover.png").replace("\\", "/")
+    icon_check = os.path.join(icon_dir, "checkbox_check.png").replace("\\", "/")
 
     # 若资源文件缺失，执行极速自愈生成 (确保打包及各环境下 100% 可用)
-    if not (os.path.exists(icon_normal) and os.path.exists(icon_hover)):
+    if not (os.path.exists(icon_normal) and os.path.exists(icon_hover) and os.path.exists(icon_check)):
         try:
             os.makedirs(icon_dir, exist_ok=True)
             from PyQt6.QtGui import QImage, QPainter, QPen, QColor, QPainterPath
             from PyQt6.QtCore import Qt, QPointF
             for path, hex_col in [(icon_normal, "#64748b"), (icon_hover, "#2563eb")]:
+                if os.path.exists(path):
+                    continue
                 img = QImage(32, 32, QImage.Format.Format_ARGB32_Premultiplied)
                 img.fill(Qt.GlobalColor.transparent)
                 p = QPainter(img)
@@ -70,22 +72,68 @@ def _get_or_create_arrow_icons() -> tuple[str, str]:
                 p.drawPath(pth)
                 p.end()
                 img.save(path, "PNG")
+
+            if not os.path.exists(icon_check):
+                img = QImage(32, 32, QImage.Format.Format_ARGB32_Premultiplied)
+                img.fill(Qt.GlobalColor.transparent)
+                p = QPainter(img)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                pen = QPen(QColor("#ffffff"))
+                pen.setWidthF(3.6)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(pen)
+                pth = QPainterPath()
+                pth.moveTo(QPointF(7.5, 16.5))
+                pth.lineTo(QPointF(13.5, 22.5))
+                pth.lineTo(QPointF(24.5, 10.0))
+                p.drawPath(pth)
+                p.end()
+                img.save(icon_check, "PNG")
         except Exception:
             pass
 
-    return icon_normal, icon_hover
+    return icon_normal, icon_hover, icon_check
 
 
-_ARROW_ICON, _ARROW_HOVER_ICON = _get_or_create_arrow_icons()
+_ARROW_ICON, _ARROW_HOVER_ICON, _CHECK_ICON = _get_or_create_ui_icons()
 
 ELEMENT_PLUS_LIGHT_QSS_RAW = """
 /* 全局基础设置 */
 QWidget {
-    background-color: #f1f5f9;
+    background-color: #ffffff;
     color: #0f172a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: 13px;
     outline: none;
+}
+
+/* 消除白卡片/浅色容器内标签与复选框的灰底色块泄漏 */
+QLabel, QCheckBox {
+    background-color: transparent;
+}
+
+QCheckBox {
+    spacing: 6px;
+    color: #334155;
+}
+
+QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background-color: #ffffff;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #2563eb;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    image: url("__CHECK_ICON__");
 }
 
 /* 悬浮提示框统一白金主题：移除圆角避免 Windows 11 DWM 合成层将 QTipLabel 涂黑 */
@@ -96,6 +144,32 @@ QToolTip {
     border-radius: 0px;
     padding: 5px 10px;
     font-size: 12px;
+}
+
+/* 原生 QMessageBox 兜底主题，确保极端异常弹窗也保持纯白轻奢风格 */
+QMessageBox {
+    background-color: #ffffff;
+    color: #0f172a;
+}
+
+QMessageBox QLabel {
+    background-color: transparent;
+    color: #1e293b;
+}
+
+QMessageBox QPushButton {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 18px;
+    min-width: 72px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QMessageBox QPushButton:hover {
+    background-color: #1d4ed8;
 }
 
 /* ==================== 1. 全球导航 Rail (与 Web 端 1:1) ==================== */
@@ -166,20 +240,20 @@ QPushButton.rail-btn:checked {
 QFrame.panel-card {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    border-radius: 8px;
 }
 
 /* 顶部状态条卡片 */
 QFrame.status-header-card {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
-    border-radius: 10px;
+    border-radius: 8px;
     padding: 10px 16px;
 }
 
 /* 状态药丸 Badge */
 QLabel.status-pill-idle {
-    background-color: #f1f5f9;
+    background-color: #ffffff;
     color: #64748b;
     border: 1px solid #cbd5e1;
     border-radius: 12px;
@@ -220,7 +294,7 @@ QLabel.status-pill-danger {
 
 /* 视角切换胶囊栏 */
 QFrame.segmented-box {
-    background-color: #f1f5f9;
+    background-color: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
     padding: 2px 4px;
@@ -247,10 +321,10 @@ QComboBox {
     background-color: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
-    padding: 5px 28px 5px 10px;
+    padding: 2px 28px 2px 10px;
     color: #0f172a;
     font-size: 13px;
-    min-height: 22px;
+    min-height: 24px;
 }
 
 QComboBox:hover {
@@ -275,7 +349,7 @@ QComboBox:editable QLineEdit {
     font-size: 13px;
 }
 
-/* 下拉按钮触发区：高辨识度独立按钮区块，自带精致左分割线与浅灰背景 */
+/* 下拉按钮触发区：纯白清爽底色，自带精致左分割线 */
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
@@ -283,7 +357,7 @@ QComboBox::drop-down {
     border-left: 1px solid #e2e8f0;
     border-top-right-radius: 5px;
     border-bottom-right-radius: 5px;
-    background-color: #f8fafc;
+    background-color: #ffffff;
 }
 
 QComboBox::drop-down:hover {
@@ -407,14 +481,16 @@ QPushButton.btn-secondary:hover {
     border-color: #94a3b8;
 }
 
-/* 微型快捷操作按键 */
+/* 微型快捷操作按键 (统一纯白 26px 高、6px 圆角) */
 QPushButton.btn-mini {
-    background-color: #f8fafc;
+    background-color: #ffffff;
     color: #475569;
-    font-size: 11px;
-    font-weight: 500;
-    border-radius: 4px;
-    padding: 3px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 0px 10px;
+    min-height: 24px;
+    max-height: 26px;
     border: 1px solid #e2e8f0;
 }
 
@@ -567,7 +643,7 @@ QTreeWidget::item:selected {
 }
 
 QHeaderView::section {
-    background-color: #f8fafc;
+    background-color: #ffffff;
     color: #64748b;
     padding: 6px 8px;
     border: none;
@@ -576,16 +652,18 @@ QHeaderView::section {
     font-size: 12px;
 }
 
-/* ==================== 5. 高性能极客控制台 ==================== */
+/* ==================== 5. 纯白语义彩色终端日志区 ==================== */
 QPlainTextEdit.console-log {
-    background-color: #0f172a;
-    border: 1px solid #1e293b;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
     border-radius: 8px;
-    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-family: "JetBrains Mono", "Consolas", "Microsoft YaHei UI", monospace;
     font-size: 12px;
-    color: #38bdf8;
-    line-height: 1.45;
-    padding: 14px;
+    color: #1e293b;
+    selection-background-color: #dbeafe;
+    selection-color: #1e3a8a;
+    line-height: 1.5;
+    padding: 12px 14px;
 }
 
 /* 滚动条美化 (精致细条、极简无边框、现代浅灰胶囊配色) */
@@ -663,11 +741,12 @@ QSplitter::handle:pressed {
 }
 """
 
-# 动态编译渲染样式表，注入高清矢量箭头图标
-ELEMENT_PLUS_LIGHT_QSS = ELEMENT_PLUS_LIGHT_QSS_RAW.replace(
-    "__ARROW_ICON__", _ARROW_ICON
-).replace(
-    "__ARROW_HOVER_ICON__", _ARROW_HOVER_ICON
+# 动态编译渲染样式表，注入高清矢量箭头与复选框勾选图标
+ELEMENT_PLUS_LIGHT_QSS = (
+    ELEMENT_PLUS_LIGHT_QSS_RAW
+    .replace("__ARROW_ICON__", _ARROW_ICON)
+    .replace("__ARROW_HOVER_ICON__", _ARROW_HOVER_ICON)
+    .replace("__CHECK_ICON__", _CHECK_ICON)
 )
 
 # 保持桌面入口与历史主题名称兼容

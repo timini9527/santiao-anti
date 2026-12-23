@@ -8,7 +8,7 @@ rem 保留 set 开启端口；在行首增加 rem 即可禁用该端口
 rem ================================================================
 set "START_4723=1"
 set "START_4724=1"
-rem set "START_4725=1"
+set "START_4725=1"
 rem set "START_4726=1"
 rem set "START_4727=1"
 rem set "START_4728=1"

@@ -7,9 +7,10 @@
 确保软件关闭或切换页面后 100% 保持上一次的配置，绝不重置。
 """
 import os
+import re
 import sys
 import json
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 def resolve_project_root() -> str:
     """自适应获取真实项目根目录（基于 SmartPathResolver 动态雷达定位）"""
@@ -41,15 +42,21 @@ except Exception:
 DEFAULT_SETTINGS: Dict[str, Any] = {
     # 移动端测试默认状态
     "mobile": {
-        "os_type": "Android",
+        "env": "",
+        "app_env": "",
+        "device1_platform": "",
+        "device2_platform": "",
+        "device3_platform": "",
         "remote_appium": "127.0.0.1:4723",
-        "remote_udid": "QFF0219A11009305",
+        "remote_udid": "",
         "remote_appium2": "127.0.0.1:4724",
-        "remote_udid2": "20a5fa17",
-        "private_chat_name": "王强",
-        "group_chat_name": "测试交流群",
-        "env": "dev",
-        "debug_mode": True,
+        "remote_udid2": "",
+        "remote_appium3": "127.0.0.1:4725",
+        "remote_udid3": "",
+        "appium_urls_expanded": False,
+        "private_chat_name": "",
+        "group_chat_name": "",
+        "debug_mode": False,
         "role": "business",  # 默认业务精简视角
         "selected_test_file": "",
         "auto_scroll_log": True,
@@ -135,6 +142,123 @@ class DesktopConfigManager:
 
     def get_section(self, section: str) -> Dict[str, Any]:
         return self._settings.get(section, {})
+
+def get_devices_yaml_path() -> str:
+    """获取项目根目录下的 config/devices.yaml 绝对路径。"""
+    return os.path.join(PROJECT_ROOT, "config", "devices.yaml")
+
+
+def read_devices_yaml_globals(yaml_path: Optional[str] = None) -> Dict[str, str]:
+    """读取 config/devices.yaml 顶部全局配置（环境与设备 1/2/3 平台）。"""
+    path = yaml_path or get_devices_yaml_path()
+    result = {
+        "current_env": "dev",
+        "app_env": "prod",
+        "current_platform": "android",
+        "receiver_platform": "",
+        "device3_platform": "",
+    }
+    if not os.path.isfile(path):
+        return result
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        for key in ("current_env", "app_env", "current_platform", "receiver_platform", "device3_platform"):
+            m = re.search(rf'^(?!\s*#)\s*{key}\s*:\s*["\']?([A-Za-z0-9_\-]+)["\']?', content, flags=re.MULTILINE)
+            if m:
+                result[key] = m.group(1).strip().lower()
+    except Exception as e:
+        print(f"[Config] 读取 devices.yaml 失败: {e}")
+    return result
+
+
+def sync_devices_yaml_globals(
+    current_env: Optional[str] = None,
+    app_env: Optional[str] = None,
+    current_platform: Optional[str] = None,
+    receiver_platform: Optional[str] = None,
+    device3_platform: Optional[str] = None,
+    yaml_path: Optional[str] = None,
+) -> bool:
+    """
+    原地保注释同步全局配置到 config/devices.yaml（仅修改对应行，保留全部注释与排版）：
+    - 若目标键已有活动行，直接原地替换引号内的值；
+    - 若对应键被全部注释，取消首条注释行并写入新值；
+    - 若槽位键（receiver_platform / device3_platform）尚不存在，紧跟 current_platform 后补齐。
+    """
+    path = yaml_path or get_devices_yaml_path()
+    if not os.path.isfile(path):
+        return False
+
+    updates: Dict[str, str] = {}
+    if current_env and current_env.strip():
+        updates["current_env"] = current_env.strip().lower()
+    if app_env and app_env.strip():
+        updates["app_env"] = app_env.strip().lower()
+    if current_platform and current_platform.strip():
+        updates["current_platform"] = current_platform.strip().lower()
+    if receiver_platform and receiver_platform.strip():
+        updates["receiver_platform"] = receiver_platform.strip().lower()
+    if device3_platform and device3_platform.strip():
+        updates["device3_platform"] = device3_platform.strip().lower()
+    if not updates:
+        return False
+
+    insert_comments = {
+        "receiver_platform": "    # 设备 2（接收端/协同）平台，留空或注释则自动跟随 current_platform",
+        "device3_platform": "   # 设备 3（第三端/并发）平台，留空或注释则自动跟随 current_platform",
+    }
+
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            original = f.read()
+        updated = original
+        eol = "\r\n" if "\r\n" in original else "\n"
+
+        for key, val in updates.items():
+            active_pat = re.compile(
+                rf'^([ \t]*{key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
+                flags=re.MULTILINE,
+            )
+            if active_pat.search(updated):
+                updated = active_pat.sub(
+                    lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}',
+                    updated,
+                    count=1,
+                )
+            else:
+                commented_pat = re.compile(
+                    rf'^[ \t]*#[ \t]*({key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
+                    flags=re.MULTILINE,
+                )
+                if commented_pat.search(updated):
+                    updated = commented_pat.sub(
+                        lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}',
+                        updated,
+                        count=1,
+                    )
+                elif key in insert_comments:
+                    anchor_key = "receiver_platform" if key == "device3_platform" else "current_platform"
+                    anchor_pat = re.compile(rf'^([ \t]*{anchor_key}[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
+                    if not anchor_pat.search(updated):
+                        anchor_pat = re.compile(r'^([ \t]*current_platform[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
+                    if anchor_pat.search(updated):
+                        line_to_add = f'{key}: "{val}"{insert_comments[key]}'
+                        updated = anchor_pat.sub(
+                            lambda m, line=line_to_add: f"{m.group(1)}{eol}{line}",
+                            updated,
+                            count=1,
+                        )
+
+        if updated != original:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(updated)
+            return True
+        return False
+    except Exception as e:
+        print(f"[Config] 同步 devices.yaml 失败: {e}")
+        return False
+
 
 # 全局单例
 desktop_config = DesktopConfigManager()

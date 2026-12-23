@@ -103,6 +103,7 @@ class SearchElementDialog(QDialog):
     def apply_theme(self) -> None:
         self.setStyleSheet("""
             QDialog { background-color: #ffffff; color: #1e293b; }
+            QLabel, QCheckBox { background-color: transparent; }
             QLabel { color: #334155; font-size: 13px; font-weight: 600; }
             QComboBox {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
@@ -117,7 +118,7 @@ class SearchElementDialog(QDialog):
             QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #0284c7; }
             QPushButton {
                 background-color: #ffffff; color: #1e293b; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 16px; font-weight: 600; font-size: 13px; min-height: 32px;
+                border-radius: 6px; padding: 0 16px; font-weight: 600; font-size: 13px; min-height: 30px;
                 text-align: center;
             }
             QPushButton:hover { background-color: #f8fafc; border-color: #94a3b8; color: #0f172a; }
@@ -125,17 +126,17 @@ class SearchElementDialog(QDialog):
             QPushButton:disabled { background-color: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; }
             QPushButton#btnSearchExec {
                 background-color: #0284c7; color: #ffffff; border: 1px solid #0284c7;
-                font-size: 13px; font-weight: 600; padding: 0 18px; min-height: 32px; text-align: center;
+                font-size: 13px; font-weight: 600; padding: 0 18px; min-height: 30px; text-align: center;
             }
             QPushButton#btnSearchExec:hover { background-color: #0369a1; border-color: #0369a1; }
             QPushButton#btnSearchExec:pressed { background-color: #075985; }
             QPushButton#btnCancel {
                 background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1;
-                font-size: 13px; min-height: 32px;
+                font-size: 13px; min-height: 30px;
             }
             QPushButton#btnCancel:hover { background-color: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
             QListWidget {
-                background-color: #f8fafc; border: 1px solid #e2e8f0;
+                background-color: #ffffff; border: 1px solid #e2e8f0;
                 border-radius: 6px; color: #0f172a; font-family: Consolas, monospace;
             }
             QListWidget::item { padding: 9px; border-bottom: 1px solid #f1f5f9; min-height: 24px; }
@@ -164,6 +165,15 @@ class SearchElementDialog(QDialog):
         self.combo_strategy = QComboBox()
         self.combo_strategy.setFixedHeight(30)
         self.combo_strategy.setCursor(Qt.CursorShape.PointingHandCursor)
+        from desktop_app.ui.widgets import apply_translucent_combo_popup
+        apply_translucent_combo_popup(
+            self.combo_strategy,
+            accent_color="#0284c7",
+            selected_color="#0369a1",
+            hover_bg="rgba(224, 242, 254, 215)",
+            selected_bg="rgba(224, 242, 254, 230)",
+            font_size=13,
+        )
         layout.addWidget(self.combo_strategy)
 
         self.format_pill_layout = QHBoxLayout()
@@ -181,7 +191,7 @@ class SearchElementDialog(QDialog):
         self.btn_pick_current = QPushButton("填入主视窗选中元素")
         self.btn_pick_current.setIcon(get_tech_icon("target", "#0284c7"))
         self.btn_pick_current.setIconSize(QSize(14, 14))
-        self.btn_pick_current.setFixedHeight(34)
+        self.btn_pick_current.setFixedHeight(32)
         self.btn_pick_current.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_pick_current.setToolTip("将当前在真机画面或 DOM 树中选中的组件表达式快速填入输入框")
         self.btn_pick_current.clicked.connect(self.pick_current_element_to_input)
@@ -327,7 +337,7 @@ class SearchElementDialog(QDialog):
             else:
                 btn.setStyleSheet("""
                     QPushButton {
-                        background-color: #f8fafc; color: #475569;
+                        background-color: #ffffff; color: #475569;
                         border: 1px solid #cbd5e1; border-radius: 13px;
                         padding: 0 12px; font-weight: 600; font-size: 11px; min-height: 26px;
                     }

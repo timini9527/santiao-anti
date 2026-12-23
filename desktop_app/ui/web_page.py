@@ -18,7 +18,6 @@
 """
 import os
 import sys
-import time
 from typing import Dict, Any
 
 from PyQt6.QtWidgets import (
@@ -33,9 +32,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from .widgets import create_console_header
+    from .widgets import create_console_header, ConsoleLogHighlighter
 except (ImportError, ValueError):
-    from desktop_app.ui.widgets import create_console_header
+    from desktop_app.ui.widgets import create_console_header, ConsoleLogHighlighter
 
 
 class ModernSwitch(QWidget):
@@ -118,7 +117,7 @@ class NumberStepper(QFrame):
 
         btn_style = """
             QPushButton {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 border: none;
                 color: #64748b;
                 font-size: 13px;
@@ -126,8 +125,8 @@ class NumberStepper(QFrame):
                 width: 26px;
             }
             QPushButton:hover {
-                background-color: #e2e8f0;
-                color: #0f172a;
+                background-color: #eff6ff;
+                color: #2563eb;
             }
         """
         self.btn_dec = QPushButton("-")
@@ -259,10 +258,11 @@ class WebPage(QWidget):
 
         # 2. 主体可滚动工作区
         scroll = QScrollArea()
+        scroll.setObjectName("webMainScroll")
         scroll.setWidgetResizable(True)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
+        scroll.setStyleSheet("QScrollArea#webMainScroll { background: transparent; border: none; }")
 
         content_widget = QWidget()
         layout = QVBoxLayout(content_widget)
@@ -474,16 +474,19 @@ class WebPage(QWidget):
         self.console.setReadOnly(True)
         self.console.setStyleSheet("""
             QPlainTextEdit {
-                background-color: #070c18;
-                border: 1px solid #1e293b;
-                border-radius: 6px;
-                color: #38bdf8;
-                font-family: Consolas, "Fira Code", "Courier New", monospace;
-                font-size: 11px;
+                background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                color: #1e293b;
+                selection-background-color: #dbeafe;
+                selection-color: #1e3a8a;
+                font-family: "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+                font-size: 12px;
                 padding: 10px 12px;
-                line-height: 1.4;
+                line-height: 1.5;
             }
         """)
+        self._console_highlighter = ConsoleLogHighlighter(self.console.document())
         self.console.setPlainText("准备就绪，选择 Web 测试模块后点击运行...")
         layout.addWidget(self.console, stretch=1)
         return card
@@ -524,15 +527,16 @@ class WebPage(QWidget):
         header_row.addStretch()
 
         btn_run_all = QPushButton("一键执行全量 Web 冒烟")
+        btn_run_all.setFixedHeight(30)
         btn_run_all.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;
                 color: #ffffff;
                 font-weight: 700;
-                font-size: 11.5px;
+                font-size: 12px;
                 border: none;
-                border-radius: 4px;
-                padding: 5px 14px;
+                border-radius: 6px;
+                padding: 0 14px;
             }
             QPushButton:hover {
                 background-color: #1d4ed8;
@@ -574,7 +578,7 @@ class WebPage(QWidget):
 
             lbl_tag = QLabel(mod["tag"])
             lbl_tag.setStyleSheet("""
-                background-color: #f1f5f9;
+                background-color: #ffffff;
                 color: #64748b;
                 font-weight: 600;
                 font-size: 10px;
@@ -599,7 +603,7 @@ class WebPage(QWidget):
             else:
                 lbl_status = QLabel("未执行")
                 lbl_status.setStyleSheet("""
-                    background-color: #f8fafc;
+                    background-color: #ffffff;
                     color: #94a3b8;
                     border: 1px solid #e2e8f0;
                     border-radius: 3px;
@@ -610,15 +614,16 @@ class WebPage(QWidget):
             i_layout.addWidget(lbl_status)
 
             btn_exec = QPushButton("执行")
+            btn_exec.setFixedHeight(28)
             btn_exec.setStyleSheet("""
                 QPushButton {
                     background-color: #ffffff;
                     color: #2563eb;
                     border: 1px solid #bfdbfe;
                     font-weight: 700;
-                    font-size: 11px;
-                    padding: 3px 14px;
-                    border-radius: 4px;
+                    font-size: 12px;
+                    padding: 0 14px;
+                    border-radius: 6px;
                 }
                 QPushButton:hover {
                     background-color: #eff6ff;
@@ -664,7 +669,7 @@ class WebPage(QWidget):
             self.console.appendPlainText("[Playwright] ✅ 步骤 1: 打开主页成功")
             self.console.appendPlainText("[Playwright] ✅ 步骤 2: 页面元素定位与交互就绪")
             self.console.appendPlainText("[Playwright] ✅ 步骤 3: 断言验证通过")
-            self.console.appendPlainText(f"[Playwright] 🏁 用例执行完毕，耗时 3.4s\n")
+            self.console.appendPlainText("[Playwright] 🏁 用例执行完毕，耗时 3.4s\n")
             self.lbl_console_status.setText("Idle")
             self.lbl_console_status.setStyleSheet("""
                 background-color: #f0fdf4;

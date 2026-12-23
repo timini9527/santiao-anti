@@ -13,7 +13,6 @@
 """
 import os
 import sys
-import json
 import webbrowser
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -21,10 +20,13 @@ from typing import List, Dict, Any, Optional
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QFrame, QScrollArea, QSplitter,
-    QComboBox, QMessageBox, QMenu
+    QComboBox, QMenu
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-from .widgets import RedTrashButton, create_red_trash_icon, create_console_header
+from .widgets import (
+    RedTrashButton, create_red_trash_icon, create_console_header,
+    apply_translucent_combo_popup, apply_translucent_menu_style, show_app_message
+)
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_CURRENT_DIR))
 if _PROJECT_ROOT not in sys.path:
@@ -68,7 +70,7 @@ class ReportHistoryItem(QFrame):
         self.lbl_idx.setFixedHeight(18)
         self.lbl_idx.setToolTip(f"报告序号: 第 {self.index} 份")
         self.lbl_idx.setStyleSheet(
-            "background-color: #f1f5f9; color: #475569; font-weight: 800; font-size: 10px; "
+            "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 10px; "
             "padding: 0 4px; border-radius: 4px; border: 1px solid #cbd5e1;"
         )
         top_row.addWidget(self.lbl_idx)
@@ -134,7 +136,7 @@ class ReportHistoryItem(QFrame):
             self.lbl_id.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 11px; font-family: monospace;")
             if hasattr(self, "lbl_idx"):
                 self.lbl_idx.setStyleSheet(
-                    "background-color: #f1f5f9; color: #475569; font-weight: 800; font-size: 10px; "
+                    "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 10px; "
                     "padding: 0 4px; border-radius: 4px; border: 1px solid #cbd5e1;"
                 )
 
@@ -254,10 +256,24 @@ class ReportsPage(QWidget):
         head_row.addWidget(btn_del)
 
         btn_ref = QPushButton("🔄")
-        btn_ref.setFixedSize(22, 22)
+        btn_ref.setFixedSize(24, 24)
         btn_ref.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_ref.setToolTip("刷新报告列表")
-        btn_ref.setStyleSheet("QPushButton { background: transparent; border: none; font-size: 12px; } QPushButton:hover { background: #e2e8f0; border-radius: 11px; }")
+        btn_ref.setStyleSheet("""
+            QPushButton {
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                font-size: 12px;
+            }
+            QPushButton:hover {
+                background: #eff6ff;
+                border-color: #bfdbfe;
+            }
+            QPushButton:pressed {
+                background: #dbeafe;
+            }
+        """)
         btn_ref.clicked.connect(self.refresh_reports)
         head_row.addWidget(btn_ref)
         layout.addLayout(head_row)
@@ -271,6 +287,8 @@ class ReportsPage(QWidget):
         scroll.setStyleSheet("QScrollArea#reportsHistoryScroll { background: transparent; border: none; }")
 
         self.list_content = QWidget()
+        self.list_content.setObjectName("reportsListContent")
+        self.list_content.setStyleSheet("QWidget#reportsListContent { background: transparent; }")
         self.list_layout = QVBoxLayout(self.list_content)
         self.list_layout.setContentsMargins(0, 0, 0, 0)
         self.list_layout.setSpacing(10)
@@ -304,42 +322,40 @@ class ReportsPage(QWidget):
         if not task_id:
             return
 
-        reply = QMessageBox.question(
+        if show_app_message(
             self,
+            "warning_confirm",
             "确认删除测试报告",
             f"确定要彻底删除该测试报告吗？\n\n任务编号: {task_id}\n生成时间: {task_data.get('time', '未知')}\n\n该操作将永久从磁盘中清除本次报告的所有结果文件与截图。",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+            buttons=["确认删除", "取消"],
+        ):
             self._do_delete_report_files(task_id, task_data.get("path"))
             self.refresh_reports()
 
     def _delete_current_selected_report(self):
         """删除当前选中的报告"""
         if not self.selected_task or not self.selected_task.get("task_id"):
-            QMessageBox.information(self, "提示", "当前没有选中的测试报告可删除。")
+            show_app_message(self, "info", "提示", "当前没有选中的测试报告可删除。")
             return
         self._delete_single_report(self.selected_task)
 
     def _clear_all_reports(self):
         """一键清空本地所有历史测试报告"""
         if not self.history_data:
-            QMessageBox.information(self, "提示", "当前历史报告列表已为空，无需清理。")
+            show_app_message(self, "info", "提示", "当前历史报告列表已为空，无需清理。")
             return
 
-        reply = QMessageBox.warning(
+        if show_app_message(
             self,
+            "warning_confirm",
             "危险操作：清空全部报告",
             f"确定要一键清空本地所有的历史测试报告吗？（共 {len(self.history_data)} 份）\n\n此操作将永久清理磁盘上所有生成的测试报告、JSON 结果与失败截图，不可撤回！",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+            buttons=["清空全部", "取消"],
+        ):
             for item in list(self.history_data):
                 self._do_delete_report_files(item.get("task_id", ""), item.get("path"))
             self.refresh_reports()
-            QMessageBox.information(self, "清理完成", "已成功清空本地所有历史测试报告！")
+            show_app_message(self, "info", "清理完成", "已成功清空本地所有历史测试报告！")
 
     def _do_delete_report_files(self, task_id: str, task_path: Optional[str] = None):
         """彻底清理单个任务在文件系统中的全部产物"""
@@ -366,28 +382,12 @@ class ReportsPage(QWidget):
     def _on_click_delete_menu(self):
         """点击顶栏垃圾桶按钮，弹出操作菜单（删除当前或清空全部）"""
         menu = QMenu(self)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 6px;
-                padding: 4px;
-            }
-            QMenu::item {
-                padding: 6px 14px;
-                font-size: 11px;
-                color: #334155;
-                border-radius: 4px;
-            }
-            QMenu::item:hover {
-                background-color: #f1f5f9;
-                color: #0f172a;
-            }
-            QMenu::item:selected {
-                background-color: #fee2e2;
-                color: #e11d48;
-            }
-        """)
+        apply_translucent_menu_style(
+            menu,
+            selected_bg="rgba(254, 226, 226, 225)",
+            selected_color="#e11d48",
+            font_size=12,
+        )
 
         curr_id = self.selected_task.get("task_id", "")
         short_id = (curr_id[:16] + "...") if len(curr_id) > 18 else curr_id
@@ -407,6 +407,7 @@ class ReportsPage(QWidget):
         else:
             from PyQt6.QtGui import QCursor
             menu.exec(QCursor.pos())
+        menu.deleteLater()
 
     def _on_select_history(self, task_data: Dict[str, Any]):
         self.selected_task = task_data
@@ -470,15 +471,19 @@ class ReportsPage(QWidget):
         self.combo_role = QComboBox()
         self.combo_role.addItem("精简视角", "business")
         self.combo_role.addItem("完整视角", "tech")
-        self.combo_role.setFixedWidth(130)
-        self.combo_role.setFixedHeight(28)
+        self.combo_role.setFixedSize(130, 30)
+        apply_translucent_combo_popup(self.combo_role)
         self.combo_role.currentIndexChanged.connect(self._on_role_changed)
         top_bar.addWidget(self.combo_role)
 
         btn_open_external = QPushButton("新窗口全屏打开")
         btn_open_external.setProperty("class", "btn-secondary")
-        btn_open_external.setFixedHeight(28)
-        btn_open_external.setStyleSheet("color: #2563eb; background: #ffffff; border: 1px solid #bfdbfe; font-weight: 700; padding: 3px 12px; border-radius: 5px;")
+        btn_open_external.setFixedHeight(30)
+        btn_open_external.setStyleSheet(
+            "QPushButton { color: #2563eb; background: #ffffff; border: 1px solid #bfdbfe; "
+            "font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; } "
+            "QPushButton:hover { background: #eff6ff; border-color: #93c5fd; }"
+        )
         btn_open_external.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_open_external.clicked.connect(self._open_selected_in_browser)
         top_bar.addWidget(btn_open_external)
@@ -521,7 +526,7 @@ class ReportsPage(QWidget):
                 if os.path.exists(idx_file):
                     webbrowser.open(Path(idx_file).resolve().as_uri())
                     return
-        QMessageBox.information(self, "Allure 报告", "当前任务尚未生成独立 HTML 报告，可在右侧仪表盘实时预览测试数据。")
+        show_app_message(self, "info", "Allure 报告", "当前任务尚未生成独立 HTML 报告，可在右侧仪表盘实时预览测试数据。")
 
     def refresh_reports(self):
         """全自动扫描并同步本地所有测试任务报告，按时间倒序排列并渲染"""

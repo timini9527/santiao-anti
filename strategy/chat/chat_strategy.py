@@ -94,8 +94,12 @@ def _resolve_platform_by_udid(udid: str) -> str:
 def _resolve_target_platform() -> str:
     """
     解析当前运行目标平台（android / harmonyos / ios）。
-    优先级：桌面端 REMOTE_UDID 反查 devices.yaml > 环境变量 PLATFORM > devices.yaml current_platform > 'android'
+    优先级：主控槽位 SENDER_PLATFORM > 桌面端 REMOTE_UDID 反查 devices.yaml > 环境变量 PLATFORM > devices.yaml current_platform > 'android'
     """
+    sender_plat = (os.environ.get("SENDER_PLATFORM") or "").strip()
+    if sender_plat:
+        return normalize_platform_name(sender_plat)
+
     remote_udid = (os.environ.get("REMOTE_UDID") or "").strip()
     if remote_udid:
         inferred = _resolve_platform_by_udid(remote_udid)

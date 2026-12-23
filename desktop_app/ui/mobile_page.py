@@ -17,6 +17,7 @@ import sys
 import re
 import time
 import json
+import inspect
 import shutil
 import socket
 import subprocess
@@ -24,10 +25,10 @@ from pathlib import Path
 from typing import Optional, List, Dict, Any, Set, Tuple, Callable
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QLineEdit, QComboBox, QCheckBox, QPushButton,
     QTreeWidget, QTreeWidgetItem, QSplitter,
-    QPlainTextEdit, QMessageBox, QFrame, QApplication,
+    QPlainTextEdit, QFrame, QApplication,
     QHeaderView, QSizePolicy, QDialog, QTextBrowser, QProgressBar, QTextEdit
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
@@ -40,6 +41,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
+    from .. import config as _desktop_cfg_mod
     from ..config import desktop_config
     from ..core.device_manager import DeviceManager
     from ..core.test_collector import TestCollectorService
@@ -49,8 +51,12 @@ try:
     from ..core.report_scanner import get_reports_count
     from .allure_dashboard import AllureDashboardWidget
     from .receipt_dialog import WebReceiptDialog
-    from .widgets import create_console_header
+    from .widgets import (
+        create_console_header, apply_translucent_combo_popup, show_app_message,
+        ConsoleLogHighlighter, scan_unified_connected_devices
+    )
 except (ImportError, ValueError):
+    import desktop_app.config as _desktop_cfg_mod
     from desktop_app.config import desktop_config
     from desktop_app.core.device_manager import DeviceManager
     from desktop_app.core.test_collector import TestCollectorService
@@ -60,7 +66,119 @@ except (ImportError, ValueError):
     from desktop_app.core.report_scanner import get_reports_count
     from desktop_app.ui.allure_dashboard import AllureDashboardWidget
     from desktop_app.ui.receipt_dialog import WebReceiptDialog
-    from desktop_app.ui.widgets import create_console_header
+    from desktop_app.ui.widgets import (
+        create_console_header, apply_translucent_combo_popup, show_app_message,
+        ConsoleLogHighlighter, scan_unified_connected_devices
+    )
+
+
+def _resolve_devices_yaml_path() -> str:
+    root = SmartPathResolver.get_project_root() or _PROJECT_ROOT
+    return os.path.join(root, "config", "devices.yaml")
+
+
+def _fallback_read_devices_yaml_globals(yaml_path: Optional[str] = None) -> Dict[str, str]:
+    path = yaml_path or _resolve_devices_yaml_path()
+    result = {
+        "current_env": "dev",
+        "app_env": "prod",
+        "current_platform": "android",
+        "receiver_platform": "",
+        "device3_platform": "",
+    }
+    if not os.path.isfile(path):
+        return result
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        for key in ("current_env", "app_env", "current_platform", "receiver_platform", "device3_platform"):
+            m = re.search(rf'^(?!\s*#)\s*{key}\s*:\s*["\']?([A-Za-z0-9_\-]+)["\']?', content, flags=re.MULTILINE)
+            if m:
+                result[key] = m.group(1).strip().lower()
+    except Exception:
+        pass
+    return result
+
+
+def _fallback_sync_devices_yaml_globals(
+    current_env: Optional[str] = None,
+    app_env: Optional[str] = None,
+    current_platform: Optional[str] = None,
+    receiver_platform: Optional[str] = None,
+    device3_platform: Optional[str] = None,
+    yaml_path: Optional[str] = None,
+) -> bool:
+    path = yaml_path or _resolve_devices_yaml_path()
+    if not os.path.isfile(path):
+        return False
+    updates: Dict[str, str] = {}
+    if current_env and current_env.strip():
+        updates["current_env"] = current_env.strip().lower()
+    if app_env and app_env.strip():
+        updates["app_env"] = app_env.strip().lower()
+    if current_platform and current_platform.strip():
+        updates["current_platform"] = current_platform.strip().lower()
+    if receiver_platform and receiver_platform.strip():
+        updates["receiver_platform"] = receiver_platform.strip().lower()
+    if device3_platform and device3_platform.strip():
+        updates["device3_platform"] = device3_platform.strip().lower()
+    if not updates:
+        return False
+    insert_comments = {
+        "receiver_platform": "      # 设备 2（接收端/协同）平台，留空或注释则自动跟随 current_platform",
+        "device3_platform": "       # 设备 3（第三端/并发）平台，留空或注释则自动跟随 current_platform",
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            original = f.read()
+        updated = original
+        eol = "\r\n" if "\r\n" in original else "\n"
+        for key, val in updates.items():
+            active_pat = re.compile(
+                rf'^([ \t]*{key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
+                flags=re.MULTILINE,
+            )
+            if active_pat.search(updated):
+                updated = active_pat.sub(lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}', updated, count=1)
+            else:
+                commented_pat = re.compile(
+                    rf'^[ \t]*#[ \t]*({key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
+                    flags=re.MULTILINE,
+                )
+                if commented_pat.search(updated):
+                    updated = commented_pat.sub(lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}', updated, count=1)
+                elif key in insert_comments:
+                    anchor_key = "receiver_platform" if key == "device3_platform" else "current_platform"
+                    anchor_pat = re.compile(rf'^([ \t]*{anchor_key}[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
+                    if not anchor_pat.search(updated):
+                        anchor_pat = re.compile(r'^([ \t]*current_platform[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
+                    if anchor_pat.search(updated):
+                        line_to_add = f'{key}: "{val}"{insert_comments[key]}'
+                        updated = anchor_pat.sub(lambda m, line=line_to_add: f"{m.group(1)}{eol}{line}", updated, count=1)
+        if updated != original:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(updated)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+_cfg_sync_fn = getattr(_desktop_cfg_mod, "sync_devices_yaml_globals", None)
+_cfg_supports_multi_slot = False
+if callable(_cfg_sync_fn):
+    try:
+        _sync_params = inspect.signature(_cfg_sync_fn).parameters
+        _cfg_supports_multi_slot = "receiver_platform" in _sync_params and "device3_platform" in _sync_params
+    except Exception:
+        _cfg_supports_multi_slot = False
+
+read_devices_yaml_globals = (
+    getattr(_desktop_cfg_mod, "read_devices_yaml_globals", _fallback_read_devices_yaml_globals)
+    if _cfg_supports_multi_slot
+    else _fallback_read_devices_yaml_globals
+)
+sync_devices_yaml_globals = _cfg_sync_fn if _cfg_supports_multi_slot else _fallback_sync_devices_yaml_globals
 
 def _detect_local_lan_ip() -> str:
     """获取本机真实有效局域网 IP"""
@@ -200,11 +318,14 @@ class MarkdownDocDialog(QDialog):
         header_bar.setSpacing(12)
 
         icon_box = QFrame()
+        icon_box.setObjectName("docIconBox")
         icon_box.setFixedSize(36, 36)
         icon_box.setStyleSheet("""
-            background-color: #f0fdf4;
-            border: 1px solid #bbf7d0;
-            border-radius: 8px;
+            QFrame#docIconBox {
+                background-color: #f0fdf4;
+                border: 1px solid #bbf7d0;
+                border-radius: 8px;
+            }
         """)
         ib_l = QVBoxLayout(icon_box)
         ib_l.setContentsMargins(0, 0, 0, 0)
@@ -227,19 +348,20 @@ class MarkdownDocDialog(QDialog):
         header_bar.addStretch()
 
         btn_open_external = QPushButton("在系统外部打开 ↗")
+        btn_open_external.setFixedHeight(32)
         btn_open_external.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_open_external.setStyleSheet("""
             QPushButton {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 color: #0f172a;
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 6px 12px;
+                padding: 0 14px;
                 font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: #f1f5f9;
+                background-color: #f8fafc;
                 border-color: #94a3b8;
             }
         """)
@@ -251,7 +373,7 @@ class MarkdownDocDialog(QDialog):
         text_view = QTextBrowser()
         text_view.setStyleSheet("""
             QTextBrowser {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 8px;
                 padding: 14px;
@@ -271,7 +393,7 @@ class MarkdownDocDialog(QDialog):
 
         # 底部按钮区
         btn_close = QPushButton("关闭")
-        btn_close.setFixedWidth(88)
+        btn_close.setFixedSize(88, 32)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setStyleSheet("""
             QPushButton {
@@ -279,7 +401,7 @@ class MarkdownDocDialog(QDialog):
                 color: #ffffff;
                 border: none;
                 border-radius: 6px;
-                padding: 6px 16px;
+                padding: 0 16px;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -303,7 +425,7 @@ class MarkdownDocDialog(QDialog):
             else:
                 subprocess.Popen(["xdg-open", self.doc_path])
         except Exception as e:
-            QMessageBox.warning(self, "打开失败", f"调用系统程序打开文档失败:\n{e}")
+            show_app_message(self, "warning", "打开失败", f"调用系统程序打开文档失败:\n{e}")
 
 
 class SyncProgressDialog(QDialog):
@@ -401,6 +523,8 @@ class MobilePage(QWidget):
         self._svc_action_busy: bool = False
         self._svc_action_thread: Optional[QThread] = None
         self._svc_probe_thread: Optional[QThread] = None
+        self._scanned_devices: List[Tuple[str, str, bool]] = []
+        self._detected_device_platforms: Dict[str, str] = {}
 
         self._is_loading_config = True
         self.init_ui()
@@ -479,7 +603,8 @@ class MobilePage(QWidget):
 
         # 按钮 1: 启动服务 (支持待机/启动中/运行中三态可视化)
         self.btn_start_svc = QPushButton("▶ 启动服务")
-        self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 端口)")
+        self.btn_start_svc.setFixedHeight(30)
+        self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
         self.btn_start_svc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
         self.btn_start_svc.clicked.connect(self._start_appium_service)
@@ -487,6 +612,7 @@ class MobilePage(QWidget):
 
         # 按钮 2: 关闭服务 (关闭 Appium 服务与对应端口)
         self.btn_stop_svc = QPushButton("⏹ 关闭服务")
+        self.btn_stop_svc.setFixedHeight(30)
         self.btn_stop_svc.setToolTip("终止后台所有 Appium 服务进程并释放 4723-4731 端口")
         self.btn_stop_svc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop_svc.setStyleSheet("""
@@ -495,7 +621,7 @@ class MobilePage(QWidget):
                 color: #b91c1c;
                 border: 1px solid #fecdd3;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
@@ -519,7 +645,8 @@ class MobilePage(QWidget):
 
         # 按钮 3: 检测服务 (综合体检 Appium 端口与三端在线设备)
         self.btn_check_svc = QPushButton("🔍 检测服务")
-        self.btn_check_svc.setToolTip("检测 Appium 4723/4724 服务端口及 Android / 鸿蒙 / iOS 在线设备")
+        self.btn_check_svc.setFixedHeight(30)
+        self.btn_check_svc.setToolTip("检测 Appium 4723 / 4724 / 4725 服务端口及 Android / 鸿蒙 / iOS 在线设备")
         self.btn_check_svc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_check_svc.setStyleSheet("""
             QPushButton {
@@ -527,7 +654,7 @@ class MobilePage(QWidget):
                 color: #1d4ed8;
                 border: 1px solid #bfdbfe;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
@@ -551,6 +678,7 @@ class MobilePage(QWidget):
 
         # 按钮 4: 一键装环境 (自动安装 Node.js / Appium / 三端驱动 / ADB / libimobiledevice)
         self.btn_install_env = QPushButton("⚙️ 一键装环境")
+        self.btn_install_env.setFixedHeight(30)
         self.btn_install_env.setToolTip("自动检测并一键安装 Node.js、Appium 2.x、三端驱动 (XCUITest/UIAutomator2/HarmonyOS) 及调试工具链")
         self.btn_install_env.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_install_env.setStyleSheet("""
@@ -559,7 +687,7 @@ class MobilePage(QWidget):
                 color: #b45309;
                 border: 1px solid #fde68a;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
@@ -583,6 +711,7 @@ class MobilePage(QWidget):
 
         # 按钮 5: 一键启动 iOS WDA 服务 (免 Xcode/免外部 Python 拉起真机 WDA + 8100 端口转发)
         self.btn_start_wda = QPushButton("📱 启动 WDA")
+        self.btn_start_wda.setFixedHeight(30)
         self.btn_start_wda.setToolTip("一键启动 iOS 真机 WebDriverAgent 守护服务并转发 8100 端口至本机")
         self.btn_start_wda.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_start_wda.setStyleSheet("""
@@ -591,7 +720,7 @@ class MobilePage(QWidget):
                 color: #6d28d9;
                 border: 1px solid #ddd6fe;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
@@ -637,6 +766,7 @@ class MobilePage(QWidget):
 
         btn_expand = QPushButton("展开")
         btn_expand.setProperty("class", "btn-mini")
+        btn_expand.setFixedHeight(26)
         btn_expand.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_expand.clicked.connect(self._expand_all)
         search_box.addWidget(btn_expand)
@@ -647,6 +777,7 @@ class MobilePage(QWidget):
 
         btn_collapse = QPushButton("折叠")
         btn_collapse.setProperty("class", "btn-mini")
+        btn_collapse.setFixedHeight(26)
         btn_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_collapse.clicked.connect(self._collapse_all)
         search_box.addWidget(btn_collapse)
@@ -657,6 +788,7 @@ class MobilePage(QWidget):
 
         self.btn_sync = QPushButton("同步")
         self.btn_sync.setProperty("class", "btn-mini")
+        self.btn_sync.setFixedHeight(26)
         self.btn_sync.setToolTip("强制全量扫描本地 tests 目录，实时同步新增或修改的测试用例（无需重新打包编译）")
         self.btn_sync.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sync.clicked.connect(self._trigger_live_sync)
@@ -686,175 +818,367 @@ class MobilePage(QWidget):
 
         return container
 
+    @staticmethod
+    def _normalize_platform_value(raw: str) -> str:
+        """归一化平台值为标准小写标识：ios / android / harmonyos"""
+        val = (raw or "").strip().lower()
+        if val in ("ios", "apple", "xcuitest"):
+            return "ios"
+        if val in ("harmonyos", "harmony", "hos", "ohos", "openharmony"):
+            return "harmonyos"
+        return "android"
+
+    @staticmethod
+    def _extract_clean_udid(raw_text: str) -> str:
+        """从下拉框文本中提取纯净 UDID（自动剥离尾部 [在线]/[节点名] 等状态标签）"""
+        text = (raw_text or "").strip()
+        if not text:
+            return ""
+        return text.split(" ")[0].strip()
+
+    @classmethod
+    def _extract_platform_from_udid_text(cls, raw_text: str) -> str:
+        """从 'UDID [iOS]' 等下拉项文本中解析平台标识，未匹配返回空字符串"""
+        m = re.search(r"\[(iOS|Android|HarmonyOS)\]", raw_text or "", flags=re.IGNORECASE)
+        if not m:
+            return ""
+        return cls._normalize_platform_value(m.group(1))
+
+    @staticmethod
+    def _set_combo_by_data(combo: QComboBox, target_val: str) -> None:
+        """按 itemData 安全定位下拉框选项"""
+        norm = (target_val or "").strip().lower()
+        for idx in range(combo.count()):
+            if str(combo.itemData(idx) or "").strip().lower() == norm:
+                combo.setCurrentIndex(idx)
+                return
+
+    @staticmethod
+    def _apply_translucent_combo_popup(combo: QComboBox) -> None:
+        """为下拉框应用全应用统一的圆角白色半透明浮层样式"""
+        apply_translucent_combo_popup(combo)
+
+    def _create_platform_combo(self) -> QComboBox:
+        """创建标准三端平台下拉框 (iOS / Android / HarmonyOS)，固定 126px 确保全称完整显示不截断"""
+        combo = QComboBox()
+        combo.addItem("iOS", "ios")
+        combo.addItem("Android", "android")
+        combo.addItem("HarmonyOS", "harmonyos")
+        combo.setFixedWidth(126)
+        combo.setFixedHeight(30)
+        self._apply_translucent_combo_popup(combo)
+        return combo
+
+    @staticmethod
+    def _create_panel_divider() -> QFrame:
+        """创建面板内极细水平分割线"""
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFixedHeight(1)
+        line.setStyleSheet("background-color: #e2e8f0; border: none;")
+        return line
+
+    def _create_device_row(
+        self,
+        slot_idx: int,
+        label_text: str,
+        tooltip: str,
+    ) -> Tuple[QHBoxLayout, QComboBox, QComboBox]:
+        """创建单行紧凑设备配置（标签 + 三端平台下拉 + UDID 可编辑下拉）"""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+
+        lbl = QLabel(label_text)
+        lbl.setFixedWidth(44)
+        lbl.setToolTip(tooltip)
+        lbl.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600;")
+
+        combo_plat = self._create_platform_combo()
+        combo_plat.setToolTip(f"{tooltip}目标平台 (iOS / Android / HarmonyOS)")
+
+        combo_udid = QComboBox()
+        combo_udid.setEditable(True)
+        combo_udid.setFixedHeight(30)
+        self._apply_translucent_combo_popup(combo_udid)
+        if combo_udid.lineEdit():
+            combo_udid.lineEdit().setPlaceholderText("留空回退 devices.yaml，或点刷新真机")
+
+        combo_udid.currentTextChanged.connect(
+            lambda txt, idx=slot_idx: self._on_udid_text_changed(idx, txt)
+        )
+        combo_plat.currentIndexChanged.connect(
+            lambda _i, idx=slot_idx: self._on_slot_platform_changed(idx)
+        )
+
+        row.addWidget(lbl)
+        row.addWidget(combo_plat)
+        row.addWidget(combo_udid, stretch=1)
+        return row, combo_plat, combo_udid
+
+    def _create_appium_url_row(self, label_text: str, default_port: int) -> Tuple[QHBoxLayout, QComboBox]:
+        """创建折叠区内的单行 Appium 服务地址配置"""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+
+        lbl = QLabel(label_text)
+        lbl.setFixedWidth(44)
+        lbl.setStyleSheet("color: #64748b; font-size: 11.5px; font-weight: 600;")
+
+        combo = QComboBox()
+        combo.setEditable(True)
+        combo.setFixedHeight(28)
+        self._apply_translucent_combo_popup(combo)
+        combo.addItem(f"{self.lan_ip}:{default_port} (局域网本机)")
+        combo.addItem(f"127.0.0.1:{default_port} (本地)")
+        if combo.lineEdit():
+            combo.lineEdit().setPlaceholderText(f"默认 127.0.0.1:{default_port}")
+        combo.currentTextChanged.connect(self._on_config_changed)
+
+        row.addWidget(lbl)
+        row.addWidget(combo, stretch=1)
+        return row, combo
+
     def _create_params_panel_wrapper(self) -> QWidget:
-        """参数面板容器 (自适应内容高度与滚动)"""
+        """参数面板容器（与全站白金轻奢风 100% 统一：扁平无灰块、三端直排、控制台优先同步 devices.yaml）"""
         self.params_card = QFrame()
+        self.params_card.setObjectName("paramsCard")
         self.params_card.setStyleSheet("""
             QFrame#paramsCard {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 8px;
             }
+            QFrame#paramsCard QWidget#paramsBody,
+            QFrame#paramsCard QWidget#appiumUrlsContainer,
+            QFrame#paramsCard QLabel,
+            QFrame#paramsCard QCheckBox {
+                background-color: transparent;
+            }
+            QFrame#paramsCard QComboBox {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                padding: 2px 24px 2px 8px;
+                font-size: 12px;
+                color: #0f172a;
+                min-height: 24px;
+            }
+            QFrame#paramsCard QComboBox::drop-down {
+                width: 22px;
+                border-left: 1px solid #e2e8f0;
+                border-top-right-radius: 5px;
+                border-bottom-right-radius: 5px;
+                background-color: #ffffff;
+            }
+            QFrame#paramsCard QComboBox:hover {
+                border-color: #94a3b8;
+            }
+            QFrame#paramsCard QComboBox:focus,
+            QFrame#paramsCard QComboBox:on {
+                border: 1px solid #2563eb;
+            }
+            QFrame#paramsCard QComboBox:editable QLineEdit {
+                background-color: transparent;
+                border: none;
+                padding: 0px 2px;
+                font-size: 12px;
+                color: #0f172a;
+            }
+            QFrame#paramsCard QLineEdit {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12px;
+                color: #0f172a;
+                min-height: 20px;
+            }
+            QFrame#paramsCard QLineEdit:focus {
+                border: 1px solid #2563eb;
+            }
+            QFrame#paramsCard QCheckBox {
+                color: #334155;
+                font-size: 12px;
+                spacing: 6px;
+            }
         """)
-        self.params_card.setObjectName("paramsCard")
         card_layout = QVBoxLayout(self.params_card)
-        card_layout.setContentsMargins(10, 8, 10, 8)
-        card_layout.setSpacing(6)
+        card_layout.setContentsMargins(12, 10, 12, 10)
+        card_layout.setSpacing(8)
 
-        # 标题栏
+        # 标题栏：仅保留高频的【刷新真机】与【收起】
         header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(6)
         lbl_icon = QLabel("🔌")
         lbl_icon.setStyleSheet("font-size: 13px;")
         header_row.addWidget(lbl_icon)
 
-        lbl_params_title = QLabel("远程测试与参数配置")
-        lbl_params_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 12px;")
+        lbl_params_title = QLabel("测试环境与设备配置")
+        lbl_params_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 12.5px;")
         header_row.addWidget(lbl_params_title)
         header_row.addStretch()
 
-        btn_reset = QPushButton("重置")
-        btn_reset.setProperty("class", "btn-mini")
-        btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_reset.clicked.connect(self._reset_params)
-        header_row.addWidget(btn_reset)
+        btn_refresh_devs = QPushButton("🔄 刷新真机")
+        btn_refresh_devs.setProperty("class", "btn-mini")
+        btn_refresh_devs.setFixedHeight(26)
+        btn_refresh_devs.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_refresh_devs.setToolTip("一次性扫描当前连接的所有 iOS / Android / HarmonyOS 在线真机")
+        btn_refresh_devs.setStyleSheet("""
+            QPushButton {
+                background-color: #eff6ff;
+                color: #2563eb;
+                border: 1px solid #bfdbfe;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background-color: #dbeafe;
+                border-color: #93c5fd;
+                color: #1d4ed8;
+            }
+            QPushButton:pressed {
+                background-color: #bfdbfe;
+            }
+        """)
+        btn_refresh_devs.clicked.connect(self._refresh_all_real_devices)
+        header_row.addWidget(btn_refresh_devs)
 
         self.btn_toggle_collapse = QPushButton("收起")
         self.btn_toggle_collapse.setProperty("class", "btn-mini")
+        self.btn_toggle_collapse.setFixedHeight(26)
         self.btn_toggle_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_collapse.clicked.connect(self._toggle_params_collapse)
         header_row.addWidget(self.btn_toggle_collapse)
 
         card_layout.addLayout(header_row)
 
-        # 表单主体 (Form Body)
+        # 表单主体 (扁平清爽分区，零嵌套套娃白框)
         self.params_body = QWidget()
-        body_layout = QGridLayout(self.params_body)
-        body_layout.setContentsMargins(0, 4, 0, 0)
-        body_layout.setHorizontalSpacing(8)
-        body_layout.setVerticalSpacing(6)
+        self.params_body.setObjectName("paramsBody")
+        body_layout = QVBoxLayout(self.params_body)
+        body_layout.setContentsMargins(0, 2, 0, 0)
+        body_layout.setSpacing(7)
 
-        # 1. Appium 1 (发送端)
-        lbl_box1 = QHBoxLayout()
-        lbl_box1.addWidget(QLabel("APPIUM 1 地址 (发送端):"))
-        lbl_box1.addStretch()
-        btn_start_appium1 = QPushButton("启动")
-        btn_start_appium1.setProperty("class", "btn-mini")
-        btn_start_appium1.clicked.connect(lambda: self._trigger_start_appium(4723))
-        btn_detect_appium1 = QPushButton("探测")
-        btn_detect_appium1.setProperty("class", "btn-mini")
-        btn_detect_appium1.clicked.connect(lambda: self._detect_appium_port(self.combo_appium1, 4723))
-        lbl_box1.addWidget(btn_start_appium1)
-        lbl_box1.addWidget(btn_detect_appium1)
-        body_layout.addLayout(lbl_box1, 0, 0, 1, 2)
+        # 1. 全局运行环境（两列均分：设备池 current_env + 业务环境 app_env）
+        env_row = QHBoxLayout()
+        env_row.setContentsMargins(0, 0, 0, 0)
+        env_row.setSpacing(8)
 
-        row1_input = QHBoxLayout()
-        current_host_os = "Win" if sys.platform == "win32" else ("Mac" if sys.platform == "darwin" else "Linux")
-        self.combo_os = QComboBox()
-        self.combo_os.addItems(["Win", "Mac", "Linux"])
-        self.combo_os.setCurrentText(current_host_os)
-        self.combo_os.setFixedWidth(88)
-        self.combo_os.setStyleSheet("""
-            QComboBox {
-                font-size: 12px;
+        lbl_env = QLabel("设备池")
+        lbl_env.setFixedWidth(44)
+        lbl_env.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
+        self.combo_env = QComboBox()
+        self.combo_env.setFixedHeight(30)
+        self._apply_translucent_combo_popup(self.combo_env)
+        self.combo_env.addItem("dev", "dev")
+        self.combo_env.addItem("test", "test")
+        self.combo_env.setToolTip("对应 devices.yaml 的 current_env（设备池配置组），控制台优先并自动同步")
+        self.combo_env.currentIndexChanged.connect(self._on_config_changed)
+
+        lbl_app_env = QLabel("业务环境")
+        lbl_app_env.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
+        self.combo_app_env = QComboBox()
+        self.combo_app_env.setFixedHeight(30)
+        self._apply_translucent_combo_popup(self.combo_app_env)
+        self.combo_app_env.addItem("prod", "prod")
+        self.combo_app_env.addItem("gray", "gray")
+        self.combo_app_env.addItem("test", "test")
+        self.combo_app_env.setToolTip("对应 devices.yaml 的 app_env（后端业务环境：prod/gray/test），控制台优先并自动同步")
+        self.combo_app_env.currentIndexChanged.connect(self._on_config_changed)
+
+        env_row.addWidget(lbl_env)
+        env_row.addWidget(self.combo_env, stretch=1)
+        env_row.addSpacing(4)
+        env_row.addWidget(lbl_app_env)
+        env_row.addWidget(self.combo_app_env, stretch=1)
+        body_layout.addLayout(env_row)
+
+        body_layout.addWidget(self._create_panel_divider())
+
+        # 2. 三端设备一字排开（均可独立选 iOS / Android / HarmonyOS 及对应 UDID，支持任意组合同时启动）
+        dev1_row, self.combo_plat1, self.combo_udid1 = self._create_device_row(
+            1, "设备 1", "设备 1（发送端 / 主控，同步 devices.yaml current_platform）"
+        )
+        body_layout.addLayout(dev1_row)
+
+        dev2_row, self.combo_plat2, self.combo_udid2 = self._create_device_row(
+            2, "设备 2", "设备 2（接收端 / 协同，同步 devices.yaml receiver_platform）"
+        )
+        body_layout.addLayout(dev2_row)
+
+        dev3_row, self.combo_plat3, self.combo_udid3 = self._create_device_row(
+            3, "设备 3", "设备 3（第三端 / 三机并发，同步 devices.yaml device3_platform）"
+        )
+        body_layout.addLayout(dev3_row)
+
+        # 3. 远程 Appium 服务地址（默认收起，本机默认 4723 / 4724 / 4725，远程联调时展开修改）
+        appium_toggle_row = QHBoxLayout()
+        appium_toggle_row.setContentsMargins(0, 0, 0, 0)
+        self.btn_toggle_appium_urls = QPushButton("▸ 远程 Appium 服务地址 (4723 / 4724 / 4725)")
+        self.btn_toggle_appium_urls.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_appium_urls.setStyleSheet("""
+            QPushButton {
+                background-color: transparent;
+                color: #64748b;
+                border: none;
+                padding: 2px 0px;
+                font-size: 11.5px;
                 font-weight: 600;
-                padding-left: 8px;
-                padding-right: 24px;
+                text-align: left;
+            }
+            QPushButton:hover {
+                color: #2563eb;
             }
         """)
-        self.combo_os.currentIndexChanged.connect(self._on_config_changed)
+        self.btn_toggle_appium_urls.clicked.connect(self._toggle_appium_urls)
+        appium_toggle_row.addWidget(self.btn_toggle_appium_urls)
+        appium_toggle_row.addStretch()
+        body_layout.addLayout(appium_toggle_row)
 
-        self.combo_appium1 = QComboBox()
-        self.combo_appium1.setEditable(True)
-        self.combo_appium1.addItem(f"{self.lan_ip}:4723 (局域网本机)")
-        self.combo_appium1.addItem("127.0.0.1:4723 (本地)")
-        self.combo_appium1.currentTextChanged.connect(self._on_config_changed)
+        self.appium_urls_container = QWidget()
+        self.appium_urls_container.setObjectName("appiumUrlsContainer")
+        appium_urls_layout = QVBoxLayout(self.appium_urls_container)
+        appium_urls_layout.setContentsMargins(0, 0, 0, 2)
+        appium_urls_layout.setSpacing(5)
 
-        row1_input.addWidget(self.combo_os)
-        row1_input.addWidget(self.combo_appium1, stretch=1)
-        body_layout.addLayout(row1_input, 1, 0, 1, 2)
+        srv1_row, self.combo_appium1 = self._create_appium_url_row("服务 1", 4723)
+        srv2_row, self.combo_appium2 = self._create_appium_url_row("服务 2", 4724)
+        srv3_row, self.combo_appium3 = self._create_appium_url_row("服务 3", 4725)
+        appium_urls_layout.addLayout(srv1_row)
+        appium_urls_layout.addLayout(srv2_row)
+        appium_urls_layout.addLayout(srv3_row)
+        self.appium_urls_container.setVisible(False)
+        body_layout.addWidget(self.appium_urls_container)
 
-        # 2. Appium 2 (接收端)
-        lbl_box2 = QHBoxLayout()
-        lbl_box2.addWidget(QLabel("APPIUM 2 地址 (接收端):"))
-        lbl_box2.addStretch()
-        btn_start_appium2 = QPushButton("启动")
-        btn_start_appium2.setProperty("class", "btn-mini")
-        btn_start_appium2.clicked.connect(lambda: self._trigger_start_appium(4724))
-        btn_detect_appium2 = QPushButton("探测")
-        btn_detect_appium2.setProperty("class", "btn-mini")
-        btn_detect_appium2.clicked.connect(lambda: self._detect_appium_port(self.combo_appium2, 4724))
-        lbl_box2.addWidget(btn_start_appium2)
-        lbl_box2.addWidget(btn_detect_appium2)
-        body_layout.addLayout(lbl_box2, 2, 0, 1, 2)
+        body_layout.addWidget(self._create_panel_divider())
 
-        self.combo_appium2 = QComboBox()
-        self.combo_appium2.setEditable(True)
-        self.combo_appium2.addItem(f"{self.lan_ip}:4724 (局域网本机)")
-        self.combo_appium2.addItem("127.0.0.1:4724 (本地)")
-        self.combo_appium2.currentTextChanged.connect(self._on_config_changed)
-        body_layout.addWidget(self.combo_appium2, 3, 0, 1, 2)
-
-        # 3. 第一部手机 UDID (发送端)
-        lbl_box_udid1 = QHBoxLayout()
-        lbl_box_udid1.addWidget(QLabel("第一部手机 UDID (发送端):"))
-        lbl_box_udid1.addStretch()
-        btn_detect_udid1 = QPushButton("检测真机")
-        btn_detect_udid1.setProperty("class", "btn-mini")
-        btn_detect_udid1.setStyleSheet("background-color: #059669; color: #ffffff; border-radius: 4px; font-weight: 700;")
-        btn_detect_udid1.clicked.connect(lambda: self._detect_single_device(1))
-        lbl_box_udid1.addWidget(btn_detect_udid1)
-        body_layout.addLayout(lbl_box_udid1, 4, 0, 1, 2)
-
-        self.combo_udid1 = QComboBox()
-        self.combo_udid1.setEditable(True)
-        self.combo_udid1.currentTextChanged.connect(self._on_config_changed)
-        body_layout.addWidget(self.combo_udid1, 5, 0, 1, 2)
-
-        # 互换按钮 (右对齐)
-        swap_box = QHBoxLayout()
-        swap_box.addStretch()
-        btn_swap = QPushButton("↑↓ 互换发送与接收手机")
-        btn_swap.setProperty("class", "btn-mini")
-        btn_swap.setStyleSheet("color: #2563eb; background: transparent; border: none; font-weight: 600;")
-        btn_swap.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_swap.clicked.connect(self._swap_devices)
-        swap_box.addWidget(btn_swap)
-        body_layout.addLayout(swap_box, 6, 0, 1, 2)
-
-        # 4. 第二部手机 UDID (接收端)
-        lbl_box_udid2 = QHBoxLayout()
-        lbl_box_udid2.addWidget(QLabel("第二部手机 UDID (接收端):"))
-        lbl_box_udid2.addStretch()
-        btn_detect_udid2 = QPushButton("检测真机")
-        btn_detect_udid2.setProperty("class", "btn-mini")
-        btn_detect_udid2.setStyleSheet("background-color: #059669; color: #ffffff; border-radius: 4px; font-weight: 700;")
-        btn_detect_udid2.clicked.connect(lambda: self._detect_single_device(2))
-        lbl_box_udid2.addWidget(btn_detect_udid2)
-        body_layout.addLayout(lbl_box_udid2, 7, 0, 1, 2)
-
-        self.combo_udid2 = QComboBox()
-        self.combo_udid2.setEditable(True)
-        self.combo_udid2.currentTextChanged.connect(self._on_config_changed)
-        body_layout.addWidget(self.combo_udid2, 8, 0, 1, 2)
-
-        # 5. 业务调试变量 (私聊 / 群聊) - 配备保存与清空操作按钮，支持全局记忆模式
+        # 4. 业务调试变量 (私聊 / 群聊)
         lbl_box_chat = QHBoxLayout()
-        lbl_box_chat.setSpacing(8)
-        lbl_box_chat.addWidget(QLabel("业务调试变量 (私聊 / 群聊):"))
+        lbl_box_chat.setContentsMargins(0, 0, 0, 0)
+        lbl_box_chat.setSpacing(6)
+        lbl_chat_title = QLabel("业务调试变量 (私聊 / 群聊)")
+        lbl_chat_title.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
+        lbl_box_chat.addWidget(lbl_chat_title)
         lbl_box_chat.addStretch()
 
         self.btn_save_chat = QPushButton("保存")
         self.btn_save_chat.setProperty("class", "btn-mini")
+        self.btn_save_chat.setFixedHeight(26)
         self.btn_save_chat.setToolTip("保存当前私聊用户与群聊名称，开启持久化记忆模式")
         self.btn_save_chat.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;
                 color: #ffffff;
                 border: 1px solid #1d4ed8;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 11px;
-                font-weight: 700;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
+                font-weight: 600;
             }
             QPushButton:hover {
                 background-color: #1d4ed8;
@@ -868,53 +1192,57 @@ class MobilePage(QWidget):
 
         self.btn_clear_chat = QPushButton("清空")
         self.btn_clear_chat.setProperty("class", "btn-mini")
+        self.btn_clear_chat.setFixedHeight(26)
         self.btn_clear_chat.setToolTip("清空输入框内容并同步重置持久化数据")
         self.btn_clear_chat.setStyleSheet("""
             QPushButton {
-                background-color: #f1f5f9;
+                background-color: #ffffff;
                 color: #64748b;
                 border: 1px solid #cbd5e1;
-                border-radius: 4px;
-                padding: 2px 10px;
-                font-size: 11px;
+                border-radius: 6px;
+                padding: 0 10px;
+                font-size: 11.5px;
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: #fee2e2;
+                background-color: #fef2f2;
                 border-color: #fca5a5;
-                color: #b91c1c;
+                color: #dc2626;
             }
             QPushButton:pressed {
-                background-color: #fecdd3;
+                background-color: #fee2e2;
             }
         """)
         self.btn_clear_chat.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_clear_chat.clicked.connect(self._clear_chat_vars)
 
         lbl_box_chat.addWidget(self.btn_save_chat)
-        lbl_box_chat.addSpacing(6)
         lbl_box_chat.addWidget(self.btn_clear_chat)
-        body_layout.addLayout(lbl_box_chat, 9, 0, 1, 2)
+        body_layout.addLayout(lbl_box_chat)
 
         chat_vars_row = QHBoxLayout()
+        chat_vars_row.setContentsMargins(0, 0, 0, 0)
+        chat_vars_row.setSpacing(6)
         self.edit_private_chat = QLineEdit()
+        self.edit_private_chat.setFixedHeight(30)
         self.edit_private_chat.setPlaceholderText("私聊用户 (如: test209-11)")
         self.edit_private_chat.textChanged.connect(self._on_config_changed)
         self.edit_private_chat.returnPressed.connect(self._save_chat_vars)
 
         self.edit_group_chat = QLineEdit()
+        self.edit_group_chat.setFixedHeight(30)
         self.edit_group_chat.setPlaceholderText("群聊名称 (如: 测试交流群)")
         self.edit_group_chat.textChanged.connect(self._on_config_changed)
         self.edit_group_chat.returnPressed.connect(self._save_chat_vars)
 
         chat_vars_row.addWidget(self.edit_private_chat)
         chat_vars_row.addWidget(self.edit_group_chat)
-        body_layout.addLayout(chat_vars_row, 10, 0, 1, 2)
+        body_layout.addLayout(chat_vars_row)
 
-        # 6. 调试模式
+        # 5. 调试模式
         self.chk_debug_mode = QCheckBox("🐞 调试模式 (用例失败保持现场)")
         self.chk_debug_mode.toggled.connect(self._on_config_changed)
-        body_layout.addWidget(self.chk_debug_mode, 11, 0, 1, 2)
+        body_layout.addWidget(self.chk_debug_mode)
 
         card_layout.addWidget(self.params_body)
         return self.params_card
@@ -987,13 +1315,14 @@ class MobilePage(QWidget):
 
         # 1. 填写 Web 回执
         btn_receipt = QPushButton("📝 填写 Web 回执")
+        btn_receipt.setFixedHeight(30)
         btn_receipt.setStyleSheet("""
             QPushButton {
                 background-color: #ecfdf5;
                 color: #059669;
                 border: 1px solid #a7f3d0;
                 border-radius: 6px;
-                padding: 6px 14px;
+                padding: 0 14px;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -1014,7 +1343,7 @@ class MobilePage(QWidget):
         self.combo_view_role = QComboBox()
         self.combo_view_role.addItem("精简视角", "business")
         self.combo_view_role.addItem("完整视角", "tech")
-        self.combo_view_role.setFixedWidth(132)
+        self.combo_view_role.setFixedSize(132, 30)
         self.combo_view_role.setStyleSheet("""
             QComboBox {
                 font-size: 12px;
@@ -1023,11 +1352,13 @@ class MobilePage(QWidget):
                 padding-right: 28px;
             }
         """)
+        self._apply_translucent_combo_popup(self.combo_view_role)
         self.combo_view_role.currentIndexChanged.connect(self._on_role_view_changed)
         header_row.addWidget(self.combo_view_role)
 
         # 3. 刷新报告 (纯白底 / 极速科技蓝文字与边框，超高对比清晰度)
         self.btn_refresh_report = QPushButton("🔄 刷新报告")
+        self.btn_refresh_report.setFixedHeight(30)
         self.btn_refresh_report.setToolTip("在应用内刷新 Allure 可视化报告")
         self.btn_refresh_report.setStyleSheet("""
             QPushButton {
@@ -1035,7 +1366,7 @@ class MobilePage(QWidget):
                 color: #2563eb;
                 border: 1.5px solid #2563eb;
                 border-radius: 6px;
-                padding: 6px 14px;
+                padding: 0 14px;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -1054,13 +1385,14 @@ class MobilePage(QWidget):
 
         # 4. 核心运行按钮 (实心科技蓝，白字高对比度)
         self.btn_run = QPushButton("🚀 运行选中")
+        self.btn_run.setFixedHeight(30)
         self.btn_run.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;
                 color: #ffffff;
                 border: 1px solid #1d4ed8;
                 border-radius: 6px;
-                padding: 6px 16px;
+                padding: 0 16px;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -1083,13 +1415,14 @@ class MobilePage(QWidget):
 
         # 5. 终止按钮 (霓虹红，启用实心红白字，禁用柔和灰字浅边框)
         self.btn_stop = QPushButton("⏹️ 终止")
+        self.btn_stop.setFixedHeight(30)
         self.btn_stop.setStyleSheet("""
             QPushButton {
                 background-color: #e11d48;
                 color: #ffffff;
                 border: 1px solid #be123c;
                 border-radius: 6px;
-                padding: 6px 14px;
+                padding: 0 14px;
                 font-size: 12px;
                 font-weight: 700;
             }
@@ -1100,7 +1433,7 @@ class MobilePage(QWidget):
                 background-color: #9f1239;
             }
             QPushButton:disabled {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 color: #94a3b8;
                 border: 1px solid #e2e8f0;
             }
@@ -1144,17 +1477,19 @@ class MobilePage(QWidget):
 
         header_row.addStretch()
 
-        # 日志检索胶囊工具框 (搜索输入、匹配统计、上/下导航键，锁定紧凑宽度避免多余留白)
+        # 日志检索胶囊工具框 (与右侧工具按钮严格等高 26px、6px 圆角)
         search_box = QFrame()
+        search_box.setObjectName("logSearchBox")
         search_box.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        search_box.setFixedHeight(26)
         search_box.setMaximumWidth(210)
         search_box.setStyleSheet("""
-            QFrame {
+            QFrame#logSearchBox {
                 background: #ffffff;
                 border: 1px solid #cbd5e1;
-                border-radius: 4px;
+                border-radius: 6px;
             }
-            QFrame:hover {
+            QFrame#logSearchBox:hover {
                 border-color: #3b82f6;
             }
         """)
@@ -1228,21 +1563,24 @@ class MobilePage(QWidget):
 
         header_row.addWidget(search_box)
 
-        # 自动滚屏胶囊按钮
+        # 自动滚屏胶囊按钮 (与终端工具栏统一 26px 高)
         self.btn_toggle_autoscroll = QPushButton("🟢 自动滚屏")
         self.btn_toggle_autoscroll.setProperty("class", "btn-mini")
+        self.btn_toggle_autoscroll.setFixedHeight(26)
         self.btn_toggle_autoscroll.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_autoscroll.clicked.connect(self._toggle_autoscroll)
         header_row.addWidget(self.btn_toggle_autoscroll)
 
         btn_copy = QPushButton("📋 复制日志")
         btn_copy.setProperty("class", "btn-mini")
+        btn_copy.setFixedHeight(26)
         btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_copy.clicked.connect(self._copy_logs)
         header_row.addWidget(btn_copy)
 
         btn_clear = QPushButton("清空终端")
         btn_clear.setProperty("class", "btn-mini")
+        btn_clear.setFixedHeight(26)
         btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_clear.clicked.connect(self.clear_console)
         header_row.addWidget(btn_clear)
@@ -1250,18 +1588,20 @@ class MobilePage(QWidget):
         # 终端折叠胶囊按键
         self.btn_collapse_terminal = QPushButton("▾ 收起")
         self.btn_collapse_terminal.setProperty("class", "btn-mini")
+        self.btn_collapse_terminal.setFixedHeight(26)
         self.btn_collapse_terminal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_collapse_terminal.clicked.connect(self.toggle_terminal_visibility)
         header_row.addWidget(self.btn_collapse_terminal)
 
         layout.addLayout(header_row)
 
-        # 极客黑底终端屏幕
+        # 纯白语义彩色日志终端
         self.console = QPlainTextEdit()
         self.console.setProperty("class", "console-log")
         self.console.setReadOnly(True)
         self.console.setMinimumHeight(40)
         self.console.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._console_highlighter = ConsoleLogHighlighter(self.console.document())
         self.console.setStyleSheet("""
             QScrollBar:horizontal {
                 border: none;
@@ -1415,12 +1755,18 @@ class MobilePage(QWidget):
         self._auto_scroll = bool(enabled)
         if self._auto_scroll:
             self.btn_toggle_autoscroll.setText("🟢 自动滚屏")
-            self.btn_toggle_autoscroll.setStyleSheet("background-color: #ecfdf5; color: #059669; font-weight: 700; border: 1px solid #a7f3d0; border-radius: 4px;")
+            self.btn_toggle_autoscroll.setStyleSheet(
+                "background-color: #ecfdf5; color: #059669; font-size: 11.5px; font-weight: 700; "
+                "border: 1px solid #a7f3d0; border-radius: 6px; padding: 0 10px;"
+            )
             self.btn_toggle_autoscroll.setToolTip("当前状态: 已开启向下自动滚屏 (新日志产生时自动向下滚动至最底部)")
             self._scroll_to_bottom()
         else:
             self.btn_toggle_autoscroll.setText("⚪ 滚屏暂停")
-            self.btn_toggle_autoscroll.setStyleSheet("background-color: #f1f5f9; color: #64748b; font-weight: 500; border: 1px solid #cbd5e1; border-radius: 4px;")
+            self.btn_toggle_autoscroll.setStyleSheet(
+                "background-color: #ffffff; color: #64748b; font-size: 11.5px; font-weight: 600; "
+                "border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px;"
+            )
             self.btn_toggle_autoscroll.setToolTip("当前状态: 已关闭向下自动滚屏 (可随意向上翻阅排查历史日志)")
 
     def _scroll_to_bottom(self):
@@ -1438,6 +1784,8 @@ class MobilePage(QWidget):
     # ==================== 5. 用例树构建与状态呈现 (1:1 复刻红框与红点) ====================
     def _create_tree_action_widget(self, text: str, btn_class: str, width: int, on_click) -> QWidget:
         container = QWidget()
+        container.setObjectName("treeActionWrap")
+        container.setStyleSheet("QWidget#treeActionWrap { background: transparent; border: none; }")
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 6, 0)
         layout.setSpacing(0)
@@ -1468,6 +1816,8 @@ class MobilePage(QWidget):
     def _create_file_node_actions(self, file_path: str, display_name: str) -> QWidget:
         """为二级文件节点创建【📄 文档】与【运行文件】双胶囊按钮组件"""
         container = QWidget()
+        container.setObjectName("treeActionWrap")
+        container.setStyleSheet("QWidget#treeActionWrap { background: transparent; border: none; }")
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 4, 0)
         layout.setSpacing(4)
@@ -1539,8 +1889,8 @@ class MobilePage(QWidget):
         doc_path = self._find_test_doc_path(file_path, display_name)
         if not doc_path or not doc_path.is_file():
             self.append_log(f"⚠ 未在 test_docs 目录下找到与【{display_name}】({file_path}) 对应的用例文档。")
-            QMessageBox.warning(
-                self, "未找到文档",
+            show_app_message(
+                self, "warning", "未找到文档",
                 f"未在 test_docs 目录中检索到与以下用例对应的说明文档：\n\n• 模块: {display_name}\n• 文件: {file_path}"
             )
             return
@@ -1905,39 +2255,192 @@ class MobilePage(QWidget):
         desktop_config.set("mobile", "params_collapsed", not new_visible)
         desktop_config.save()
 
-    def _reset_params(self):
-        self.combo_appium1.setEditText(f"{self.lan_ip}:4723 (局域网本机)")
-        self.combo_appium2.setEditText(f"{self.lan_ip}:4724 (局域网本机)")
-        self.combo_udid1.setEditText("nzwcvo9ls87hws7t")
-        self.combo_udid2.setEditText("3865BN02GU600000")
-        self.edit_private_chat.setText("")
-        self.edit_group_chat.setText("")
-        self.chk_debug_mode.setChecked(False)
-        self.combo_view_role.setCurrentIndex(0)
-        self._set_autoscroll_state(True)
-        desktop_config.set("mobile", "auto_scroll_log", True)
-        self.params_body.setVisible(True)
-        self.btn_toggle_collapse.setText("收起")
-        desktop_config.set("mobile", "params_collapsed", False)
+    def _toggle_appium_urls(self):
+        """展开/收起远程 Appium 服务地址区域（默认收起保持日常面板极简紧凑）"""
+        new_vis = not self.appium_urls_container.isVisible()
+        self.appium_urls_container.setVisible(new_vis)
+        self.btn_toggle_appium_urls.setText(
+            "▾ 远程 Appium 服务地址 (4723 / 4724 / 4725)"
+            if new_vis
+            else "▸ 远程 Appium 服务地址 (4723 / 4724 / 4725)"
+        )
+        desktop_config.set("mobile", "appium_urls_expanded", new_vis)
+        desktop_config.save()
+
+    def _get_known_device_platform(self, udid: str, raw_text: str = "") -> str:
+        """推断某 UDID 的在线平台：文本标注 > 当前在线扫描结果"""
+        from_txt = self._extract_platform_from_udid_text(raw_text)
+        if from_txt:
+            return from_txt
+        clean_u = self._extract_clean_udid(udid or raw_text)
+        if not clean_u:
+            return ""
+        return self._detected_device_platforms.get(clean_u, "")
+
+    def _get_slot_combos(self, slot_idx: int) -> Tuple[Optional[QComboBox], Optional[QComboBox]]:
+        return {
+            1: (self.combo_plat1, self.combo_udid1),
+            2: (self.combo_plat2, self.combo_udid2),
+            3: (self.combo_plat3, self.combo_udid3),
+        }.get(slot_idx, (None, None))
+
+    def _get_other_slot_udids(self, exclude_slot: int) -> Set[str]:
+        used: Set[str] = set()
+        for idx, cb_u in ((1, self.combo_udid1), (2, self.combo_udid2), (3, self.combo_udid3)):
+            if idx == exclude_slot:
+                continue
+            u = self._extract_clean_udid(cb_u.currentText())
+            if u:
+                used.add(u)
+        return used
+
+    def _rebuild_slot_udid_candidates(
+        self,
+        slot_idx: int,
+        prefer_auto_pick: bool = False,
+        used_udids: Optional[Set[str]] = None,
+    ) -> str:
+        """
+        重建指定槽位的 UDID 下拉候选：
+        仅展示【当前所选平台】真实在线 / 运行中的设备（不混入未运行的静态配置设备）。
+        返回该槽位最终保留/选中的纯净 UDID。
+        """
+        cb_p, cb_u = self._get_slot_combos(slot_idx)
+        if cb_p is None or cb_u is None:
+            return ""
+
+        slot_plat = self._normalize_platform_value(str(cb_p.currentData() or "android"))
+        raw_cur_text = cb_u.currentText()
+        cur_u = self._extract_clean_udid(raw_cur_text)
+
+        # 仅组装当前平台真实在线/运行中的设备（物理真机优先于模拟器）
+        candidates: List[Tuple[str, str]] = []  # [(udid, display_label)]
+        seen_udids: Set[str] = set()
+        for u, p, _is_real in self._scanned_devices:
+            if p == slot_plat and u not in seen_udids:
+                seen_udids.add(u)
+                candidates.append((u, f"{u} [在线]"))
+
+        label_by_udid = dict(candidates)
+        other_used = used_udids if used_udids is not None else self._get_other_slot_udids(slot_idx)
+
+        # 若当前值本身是该平台且未被前序槽位占用的在线设备则保留；否则仅自动分配未占用在线设备，避免双槽位重复绑定同一台真机
+        if cur_u in label_by_udid and cur_u not in other_used:
+            target_u = cur_u
+        else:
+            picked = next((u for u, _ in candidates if u not in other_used), None)
+            target_u = picked or ""
+
+        display_items = [lbl for _, lbl in candidates]
+
+        prev_loading = getattr(self, "_is_loading_config", False)
+        self._is_loading_config = True
+        try:
+            cb_u.clear()
+            cb_u.addItems(display_items)
+            if target_u:
+                cb_u.setEditText(label_by_udid.get(target_u, target_u))
+            else:
+                cb_u.setEditText("")
+        finally:
+            self._is_loading_config = prev_loading
+        return target_u
+
+    def _on_slot_platform_changed(self, slot_idx: int) -> None:
+        """某槽位切换平台下拉框时：立刻按新平台刷新该槽位在线 UDID 候选，并同步持久化与 devices.yaml"""
+        if getattr(self, "_is_loading_config", False):
+            return
+        self._rebuild_slot_udid_candidates(slot_idx, prefer_auto_pick=True)
         self._on_config_changed()
-        QMessageBox.information(self, "提示", "参数配置已恢复为默认值！")
+
+    def _on_udid_text_changed(self, slot_idx: int, raw_text: str):
+        """UDID 变化时：若手动贴入了属于他端的在线 UDID 则联动切平台并刷新候选，随后持久化"""
+        if getattr(self, "_is_loading_config", False):
+            return
+        detected_plat = self._get_known_device_platform(raw_text, raw_text)
+        if detected_plat:
+            plat_combo, _ = self._get_slot_combos(slot_idx)
+            if plat_combo is not None and str(plat_combo.currentData() or "") != detected_plat:
+                plat_combo.blockSignals(True)
+                self._set_combo_by_data(plat_combo, detected_plat)
+                plat_combo.blockSignals(False)
+                self._rebuild_slot_udid_candidates(slot_idx, prefer_auto_pick=False)
+        self._on_config_changed()
+
+    def _sync_globals_to_devices_yaml(self, log_change: bool = False) -> None:
+        """将控制台当前生效的环境与设备 1/2/3 平台原地保注释同步到 config/devices.yaml"""
+        env_val = str(self.combo_env.currentData() or "dev")
+        app_env_val = str(self.combo_app_env.currentData() or "prod")
+        plat1_val = str(self.combo_plat1.currentData() or "android")
+        plat2_val = str(self.combo_plat2.currentData() or plat1_val)
+        plat3_val = str(self.combo_plat3.currentData() or "harmonyos")
+        changed = sync_devices_yaml_globals(
+            current_env=env_val,
+            app_env=app_env_val,
+            current_platform=plat1_val,
+            receiver_platform=plat2_val,
+            device3_platform=plat3_val,
+        )
+        if changed and log_change:
+            self.append_log(
+                f"🔄 [配置同步] 已同步至 config/devices.yaml："
+                f"current_env={env_val}, app_env={app_env_val}, "
+                f"设备1={plat1_val}, 设备2={plat2_val}, 设备3={plat3_val}"
+            )
 
     # ==================== 6. 状态持久化 ====================
     def load_persisted_config(self):
         cfg = desktop_config.get_section("mobile")
-        current_host_os = "Win" if sys.platform == "win32" else ("Mac" if sys.platform == "darwin" else "Linux")
-        # 始终优先跟随当前宿主机真实操作系统，防止跨平台打包残留的 Win/Mac 配置误导
-        self.combo_os.setCurrentText(current_host_os)
-        
+        yaml_globals = read_devices_yaml_globals()
+
+        # 控制台优先，未配置时回退读取 config/devices.yaml（L4-L15）
+        env_val = (cfg.get("env") or "").strip().lower() or yaml_globals["current_env"]
+        app_env_val = (cfg.get("app_env") or "").strip().lower() or yaml_globals["app_env"]
+        plat1_val = self._normalize_platform_value(
+            (cfg.get("device1_platform") or "").strip() or yaml_globals["current_platform"]
+        )
+        plat2_val = self._normalize_platform_value(
+            (cfg.get("device2_platform") or "").strip()
+            or yaml_globals.get("receiver_platform")
+            or ("android" if plat1_val != "android" else "ios")
+        )
+        plat3_val = self._normalize_platform_value(
+            (cfg.get("device3_platform") or "").strip()
+            or yaml_globals.get("device3_platform")
+            or "harmonyos"
+        )
+
+        self._set_combo_by_data(self.combo_env, env_val)
+        self._set_combo_by_data(self.combo_app_env, app_env_val)
+        self._set_combo_by_data(self.combo_plat1, plat1_val)
+        self._set_combo_by_data(self.combo_plat2, plat2_val)
+        self._set_combo_by_data(self.combo_plat3, plat3_val)
+
         ap1 = cfg.get("remote_appium", f"{self.lan_ip}:4723 (局域网本机)")
         ap2 = cfg.get("remote_appium2", f"{self.lan_ip}:4724 (局域网本机)")
+        ap3 = cfg.get("remote_appium3", f"{self.lan_ip}:4725 (局域网本机)")
         self.combo_appium1.setEditText(ap1)
         self.combo_appium2.setEditText(ap2)
+        self.combo_appium3.setEditText(ap3)
 
-        u1 = cfg.get("remote_udid", "nzwcvo9ls87hws7t")
-        u2 = cfg.get("remote_udid2", "3865BN02GU600000")
+        # 启动阶段先恢复上次记录的 UDID，待异步在线真机扫描完成后自动按平台对齐在线列表
+        u1 = self._extract_clean_udid(cfg.get("remote_udid", ""))
+        u2 = self._extract_clean_udid(cfg.get("remote_udid2", ""))
+        u3 = self._extract_clean_udid(cfg.get("remote_udid3", ""))
         self.combo_udid1.setEditText(u1)
         self.combo_udid2.setEditText(u2)
+        self.combo_udid3.setEditText(u3)
+
+        urls_expanded = bool(cfg.get("appium_urls_expanded", False))
+        self.appium_urls_container.setVisible(urls_expanded)
+        self.btn_toggle_appium_urls.setText(
+            "▾ 远程 Appium 服务地址 (4723 / 4724 / 4725)"
+            if urls_expanded
+            else "▸ 远程 Appium 服务地址 (4723 / 4724 / 4725)"
+        )
+
+        # 将控制台优先的全局配置同步回 devices.yaml（保注释原地更新，保持双端一致）
+        self._sync_globals_to_devices_yaml(log_change=False)
 
         self.edit_private_chat.setText(cfg.get("private_chat_name", ""))
         self.edit_group_chat.setText(cfg.get("group_chat_name", ""))
@@ -2003,17 +2506,32 @@ class MobilePage(QWidget):
         if getattr(self, "_is_loading_config", False):
             return
         role = self.combo_view_role.currentData() or "business"
-        desktop_config.set("mobile", "os_type", self.combo_os.currentText())
+        env_val = str(self.combo_env.currentData() or "dev")
+        app_env_val = str(self.combo_app_env.currentData() or "prod")
+        plat1_val = str(self.combo_plat1.currentData() or "android")
+        plat2_val = str(self.combo_plat2.currentData() or "android")
+        plat3_val = str(self.combo_plat3.currentData() or "harmonyos")
+
+        desktop_config.set("mobile", "env", env_val)
+        desktop_config.set("mobile", "app_env", app_env_val)
+        desktop_config.set("mobile", "device1_platform", plat1_val)
+        desktop_config.set("mobile", "device2_platform", plat2_val)
+        desktop_config.set("mobile", "device3_platform", plat3_val)
         desktop_config.set("mobile", "remote_appium", self.combo_appium1.currentText().strip())
         desktop_config.set("mobile", "remote_appium2", self.combo_appium2.currentText().strip())
-        desktop_config.set("mobile", "remote_udid", self.combo_udid1.currentText().strip())
-        desktop_config.set("mobile", "remote_udid2", self.combo_udid2.currentText().strip())
+        desktop_config.set("mobile", "remote_appium3", self.combo_appium3.currentText().strip())
+        desktop_config.set("mobile", "remote_udid", self._extract_clean_udid(self.combo_udid1.currentText()))
+        desktop_config.set("mobile", "remote_udid2", self._extract_clean_udid(self.combo_udid2.currentText()))
+        desktop_config.set("mobile", "remote_udid3", self._extract_clean_udid(self.combo_udid3.currentText()))
         desktop_config.set("mobile", "private_chat_name", self.edit_private_chat.text().strip())
         desktop_config.set("mobile", "group_chat_name", self.edit_group_chat.text().strip())
         desktop_config.set("mobile", "debug_mode", self.chk_debug_mode.isChecked())
         desktop_config.set("mobile", "role", role)
         if hasattr(self, "allure_dashboard") and self.allure_dashboard:
             self.allure_dashboard.set_role_view(role)
+
+        # 控制台修改全局环境与主控平台时，原地同步回 config/devices.yaml
+        self._sync_globals_to_devices_yaml(log_change=True)
 
     def _save_chat_vars(self):
         """保存私聊和群聊变量至本地配置，确保再次启动后数据完整恢复（记忆模式）"""
@@ -2106,137 +2624,77 @@ class MobilePage(QWidget):
                 self.allure_dashboard._render_cases_detail_list()
         self.append_log("🔄 顶栏已完成全量设备、用例集与报告指标的实时同步！")
 
-    def auto_detect_devices(self):
-        details = DeviceManager.scan_connected_devices()
-        all_devs = details.get("all_devices", [])
-        
-        cfg = desktop_config.get_section("mobile")
-        d1 = cfg.get("remote_udid", "nzwcvo9ls87hws7t")
-        d2 = cfg.get("remote_udid2", "3865BN02GU600000")
+    def _scan_all_connected_devices(self) -> Dict[str, Any]:
+        """复用全局统一的三端在线真机探测（UI 审查器四级探测 + DeviceManager 合并去重）。"""
+        return scan_unified_connected_devices()
 
-        self.combo_udid1.clear()
-        self.combo_udid2.clear()
+    def _populate_device_combos_from_scan(self, details: Dict[str, Any], auto_assign: bool = False) -> None:
+        """
+        根据实时真机扫描结果按各槽位所选平台刷新 UDID 下拉候选：
+        - 每个槽位只展示【当前所选平台】真实在线 / 运行中的设备（不混入未启动的离线/静态设备）；
+        - 无论三台槽位选成同一端还是三端混选，均完整展示该端全部在线设备，绝不漏设备、不串端。
+        """
+        device_items: List[Dict[str, Any]] = details.get("device_items", [])
+        all_devs: List[str] = details.get("all_devices", [])
 
-        items = all_devs.copy()
-        for d in [d1, d2, "nzwcvo9ls87hws7t", "3865BN02GU600000", "QFF0219A11009305", "20a5fa17"]:
-            if d and d not in items:
-                items.append(d)
+        # 更新在线设备缓存（物理真机优先于模拟器）
+        plat_map: Dict[str, str] = {}
+        scanned_list: List[Tuple[str, str, bool]] = []
+        for item in sorted(device_items, key=lambda x: (0 if x.get("is_real") else 1)):
+            udid = (item.get("udid") or "").strip()
+            if not udid:
+                continue
+            norm_plat = self._normalize_platform_value(str(item.get("platform") or "android"))
+            plat_map[udid] = norm_plat
+            scanned_list.append((udid, norm_plat, bool(item.get("is_real", True))))
+        self._detected_device_platforms = plat_map
+        self._scanned_devices = scanned_list
 
-        self.combo_udid1.addItems(items)
-        self.combo_udid2.addItems(items)
-        self.combo_udid1.setEditText(d1)
-        self.combo_udid2.setEditText(d2)
+        # 按槽位顺序重建候选列表（已占用 UDID 自动避让，仅填充真实在线设备）
+        used_udids: Set[str] = set()
+        for slot_idx in (1, 2, 3):
+            chosen = self._rebuild_slot_udid_candidates(
+                slot_idx,
+                prefer_auto_pick=auto_assign,
+                used_udids=used_udids,
+            )
+            if chosen:
+                used_udids.add(chosen)
 
-        # 更新右上角设备在线药丸
-        online_count = len(all_devs) if all_devs else 1
+        # 更新右上角设备在线药丸（真实反映 0 台在线，不再伪造 1 台）
+        online_count = len(all_devs)
         if hasattr(self, 'top_status_pill'):
             self.top_status_pill.update_device_count(online_count)
-        else:
-            self.lbl_device_pill.setText(f"🟢 设备: {online_count} 台在线")
+        elif hasattr(self, 'lbl_device_pill'):
+            self.lbl_device_pill.setText(f"🟢 设备: {online_count} 台在线" if online_count else "⚪ 设备: 0 台在线")
 
-    def _detect_single_device(self, target_idx: int):
-        """
-        单端极速真机检测与自动绑定：
-        支持跨 Windows 与 macOS，深度检测 iOS (tidevice/idevice_id/xcrun)、
-        鸿蒙 HarmonyOS NEXT (hdc) 与 Android (adb) 物理硬件真机。
-        """
+    def auto_detect_devices(self):
+        details = self._scan_all_connected_devices()
+        self._populate_device_combos_from_scan(details, auto_assign=False)
+
+    def _refresh_all_real_devices(self):
+        """一键扫描当前连接的全部 iOS / Android / HarmonyOS 物理真机并按各槽位所选平台刷新候选"""
         self.append_log("--------------------------------------------------")
-        self.append_log(f"🔍 [检测真机] 正在深度扫描移动端物理真机 (iOS / 鸿蒙 / Android)...")
+        self.append_log("🔍 [刷新真机] 正在扫描当前连接的三端移动设备 (iOS / Android / HarmonyOS)...")
         QApplication.processEvents()
 
-        details = DeviceManager.scan_connected_devices()
+        details = self._scan_all_connected_devices()
         device_items = details.get("device_items", [])
-        real_list = details.get("real_devices", [])
-        all_list = details.get("all_devices", [])
-
-        # 建立设备 UDID 到属性的快速映射
-        dev_map = {item.get("udid"): item for item in device_items}
-
-        # 内存同步下拉选项
-        for udid in all_list:
-            if self.combo_udid1.findText(udid) == -1:
-                self.combo_udid1.addItem(udid)
-            if self.combo_udid2.findText(udid) == -1:
-                self.combo_udid2.addItem(udid)
-
-        # 同步更新顶部药丸计数
-        total_online = len(all_list)
-        if hasattr(self, 'top_status_pill'):
-            self.top_status_pill.update_device_count(total_online)
-        elif hasattr(self, 'lbl_device_pill'):
-            self.lbl_device_pill.setText(f"🟢 设备: {total_online} 台在线" if total_online else "⚪ 设备: 0 台在线")
-
-        if target_idx == 1:
-            if real_list:
-                chosen_udid = real_list[0]
-                item = dev_map.get(chosen_udid, {})
-                plat = item.get("platform", "移动端")
-                self.combo_udid1.setEditText(chosen_udid)
-                self.append_log(f"✅ [发送端] 成功识别并绑定 USB 物理真机 [{plat}]: {chosen_udid}")
-            elif all_list:
-                chosen_udid = all_list[0]
-                item = dev_map.get(chosen_udid, {})
-                plat = item.get("platform", "移动端")
-                self.combo_udid1.setEditText(chosen_udid)
-                self.append_log(f"ℹ️ [发送端] 暂无物理真机，已自动绑定在线设备 [{plat}]: {chosen_udid}")
-            else:
-                self.append_log("❌ [发送端] 未检测到任何物理真机或模拟器连接！")
-                QMessageBox.warning(self, "未检测到真机", "未检测到任何 USB 硬件真机！\n\n请确认：\n1. iOS 设备：已信任此电脑并在后台保持连接 (tidevice/Xcode)\n2. 鸿蒙设备：已开启开发者选项与 USB 调试 (hdc list targets)\n3. Android 设备：已开启 USB 调试 (adb devices)")
-        else:
-            if len(real_list) >= 2:
-                chosen_udid = real_list[1]
-                item = dev_map.get(chosen_udid, {})
-                plat = item.get("platform", "移动端")
-                self.combo_udid2.setEditText(chosen_udid)
-                self.append_log(f"✅ [接收端] 成功识别并绑定第 2 台物理真机 [{plat}]: {chosen_udid}")
-            elif real_list:
-                chosen_udid = real_list[0]
-                item = dev_map.get(chosen_udid, {})
-                plat = item.get("platform", "移动端")
-                self.combo_udid2.setEditText(chosen_udid)
-                self.append_log(f"ℹ️ [接收端] 仅检测到 1 台物理真机 [{plat}]，已同步绑定接收端: {chosen_udid}")
-            elif all_list:
-                target = all_list[1] if len(all_list) > 1 else all_list[0]
-                item = dev_map.get(target, {})
-                plat = item.get("platform", "移动端")
-                self.combo_udid2.setEditText(target)
-                self.append_log(f"ℹ️ [接收端] 暂无物理真机，已自动绑定在线设备 [{plat}]: {target}")
-            else:
-                self.append_log("❌ [接收端] 未检测到任何物理真机或模拟器连接！")
-                QMessageBox.warning(self, "未检测到真机", "未检测到任何 USB 硬件真机！\n\n请确认设备已通过数据线连接并开启开发者调试权限。")
-
-    def _swap_devices(self):
-        t = self.combo_udid1.currentText()
-        self.combo_udid1.setEditText(self.combo_udid2.currentText())
-        self.combo_udid2.setEditText(t)
+        self._populate_device_combos_from_scan(details, auto_assign=True)
         self._on_config_changed()
-        self.append_log(f"🔄 已对调：发送端[{self.combo_udid1.currentText()}] ⇄ 接收端[{self.combo_udid2.currentText()}]")
 
-    def _detect_appium_port(self, combo: QComboBox, default_port: int):
-        text = combo.currentText().strip()
-        port = default_port
-        if ":" in text:
-            try:
-                part = text.split(":")[1].split(" ")[0].strip()
-                port = int(part)
-            except Exception:
-                port = default_port
-        alive, url = DeviceManager.check_appium(port)
-        if alive:
-            combo.setEditText(f"{url} (服务在线)")
-            self.append_log(f"✅ Appium (端口 {port}) 探测成功，服务在线: {url}")
-        else:
-            self.append_log(f"⚠️ Appium (端口 {port}) 未响应，请确保 Appium 服务已启动。")
+        if not device_items:
+            self.append_log("⚠️ [刷新真机] 未检测到任何在线真机或模拟器，槽位已保持为空（运行时回退 devices.yaml）。")
+            return
 
-    def _trigger_start_appium(self, port: int):
-        from desktop_app.core.devices import start_appium_server
-        os_text = self.combo_os.currentText().lower()
-        os_type = "windows" if "win" in os_text else ("mac" if "mac" in os_text else "linux")
-        ok = start_appium_server(os_type=os_type, port=port)
-        if ok:
-            self.append_log(f"🚀 已向后台发送启动 Appium (端口 {port}) 信号...")
-        else:
-            self.append_log(f"⚠️ 启动 Appium 失败")
+        for item in device_items:
+            self.append_log(f"  • [{item.get('platform')}] {item.get('udid')} ({item.get('desc')})")
+        self.append_log(
+            f"✅ [刷新真机] 扫描完成，共发现 {len(device_items)} 台在线设备 | "
+            f"设备1=[{self.combo_plat1.currentText()}] {self._extract_clean_udid(self.combo_udid1.currentText()) or '未绑定'} | "
+            f"设备2=[{self.combo_plat2.currentText()}] {self._extract_clean_udid(self.combo_udid2.currentText()) or '未绑定'} | "
+            f"设备3=[{self.combo_plat3.currentText()}] {self._extract_clean_udid(self.combo_udid3.currentText()) or '未绑定'}"
+        )
 
     def _on_click_receipt(self):
         """弹出 1:1 像素级复刻的 Web 回执配置模态表单，并将数据实时同步保存与传参到底层"""
@@ -2262,8 +2720,8 @@ class MobilePage(QWidget):
                 self.edit_group_chat.setText(grp1)
 
             self.append_log(f"💾 Web 回执配置已成功保存更新！(已同步 {len(self.web_receipt_fields)} 项表单参数，执行时自动生效)")
-            QMessageBox.information(
-                self, "保存成功",
+            show_app_message(
+                self, "info", "保存成功",
                 f"💾 验收测试 Web 回执配置已保存更新！\n\n"
                 f"• 已同步 {len(self.web_receipt_fields)} 项回执字段；\n"
                 f"• 执行测试时将自动注入环境变量 WEB_RECEIPT_DATA 并传参到底层驱动与策略。"
@@ -2281,7 +2739,7 @@ class MobilePage(QWidget):
 
     def _run_target_node(self, target_nodeid: Optional[str], display_name: str):
         if self.worker and self.worker.isRunning():
-            QMessageBox.warning(self, "提示", "已有测试任务正在执行中，请先等待或终止！")
+            show_app_message(self, "warning", "提示", "已有测试任务正在执行中，请先等待或终止！")
             return
 
         # 若下半部分终端处于吸底折叠隐藏状态，执行测试时自动向上展开
@@ -2293,6 +2751,19 @@ class MobilePage(QWidget):
 
         ap1 = self.combo_appium1.currentText().split(" ")[0].strip()
         ap2 = self.combo_appium2.currentText().split(" ")[0].strip()
+        ap3 = self.combo_appium3.currentText().split(" ")[0].strip()
+
+        env_val = str(self.combo_env.currentData() or "dev")
+        app_env_val = str(self.combo_app_env.currentData() or "prod")
+        plat1_val = str(self.combo_plat1.currentData() or "android")
+        plat2_val = str(self.combo_plat2.currentData() or plat1_val)
+        plat3_val = str(self.combo_plat3.currentData() or "harmonyos")
+        u1_clean = self._extract_clean_udid(self.combo_udid1.currentText())
+        u2_clean = self._extract_clean_udid(self.combo_udid2.currentText())
+        u3_clean = self._extract_clean_udid(self.combo_udid3.currentText())
+
+        # 执行前保底同步一次全局环境到 devices.yaml，确保控制台优先且配置文件保持一致
+        self._sync_globals_to_devices_yaml(log_change=False)
 
         # 组装回执数据字典并序列化为 JSON 字符串，供底层 DriverFactory 与 ChatStrategy 动态读取
         receipt_dict = {
@@ -2304,16 +2775,22 @@ class MobilePage(QWidget):
 
         cfg = {
             "nodeid": target_nodeid,
+            "env": env_val,
+            "app_env": app_env_val,
+            "device1_platform": plat1_val,
+            "device2_platform": plat2_val,
+            "device3_platform": plat3_val,
             "remote_appium": ap1,
             "remote_appium2": ap2,
-            "remote_udid": self.combo_udid1.currentText().strip(),
-            "remote_udid2": self.combo_udid2.currentText().strip(),
+            "remote_appium3": ap3,
+            "remote_udid": u1_clean,
+            "remote_udid2": u2_clean,
+            "remote_udid3": u3_clean,
             "private_chat_name": self.edit_private_chat.text().strip(),
             "group_chat_name": self.edit_group_chat.text().strip(),
             "debug_mode": self.chk_debug_mode.isChecked(),
             "role": self.combo_view_role.currentData() or "business",
-            "env": "dev",
-            "web_receipt_data": receipt_json
+            "web_receipt_data": receipt_json,
         }
 
         self.btn_run.setEnabled(False)
@@ -2978,7 +3455,7 @@ class MobilePage(QWidget):
                     color: #ffffff;
                     border: 1px solid #059669;
                     border-radius: 6px;
-                    padding: 5px 12px;
+                    padding: 0 12px;
                     font-size: 12px;
                     font-weight: 600;
                 }
@@ -3001,7 +3478,7 @@ class MobilePage(QWidget):
                 color: #15803d;
                 border: 1px solid #bbf7d0;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
@@ -3050,11 +3527,11 @@ class MobilePage(QWidget):
             if self._appium_running:
                 self.btn_start_svc.setText("🟢 运行中")
                 self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=True))
-                self.btn_start_svc.setToolTip("Appium 服务正在运行 (4723/4724)，点击可补齐未启动端口")
+                self.btn_start_svc.setToolTip("Appium 服务正在运行 (4723/4724/4725)，点击可补齐未启动端口")
             else:
                 self.btn_start_svc.setText("▶ 启动服务")
                 self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
-                self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 端口)")
+                self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
 
     def _run_svc_background_task(
         self,
@@ -3106,7 +3583,7 @@ class MobilePage(QWidget):
         th.start()
 
     def _refresh_appium_svc_state_async(self) -> None:
-        """启动界面后静默探测一次 Appium 4723/4724 端口状态，同步【启动服务】按钮初始状态"""
+        """启动界面后静默探测一次 Appium 4723/4724/4725 端口状态，同步【启动服务】按钮初始状态"""
         if self._svc_action_busy:
             return
         if self._svc_probe_thread is not None and self._svc_probe_thread.isRunning():
@@ -3117,7 +3594,7 @@ class MobilePage(QWidget):
 
             def run(self) -> None:
                 alive = False
-                for port in (4723, 4724):
+                for port in (4723, 4724, 4725):
                     try:
                         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                             s.settimeout(0.15)
@@ -3183,14 +3660,15 @@ class MobilePage(QWidget):
             except Exception:
                 pass
 
-            # 若 4723 与 4724 均已在监听，则直接反馈运行中，避免重复叠起端口冲突进程
-            already_alive = [p for p in (4723, 4724) if self._probe_appium_port(p)[0]]
-            if len(already_alive) == 2:
-                emit_log("✅ [服务已运行] 端口 4723、4724 均已在线，无需重复启动。")
+            # 若 4723 / 4724 / 4725 均已在监听，则直接反馈运行中，避免重复叠起端口冲突进程
+            cluster_ports = (4723, 4724, 4725)
+            already_alive = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
+            if len(already_alive) == len(cluster_ports):
+                emit_log("✅ [服务已运行] 端口 4723、4724、4725 均已在线，无需重复启动。")
                 emit_log("==================================================")
                 return {"status": "already_running", "ports": already_alive}
 
-            ports_to_start = [p for p in (4723, 4724) if p not in already_alive]
+            ports_to_start = [p for p in cluster_ports if p not in already_alive]
             create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
             # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
@@ -3272,7 +3750,7 @@ class MobilePage(QWidget):
                 script_name = launch_file.name
                 emit_log(f"  • 启动脚本: {launch_file.name} ({launch_file.resolve()})")
                 emit_log(f"  • 运行模式: {mode_str}")
-                emit_log("  • 目标端口: 4723 (主设备), 4724 (从设备)")
+                emit_log("  • 目标端口: 4723 (设备1), 4724 (设备2), 4725 (设备3)")
 
                 try:
                     work_dir = str(launch_file.parent)
@@ -3293,14 +3771,14 @@ class MobilePage(QWidget):
                     emit_log("==================================================")
                     return {"status": "failed", "error": str(e)}
 
-            # 等待端口真正进入监听状态（最多 12 秒，双端口全部就绪立即提前返回）
-            emit_log("  ⏳ 正在等待 Appium 端口 (4723 / 4724) 初始化就绪...")
+            # 等待端口真正进入监听状态（最多 12 秒，三端口全部就绪立即提前返回）
+            emit_log("  ⏳ 正在等待 Appium 端口 (4723 / 4724 / 4725) 初始化就绪...")
             deadline = time.monotonic() + 12.0
             first_ready_at: Optional[float] = None
             ready_ports: List[int] = []
             while time.monotonic() < deadline and not is_stopped():
-                ready_ports = [p for p in (4723, 4724) if self._probe_appium_port(p)[0]]
-                if len(ready_ports) == 2:
+                ready_ports = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
+                if len(ready_ports) == len(cluster_ports):
                     break
                 if ready_ports and first_ready_at is None:
                     first_ready_at = time.monotonic()
@@ -3319,7 +3797,7 @@ class MobilePage(QWidget):
                     "logs_dir_name": logs_dir.name,
                 }
 
-            emit_log("⚠️ [启动超时] 12 秒内未检测到 4723/4724 端口监听，请查看 logs/appium_*.log 排查。")
+            emit_log("⚠️ [启动超时] 12 秒内未检测到 4723/4724/4725 端口监听，请查看 logs/appium_*.log 排查。")
             emit_log("==================================================")
             return {"status": "timeout", "logs_dir_name": logs_dir.name}
 
@@ -3333,7 +3811,7 @@ class MobilePage(QWidget):
                     "info",
                     "服务正在运行",
                     "Appium 服务集群已在运行中！\n"
-                    "• 在线端口: 4723 (主设备), 4724 (从设备)\n"
+                    "• 在线端口: 4723 (设备1), 4724 (设备2), 4725 (设备3)\n"
                     "• 无需重复启动，可直接执行自动化测试。",
                 )
             elif status == "started":
@@ -3346,7 +3824,7 @@ class MobilePage(QWidget):
                     f"{extra}"
                     f"• 运行模式: {res.get('mode_str', '')}\n"
                     f"• 在线端口: {ports_str}\n"
-                    f"• 日志目录: {res.get('logs_dir_name', 'logs')}/appium_4723.log, appium_4724.log",
+                    f"• 日志目录: {res.get('logs_dir_name', 'logs')}/appium_4723.log, appium_4724.log, appium_4725.log",
                 )
             elif status == "missing_env":
                 if self._show_styled_msg(
@@ -3361,7 +3839,7 @@ class MobilePage(QWidget):
                 self._show_styled_msg(
                     "warning",
                     "启动超时",
-                    f"已派发 Appium 启动命令，但 12 秒内未检测到 4723/4724 端口监听。\n"
+                    f"已派发 Appium 启动命令，但 12 秒内未检测到 4723/4724/4725 端口监听。\n"
                     f"• 请检查 {res.get('logs_dir_name', 'logs')}/appium_4723.log 排查原因，或稍后点击【🔍 检测服务】确认。",
                 )
             else:
@@ -3432,7 +3910,7 @@ class MobilePage(QWidget):
                     emit_log("==================================================")
                     return {"error": str(e)}
 
-            still_alive = any(self._probe_appium_port(p)[0] for p in (4723, 4724))
+            still_alive = any(self._probe_appium_port(p)[0] for p in (4723, 4724, 4725))
             if killed_pids:
                 ports_str = ", ".join(map(str, sorted(set(ports_closed))))
                 pids_str = ", ".join(sorted(killed_pids))
@@ -3471,7 +3949,7 @@ class MobilePage(QWidget):
     def _check_appium_and_devices(self):
         """
         检测服务与设备连接状态 (后台异步执行，跨平台 + 多端 Android / HarmonyOS / iOS 统一体检)：
-        1. 探测 Appium 服务监听状态 (4723 与 4724 端口) 并同步顶部【启动服务】运行态
+        1. 探测 Appium 服务监听状态 (4723 / 4724 / 4725 端口) 并同步顶部【启动服务】运行态
         2. 全面扫描移动设备连接 (Android ADB / 鸿蒙 HDC / iOS tidevice 与原生调试通道)
         3. 刷新顶部药丸计数并输出多端设备分布报告
         """
@@ -3484,13 +3962,13 @@ class MobilePage(QWidget):
         def _worker(emit_log: Any, _is_stopped: Any) -> Dict[str, Any]:
             emit_log("  [1/2] 正在探测 Appium 核心服务端口...")
             appium_status: Dict[int, Tuple[bool, str]] = {}
-            for port in (4723, 4724):
+            for port in (4723, 4724, 4725):
                 ok, desc = self._probe_appium_port(port)
                 appium_status[port] = (ok, desc)
                 emit_log(f"    • 端口 {port}: {desc}")
 
             emit_log("  [2/2] 正在深度检测移动硬件设备 (Android + 鸿蒙 + iOS)...")
-            details = DeviceManager.scan_connected_devices()
+            details = self._scan_all_connected_devices()
             return {"appium_status": appium_status, "details": details}
 
         def _on_done(res: Dict[str, Any]) -> None:
@@ -3515,20 +3993,8 @@ class MobilePage(QWidget):
             harmony_devs = [item for item in device_items if item.get("platform") == "HarmonyOS"]
             android_devs = [item for item in device_items if item.get("platform") == "Android"]
 
-            for udid in all_devices:
-                if self.combo_udid1.findText(udid) == -1:
-                    self.combo_udid1.addItem(udid)
-                if self.combo_udid2.findText(udid) == -1:
-                    self.combo_udid2.addItem(udid)
-
-            if real_devices:
-                self.combo_udid1.setEditText(real_devices[0])
-                if len(real_devices) > 1:
-                    self.combo_udid2.setEditText(real_devices[1])
-            elif all_devices:
-                self.combo_udid1.setEditText(all_devices[0])
-                if len(all_devices) > 1:
-                    self.combo_udid2.setEditText(all_devices[1])
+            self._populate_device_combos_from_scan(details, auto_assign=True)
+            self._on_config_changed()
 
             total_count = len(all_devices)
             if hasattr(self, "top_status_pill"):
@@ -3579,7 +4045,7 @@ class MobilePage(QWidget):
                 self._show_styled_msg(
                     "warning",
                     "服务未启动",
-                    f"移动设备已就绪，但 Appium 服务未启动 (4723/4724 离线)！\n"
+                    f"移动设备已就绪，但 Appium 服务未启动 (4723/4724/4725 离线)！\n"
                     f"【Appium 服务状态】\n{appium_report_str}\n\n"
                     f"{dev_report_str}\n\n"
                     f"💡 建议: 请点击【▶ 启动服务】按钮启动 Appium 集群。",
@@ -3614,59 +4080,10 @@ class MobilePage(QWidget):
         text: str,
         buttons: Optional[List[str]] = None,
     ) -> bool:
-        """
-        统一风格弹窗封装：优先使用与当前 UI 一致的圆角卡片弹窗 ModernMessageBox，
-        导入异常时自动回退标准 QMessageBox。
-        """
-        try:
-            from desktop_app.ui.harmony_native_inspector import ModernMessageBox
-            icon_map = {
-                "info": ModernMessageBox.IconInformation,
-                "warning": ModernMessageBox.IconWarning,
-                "critical": ModernMessageBox.IconCritical,
-                "question": ModernMessageBox.IconQuestion,
-            }
-            if kind == "question":
-                btn_list = buttons or ["立即安装", "取消"]
-                dlg = ModernMessageBox(
-                    title=title,
-                    text=text,
-                    icon_type=ModernMessageBox.IconQuestion,
-                    buttons=btn_list,
-                    parent=self,
-                    center_align=True,
-                )
-                res = dlg.exec()
-                return res == QDialog.DialogCode.Accepted or dlg.clicked_button == btn_list[0]
-            dlg = ModernMessageBox(
-                title=title,
-                text=text,
-                icon_type=icon_map.get(kind, ModernMessageBox.IconInformation),
-                buttons=buttons or ["确定"],
-                parent=self,
-                center_align=True,
-            )
-            dlg.exec()
-            return True
-        except Exception:
-            if kind == "question":
-                return (
-                    QMessageBox.question(
-                        self,
-                        title,
-                        text,
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                        QMessageBox.StandardButton.Yes,
-                    )
-                    == QMessageBox.StandardButton.Yes
-                )
-            if kind == "warning":
-                QMessageBox.warning(self, title, text)
-            elif kind == "critical":
-                QMessageBox.critical(self, title, text)
-            else:
-                QMessageBox.information(self, title, text)
-            return True
+        """统一风格弹窗封装：委托全应用公共圆角卡片弹窗 show_app_message。"""
+        if kind == "question" and buttons is None:
+            buttons = ["立即安装", "取消"]
+        return show_app_message(self, kind, title, text, buttons=buttons)
 
     @staticmethod
     def _probe_installed_appium_drivers(appium_bin: str) -> Tuple[str, set]:
@@ -3739,7 +4156,7 @@ class MobilePage(QWidget):
            并将实时下载/安装信息输出至控制台日志。
         """
         if getattr(self, "_env_installer_thread", None) and self._env_installer_thread.isRunning():
-            QMessageBox.information(self, "正在安装", "环境安装任务正在后台运行中，请查看右侧控制台日志。")
+            show_app_message(self, "info", "正在安装", "环境安装任务正在后台运行中，请查看右侧控制台日志。")
             return
 
         try:
@@ -4045,18 +4462,41 @@ class MobilePage(QWidget):
         is_frozen = getattr(sys, "frozen", False)
         py_bin = SmartPathResolver.discover_python_runtime().get("executable") or sys.executable
 
+        # 优先取控制台各槽位中选为 iOS 的第一台有效 UDID，避免多 iOS 同插时串设备
+        target_ios_udid = ""
+        for cb_p, cb_u in (
+            (self.combo_plat1, self.combo_udid1),
+            (self.combo_plat2, self.combo_udid2),
+            (self.combo_plat3, self.combo_udid3),
+        ):
+            if str(cb_p.currentData() or "") == "ios":
+                u_val = self._extract_clean_udid(cb_u.currentText())
+                if u_val:
+                    target_ios_udid = u_val
+                    break
+        u_args = ["-u", target_ios_udid] if target_ios_udid else []
+        pmd3_u_args = ["--udid", target_ios_udid] if target_ios_udid else []
+
         if is_frozen:
             # 打包运行态：sys.executable 自动指向当前 .app / .exe 真实可执行路径
-            relay_cmd = [sys.executable, "--internal-tidevice", "relay", "8100", "8100"]
-            applist_cmd = [sys.executable, "--internal-tidevice", "applist"]
-            mount_cmd = [sys.executable, "--internal-pmd3", "mounter", "auto-mount"]
+            relay_cmd = [sys.executable, "--internal-tidevice", *u_args, "relay", "8100", "8100"]
+            applist_cmd = [sys.executable, "--internal-tidevice", *u_args, "applist"]
+            mount_cmd = [sys.executable, "--internal-pmd3", "mounter", "auto-mount", *pmd3_u_args]
             pmd3_prefix = [sys.executable, "--internal-pmd3"]
         else:
             tools = SmartPathResolver.discover_mobile_toolchain()
             tidevice_bin = tools.get("tidevice") or shutil.which("tidevice")
-            relay_cmd = [tidevice_bin, "relay", "8100", "8100"] if tidevice_bin else [py_bin, "-u", "-m", "tidevice", "relay", "8100", "8100"]
-            applist_cmd = [tidevice_bin, "applist"] if tidevice_bin else [py_bin, "-u", "-m", "tidevice", "applist"]
-            mount_cmd = [py_bin, "-u", "-m", "pymobiledevice3", "mounter", "auto-mount"]
+            relay_cmd = (
+                [tidevice_bin, *u_args, "relay", "8100", "8100"]
+                if tidevice_bin
+                else [py_bin, "-u", "-m", "tidevice", *u_args, "relay", "8100", "8100"]
+            )
+            applist_cmd = (
+                [tidevice_bin, *u_args, "applist"]
+                if tidevice_bin
+                else [py_bin, "-u", "-m", "tidevice", *u_args, "applist"]
+            )
+            mount_cmd = [py_bin, "-u", "-m", "pymobiledevice3", "mounter", "auto-mount", *pmd3_u_args]
             pmd3_prefix = [py_bin, "-u", "-m", "pymobiledevice3"]
 
         self.btn_start_wda.setText("⏳ WDA 启动中 (点击停止)")

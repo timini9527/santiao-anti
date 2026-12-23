@@ -30,7 +30,7 @@ class WebReceiptDialog(QDialog):
         self.setWindowTitle("填写测试结果 Web 回执")
         self.resize(540, 500)
         self.setMinimumSize(480, 420)
-        
+
         # 深度复制一份原始数据，防止用户点击取消时污染原数据
         self.fields_data = [dict(f) for f in current_fields] if current_fields else [
             {"key": "设备1", "val": ""},
@@ -39,7 +39,7 @@ class WebReceiptDialog(QDialog):
             {"key": "群聊名称1", "val": ""},
             {"key": "群聊名称2", "val": ""},
         ]
-        
+
         self.row_widgets: List[Tuple[QLineEdit, QLineEdit, QWidget]] = []
         self.init_ui()
 
@@ -86,7 +86,7 @@ class WebReceiptDialog(QDialog):
             }
             QScrollBar:vertical {
                 border: none;
-                background: #f8fafc;
+                background: transparent;
                 width: 6px;
                 border-radius: 3px;
             }
@@ -100,7 +100,8 @@ class WebReceiptDialog(QDialog):
         """)
 
         self.rows_container = QWidget()
-        self.rows_container.setStyleSheet("background: transparent;")
+        self.rows_container.setObjectName("receiptRowsContainer")
+        self.rows_container.setStyleSheet("QWidget#receiptRowsContainer { background: transparent; }")
         self.rows_layout = QVBoxLayout(self.rows_container)
         self.rows_layout.setContentsMargins(0, 0, 6, 0)
         self.rows_layout.setSpacing(10)
@@ -166,12 +167,12 @@ class WebReceiptDialog(QDialog):
         btn_add_user.clicked.connect(self._on_add_user)
         btn_bar.addWidget(btn_add_user)
 
-        # 4.3 + 增加普通项 (浅灰底)
+        # 4.3 + 增加普通项 (纯白底)
         btn_add_custom = QPushButton("＋ 增加普通项")
         btn_add_custom.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_add_custom.setStyleSheet("""
             QPushButton {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 color: #475569;
                 border: 1px solid #e2e8f0;
                 border-radius: 6px;
@@ -249,6 +250,8 @@ class WebReceiptDialog(QDialog):
     def _add_row_ui(self, key_text: str = "", val_text: str = ""):
         """动态增加单条键值对表单行"""
         row_widget = QWidget()
+        row_widget.setObjectName("receiptRow")
+        row_widget.setStyleSheet("QWidget#receiptRow { background: transparent; }")
         row_layout = QHBoxLayout(row_widget)
         row_layout.setContentsMargins(0, 0, 0, 0)
         row_layout.setSpacing(10)

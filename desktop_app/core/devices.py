@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """桌面端跨平台设备探测与 Appium 服务管理模块。"""
+import asyncio
 import logging
 import os
 import re
@@ -49,11 +50,6 @@ def detect_appium_status(port: int = 4723) -> str:
     except Exception:
         pass
     return ""
-
-
-def get_configured_devices() -> Tuple[str, str]:
-    """返回控制台默认绑定的双机设备 UDID（发送端, 接收端）。"""
-    return "QFF0219A11009305", "20a5fa17"
 
 
 def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
@@ -119,12 +115,14 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
     except Exception as e:
         logger.warning(f"内嵌 tidevice.Usbmux iOS 设备探测异常: {e}")
 
-    # 3.2 次选：内嵌 pymobiledevice3.usbmux 探测
+    # 3.2 次选：内嵌 pymobiledevice3.usbmux 探测（兼容新版 async list_devices 协程）
     if not ios_udids_seen:
         try:
             from pymobiledevice3 import usbmux as pmd_usbmux
 
-            for dev in pmd_usbmux.list_devices():
+            raw_res = pmd_usbmux.list_devices()
+            pmd_devs = asyncio.run(raw_res) if asyncio.iscoroutine(raw_res) else raw_res
+            for dev in pmd_devs or []:
                 udid = getattr(dev, "serial", "").strip()
                 if udid and udid not in ios_udids_seen:
                     ios_udids_seen.add(udid)
@@ -132,20 +130,26 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
         except Exception as e:
             logger.warning(f"内嵌 pymobiledevice3 iOS 设备探测异常: {e}")
 
-    # 3.3 备选：外部 tidevice / idevice_id CLI 探测
+    # 3.3 备选：内置 --internal-tidevice / 外部 tidevice / idevice_id CLI 探测
     if not ios_udids_seen:
-        tidevice_bin = toolchain.get("tidevice") or shutil.which("tidevice")
-        if tidevice_bin:
+        td_cmd = None
+        if getattr(sys, "frozen", False):
+            td_cmd = [sys.executable, "--internal-tidevice", "list"]
+        else:
+            tidevice_bin = toolchain.get("tidevice") or shutil.which("tidevice")
+            if tidevice_bin:
+                td_cmd = [tidevice_bin, "list"]
+        if td_cmd:
             try:
-                out = subprocess.check_output([tidevice_bin, "list"], timeout=4, creationflags=no_window).decode(
+                out = subprocess.check_output(td_cmd, timeout=4, creationflags=no_window).decode(
                     "utf-8", errors="ignore"
                 )
-                for line in out.strip().split("\n")[1:]:
+                for line in out.strip().split("\n"):
                     parts = line.split()
-                    if parts:
+                    if parts and "udid" not in parts[0].lower():
                         udid = parts[0].strip()
                         if (
-                            len(udid) >= 24
+                            len(udid) >= 20
                             and all(c in "0123456789abcdefABCDEF-" for c in udid)
                             and udid not in ios_udids_seen
                         ):
@@ -153,6 +157,35 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
                             raw_devices.append((udid, "iOS", True))
             except Exception as e:
                 logger.warning(f"tidevice CLI iOS 设备探测异常: {e}")
+
+    # 3.3.5 Windows 原生 USB PnP 注册表兜底（VID_05AC&PID_12A8，与 UI 审查器对齐）
+    if not ios_udids_seen and sys.platform == "win32":
+        try:
+            import ctypes
+            import winreg
+            from ctypes import wintypes
+
+            cfgmgr32 = ctypes.windll.cfgmgr32
+            base_key = r"SYSTEM\CurrentControlSet\Enum\USB\VID_05AC" + "&PID_12A8"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base_key) as k:
+                idx = 0
+                while True:
+                    try:
+                        sub = winreg.EnumKey(k, idx)
+                        idx += 1
+                    except OSError:
+                        break
+                    raw_id = sub.strip()
+                    devnode = wintypes.DWORD()
+                    instance_id = f"USB\\VID_05AC&PID_12A8\\{raw_id}"
+                    if cfgmgr32.CM_Locate_DevNodeW(ctypes.byref(devnode), instance_id, 0) != 0:
+                        continue
+                    udid = f"{raw_id[:8]}-{raw_id[8:]}" if len(raw_id) == 24 and "-" not in raw_id else raw_id
+                    if len(udid) >= 20 and udid not in ios_udids_seen:
+                        ios_udids_seen.add(udid)
+                        raw_devices.append((udid, "iOS", True))
+        except Exception as e:
+            logger.warning(f"Win32 PnP iOS 设备探测异常: {e}")
 
     if not ios_udids_seen:
         idevice_bin = toolchain.get("idevice_id") or shutil.which("idevice_id")
@@ -235,13 +268,11 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
 def detect_device_details() -> Dict[str, Any]:
     """获取详细的设备列表及 USB 物理真机/模拟器分类信息。"""
     raw_devices = detect_raw_connected_devices()
-    default_sender, default_receiver = get_configured_devices()
 
     real_devices: List[str] = []
     emulator_devices: List[str] = []
     all_devices: List[str] = []
     device_items: List[Dict[str, Any]] = []
-    legacy_devices: List[str] = []
 
     for udid, platform, is_real in raw_devices:
         all_devices.append(udid)
@@ -260,56 +291,10 @@ def detect_device_details() -> Dict[str, Any]:
                 "platform": platform,
             }
         )
-        legacy_devices.append(f"{udid} ({'USB真机' if is_real else '模拟器'})")
 
     return {
         "real_devices": real_devices,
         "emulator_devices": emulator_devices,
         "all_devices": all_devices,
         "device_items": device_items,
-        "legacy_devices": legacy_devices,
-        "sender_default": default_sender,
-        "receiver_default": default_receiver,
     }
-
-
-def detect_connected_devices() -> List[str]:
-    """返回格式化后的设备描述列表，物理真机优先排列。"""
-    details = detect_device_details()
-    return details["legacy_devices"]
-
-
-def start_appium_server(os_type: str = "windows", port: int = 4723) -> bool:
-    """在后台拉起 Appium 服务并监听 0.0.0.0。"""
-    try:
-        if os_type == "windows":
-            if port == 4723:
-                subprocess.Popen(["cmd.exe", "/c", "start", "appium", "-a", "0.0.0.0"])
-            else:
-                subprocess.Popen(["cmd.exe", "/c", "start", "appium", "-p", str(port), "-a", "0.0.0.0"])
-        elif os_type == "mac":
-            if port == 4723:
-                subprocess.Popen(["osascript", "-e", 'tell application "Terminal" to do script "appium -a 0.0.0.0"'])
-            else:
-                subprocess.Popen(
-                    ["osascript", "-e", f'tell application "Terminal" to do script "appium -p {port} -a 0.0.0.0"']
-                )
-        else:
-            if port == 4723:
-                subprocess.Popen(
-                    ["appium", "-a", "0.0.0.0"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            else:
-                subprocess.Popen(
-                    ["appium", "-p", str(port), "-a", "0.0.0.0"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-        return True
-    except Exception as e:
-        logger.error(f"启动 Appium 服务失败: {e}")
-        return False

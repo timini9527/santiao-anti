@@ -91,8 +91,6 @@ class ModernMessageBox(QDialog):
 
         self.card = QFrame(self)
         self.card.setObjectName("ModernMsgCard")
-        self.card.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
-        self.card.setAutoFillBackground(True)
         self.card.setStyleSheet("""
             QFrame#ModernMsgCard {
                 background-color: #ffffff;
@@ -103,7 +101,7 @@ class ModernMessageBox(QDialog):
 
         shadow = QGraphicsDropShadowEffect(self.card)
         shadow.setBlurRadius(24)
-        shadow.setColor(QColor(15, 23, 42, 50))
+        shadow.setColor(QColor(15, 23, 42, 46))
         shadow.setOffset(0, 6)
         self.card.setGraphicsEffect(shadow)
 
@@ -113,10 +111,10 @@ class ModernMessageBox(QDialog):
 
         # 顶部标题栏
         title_bar = QWidget(self.card)
+        title_bar.setObjectName("modernMsgTitleBar")
         title_bar.setFixedHeight(44)
-        title_bar.setAutoFillBackground(True)
         title_bar.setStyleSheet("""
-            QWidget {
+            QWidget#modernMsgTitleBar {
                 background-color: #ffffff;
                 border-top-left-radius: 12px;
                 border-top-right-radius: 12px;
@@ -135,12 +133,12 @@ class ModernMessageBox(QDialog):
             self.IconQuestion: "❓",
         }
         lbl_title_icon.setText(title_icon_map.get(self.icon_type, "💡"))
-        lbl_title_icon.setStyleSheet("font-size: 14px; background-color: #ffffff; border: none;")
+        lbl_title_icon.setStyleSheet("font-size: 14px; background: transparent; border: none;")
         title_layout.addWidget(lbl_title_icon)
 
         lbl_title = QLabel(title)
         lbl_title.setStyleSheet(
-            "font-size: 13px; font-weight: bold; color: #0f172a; background-color: #ffffff; border: none;"
+            "font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;"
         )
         title_layout.addWidget(lbl_title, 1)
 
@@ -149,7 +147,7 @@ class ModernMessageBox(QDialog):
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setStyleSheet("""
             QPushButton {
-                background-color: #ffffff;
+                background-color: transparent;
                 border: none;
                 border-radius: 4px;
                 color: #94a3b8;
@@ -167,135 +165,109 @@ class ModernMessageBox(QDialog):
 
         # 中间内容区
         content_widget = QWidget(self.card)
-        content_widget.setAutoFillBackground(True)
-        content_widget.setStyleSheet("background-color: #ffffff; border: none;")
+        content_widget.setObjectName("modernMsgContent")
+        content_widget.setStyleSheet("QWidget#modernMsgContent { background-color: #ffffff; border: none; }")
 
         lines = text.strip().split("\n", 1)
         headline = lines[0]
         detail = lines[1].strip() if len(lines) > 1 else ""
 
         badge = QLabel()
-        badge.setFixedSize(46, 46)
+        badge.setFixedSize(38, 38)
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if self.icon_type == self.IconCritical:
             badge.setText("✕")
             badge.setStyleSheet(
-                "background-color: #fee2e2; color: #dc2626; font-size: 20px; font-weight: 900; "
-                "border-radius: 23px; border: 1px solid #fecaca;"
+                "background-color: #fee2e2; color: #dc2626; font-size: 17px; font-weight: 900; "
+                "border-radius: 19px; border: 1px solid #fecaca;"
             )
         elif self.icon_type == self.IconWarning:
             badge.setText("!")
             badge.setStyleSheet(
-                "background-color: #fef3c7; color: #d97706; font-size: 22px; font-weight: 900; "
-                "border-radius: 23px; border: 1px solid #fde68a;"
+                "background-color: #fef3c7; color: #d97706; font-size: 18px; font-weight: 900; "
+                "border-radius: 19px; border: 1px solid #fde68a;"
             )
         elif self.icon_type == self.IconQuestion:
             badge.setText("?")
             badge.setStyleSheet(
-                "background-color: #e0f2fe; color: #0284c7; font-size: 22px; font-weight: 900; "
-                "border-radius: 23px; border: 1px solid #bae6fd;"
+                "background-color: #eff6ff; color: #2563eb; font-size: 18px; font-weight: 900; "
+                "border-radius: 19px; border: 1px solid #bfdbfe;"
             )
         else:
             badge.setText("ℹ")
             badge.setStyleSheet(
-                "background-color: #e0f2fe; color: #0284c7; font-size: 20px; font-weight: 900; "
-                "border-radius: 23px; border: 1px solid #bae6fd;"
+                "background-color: #eff6ff; color: #2563eb; font-size: 17px; font-weight: 900; "
+                "border-radius: 19px; border: 1px solid #bfdbfe;"
             )
 
-        if self.center_align:
-            content_layout = QVBoxLayout(content_widget)
-            content_layout.setContentsMargins(20, 16, 20, 16)
-            content_layout.setSpacing(12)
+        content_layout = QVBoxLayout(content_widget)
+        content_layout.setContentsMargins(20, 16, 20, 16)
+        content_layout.setSpacing(12)
 
-            badge.setFixedSize(38, 38)
-            badge.setStyleSheet(
-                badge.styleSheet()
-                .replace("border-radius: 23px", "border-radius: 19px")
-                .replace("font-size: 22px", "font-size: 18px")
-                .replace("font-size: 20px", "font-size: 17px")
-            )
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(12)
+        header_row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
 
-            header_row = QHBoxLayout()
-            header_row.setContentsMargins(0, 0, 0, 0)
-            header_row.setSpacing(12)
-            header_row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        lbl_head = QLabel(headline)
+        lbl_head.setWordWrap(True)
+        lbl_head.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        lbl_head.setStyleSheet(
+            "color: #0f172a; font-size: 14px; font-weight: 600; line-height: 1.45; background: transparent; border: none;"
+        )
+        lbl_head.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        header_row.addWidget(lbl_head, 1)
+        content_layout.addLayout(header_row)
 
-            lbl_head = QLabel(headline)
-            lbl_head.setWordWrap(True)
-            lbl_head.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            lbl_head.setStyleSheet(
-                "color: #0f172a; font-size: 14px; font-weight: 600; line-height: 1.45; background-color: #ffffff;"
-            )
-            lbl_head.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            header_row.addWidget(lbl_head, 1)
-            content_layout.addLayout(header_row)
-
-            if detail:
+        if detail:
+            is_long_detail = len(detail) > 600 or detail.count("\n") > 14
+            if is_long_detail:
+                txt_detail = QPlainTextEdit()
+                txt_detail.setReadOnly(True)
+                txt_detail.setPlainText(detail)
+                txt_detail.setStyleSheet("""
+                    QPlainTextEdit {
+                        background-color: #ffffff;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 8px;
+                        color: #334155;
+                        font-size: 12px;
+                        font-family: Consolas, 'Microsoft YaHei UI', monospace;
+                        padding: 10px 12px;
+                    }
+                """)
+                txt_detail.setMaximumHeight(200)
+                txt_detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                content_layout.addWidget(txt_detail)
+            else:
                 lbl_detail = QLabel(detail)
                 lbl_detail.setWordWrap(True)
                 lbl_detail.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
                 lbl_detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 lbl_detail.setStyleSheet("""
                     QLabel {
-                        background-color: #f8fafc;
+                        background-color: #ffffff;
                         border: 1px solid #e2e8f0;
                         border-radius: 8px;
                         color: #334155;
                         font-size: 12.5px;
-                        font-family: 'Microsoft YaHei UI', Consolas, sans-serif;
+                        font-family: 'Microsoft YaHei UI', 'Segoe UI', Consolas, sans-serif;
                         line-height: 1.65;
                         padding: 12px 14px;
                     }
                 """)
                 lbl_detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 content_layout.addWidget(lbl_detail)
-        else:
-            content_layout = QHBoxLayout(content_widget)
-            content_layout.setContentsMargins(20, 18, 20, 16)
-            content_layout.setSpacing(16)
-            content_layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignTop)
-
-            right_layout = QVBoxLayout()
-            right_layout.setContentsMargins(0, 0, 0, 0)
-            right_layout.setSpacing(8)
-
-            lbl_head = QLabel(headline)
-            lbl_head.setWordWrap(True)
-            lbl_head.setStyleSheet(
-                "color: #0f172a; font-size: 14px; font-weight: 600; line-height: 1.4; background-color: #ffffff;"
-            )
-            lbl_head.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            right_layout.addWidget(lbl_head)
-
-            if detail:
-                txt_detail = QPlainTextEdit()
-                txt_detail.setReadOnly(True)
-                txt_detail.setPlainText(detail)
-                txt_detail.setStyleSheet("""
-                    QPlainTextEdit {
-                        background-color: #f8fafc;
-                        border: 1px solid #e2e8f0;
-                        border-radius: 6px;
-                        color: #334155;
-                        font-size: 12px;
-                        font-family: Consolas, 'Courier New', monospace;
-                        padding: 8px;
-                    }
-                """)
-                txt_detail.setMaximumHeight(160)
-                txt_detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-                right_layout.addWidget(txt_detail)
-
-            content_layout.addLayout(right_layout, 1)
 
         card_layout.addWidget(content_widget, 1)
 
         # 底部按钮栏
         btn_bar = QWidget(self.card)
+        btn_bar.setObjectName("modernMsgBtnBar")
         btn_bar.setFixedHeight(54)
         btn_bar.setStyleSheet("""
-            QWidget {
-                background-color: #f8fafc;
+            QWidget#modernMsgBtnBar {
+                background-color: #ffffff;
                 border-bottom-left-radius: 12px;
                 border-bottom-right-radius: 12px;
                 border-top: 1px solid #f1f5f9;
@@ -306,24 +278,39 @@ class ModernMessageBox(QDialog):
         btn_layout.setSpacing(10)
         btn_layout.addStretch()
 
+        danger_labels = ("删除", "确认删除", "清空", "清空全部")
+        primary_labels = ("确定", "OK", "是", "Yes", "保存", "立即安装", "继续")
         for btn_text in self.buttons:
             btn = QPushButton(btn_text)
             btn.setFixedHeight(32)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            is_primary = btn_text in ("确定", "OK", "是", "Yes", "保存", "立即安装")
-            if is_primary:
+            if btn_text in danger_labels:
                 btn.setStyleSheet("""
                     QPushButton {
-                        background-color: #0284c7;
+                        background-color: #e11d48;
                         color: #ffffff;
                         border: none;
                         border-radius: 6px;
                         font-size: 12px;
-                        font-weight: 600;
+                        font-weight: 700;
                         padding: 0 18px;
                     }
-                    QPushButton:hover { background-color: #0369a1; }
-                    QPushButton:pressed { background-color: #075985; }
+                    QPushButton:hover { background-color: #be123c; }
+                    QPushButton:pressed { background-color: #9f1239; }
+                """)
+            elif btn_text in primary_labels:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: #2563eb;
+                        color: #ffffff;
+                        border: none;
+                        border-radius: 6px;
+                        font-size: 12px;
+                        font-weight: 700;
+                        padding: 0 18px;
+                    }
+                    QPushButton:hover { background-color: #1d4ed8; }
+                    QPushButton:pressed { background-color: #1e40af; }
                 """)
             else:
                 btn.setStyleSheet("""
@@ -333,7 +320,7 @@ class ModernMessageBox(QDialog):
                         border: 1px solid #cbd5e1;
                         border-radius: 6px;
                         font-size: 12px;
-                        font-weight: 500;
+                        font-weight: 600;
                         padding: 0 16px;
                     }
                     QPushButton:hover { background-color: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
@@ -341,19 +328,16 @@ class ModernMessageBox(QDialog):
             btn.clicked.connect(lambda checked=False, val=btn_text: self._on_btn_clicked(val))
             btn_layout.addWidget(btn)
 
-        if self.center_align:
-            btn_layout.addStretch()
-
         card_layout.addWidget(btn_bar)
         root_layout.addWidget(self.card)
 
-        self.setMinimumWidth(440)
-        self.setMaximumWidth(580)
+        self.setMinimumWidth(420)
+        self.setMaximumWidth(560)
         self.adjustSize()
 
     def _on_btn_clicked(self, val: str) -> None:
         self.clicked_button = val
-        if val in ("确定", "OK", "是", "Yes", "保存", "立即安装"):
+        if val in ("确定", "OK", "是", "Yes", "保存", "立即安装", "继续", "删除", "确认删除", "清空", "清空全部"):
             self.accept()
         else:
             self.reject()
@@ -473,15 +457,16 @@ class ModernInputDialog(QDialog):
         card_layout.setSpacing(0)
 
         title_bar = QWidget(card)
+        title_bar.setObjectName("modernInputTitleBar")
         title_bar.setFixedHeight(44)
         title_bar.setStyleSheet(
-            "background-color: #ffffff; border-top-left-radius: 12px; "
-            "border-top-right-radius: 12px; border-bottom: 1px solid #f1f5f9;"
+            "QWidget#modernInputTitleBar { background-color: #ffffff; border-top-left-radius: 12px; "
+            "border-top-right-radius: 12px; border-bottom: 1px solid #f1f5f9; }"
         )
         t_layout = QHBoxLayout(title_bar)
         t_layout.setContentsMargins(16, 0, 12, 0)
         lbl_t = QLabel(f"✏️ {title}")
-        lbl_t.setStyleSheet("font-size: 13px; font-weight: bold; color: #0f172a;")
+        lbl_t.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;")
         t_layout.addWidget(lbl_t, 1)
 
         btn_close = QPushButton("✕")
@@ -496,13 +481,14 @@ class ModernInputDialog(QDialog):
         card_layout.addWidget(title_bar)
 
         body = QWidget(card)
-        body.setStyleSheet("background-color: #ffffff;")
+        body.setObjectName("modernInputBody")
+        body.setStyleSheet("QWidget#modernInputBody { background-color: #ffffff; }")
         b_layout = QVBoxLayout(body)
         b_layout.setContentsMargins(20, 18, 20, 18)
         b_layout.setSpacing(10)
 
         lbl_prompt = QLabel(label)
-        lbl_prompt.setStyleSheet("font-size: 13px; color: #334155; font-weight: 500;")
+        lbl_prompt.setStyleSheet("font-size: 13px; color: #334155; font-weight: 500; background: transparent; border: none;")
         b_layout.addWidget(lbl_prompt)
 
         self.edit_input = QLineEdit(default_text)
@@ -517,7 +503,7 @@ class ModernInputDialog(QDialog):
                 font-size: 13px;
             }
             QLineEdit:focus {
-                border-color: #0284c7;
+                border-color: #2563eb;
             }
         """)
         self.edit_input.returnPressed.connect(self.accept)
@@ -525,10 +511,11 @@ class ModernInputDialog(QDialog):
         card_layout.addWidget(body)
 
         btn_bar = QWidget(card)
+        btn_bar.setObjectName("modernInputBtnBar")
         btn_bar.setFixedHeight(52)
         btn_bar.setStyleSheet(
-            "background-color: #f8fafc; border-bottom-left-radius: 12px; "
-            "border-bottom-right-radius: 12px; border-top: 1px solid #f1f5f9;"
+            "QWidget#modernInputBtnBar { background-color: #ffffff; border-bottom-left-radius: 12px; "
+            "border-bottom-right-radius: 12px; border-top: 1px solid #f1f5f9; }"
         )
         btn_layout = QHBoxLayout(btn_bar)
         btn_layout.setContentsMargins(16, 0, 20, 0)
@@ -537,20 +524,23 @@ class ModernInputDialog(QDialog):
 
         btn_cancel = QPushButton("取消")
         btn_cancel.setFixedHeight(32)
+        btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_cancel.setStyleSheet(
             "QPushButton { background: #ffffff; color: #475569; border: 1px solid #cbd5e1; "
-            "border-radius: 6px; padding: 0 16px; font-size: 12px; } "
-            "QPushButton:hover { background: #f1f5f9; }"
+            "border-radius: 6px; padding: 0 16px; font-size: 12px; font-weight: 600; } "
+            "QPushButton:hover { background: #f1f5f9; color: #0f172a; border-color: #94a3b8; }"
         )
         btn_cancel.clicked.connect(self.reject)
         btn_layout.addWidget(btn_cancel)
 
         btn_ok = QPushButton("确定")
         btn_ok.setFixedHeight(32)
+        btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_ok.setStyleSheet(
-            "QPushButton { background: #0284c7; color: #ffffff; border: none; "
-            "border-radius: 6px; padding: 0 18px; font-size: 12px; font-weight: 600; } "
-            "QPushButton:hover { background: #0369a1; }"
+            "QPushButton { background: #2563eb; color: #ffffff; border: none; "
+            "border-radius: 6px; padding: 0 18px; font-size: 12px; font-weight: 700; } "
+            "QPushButton:hover { background: #1d4ed8; } "
+            "QPushButton:pressed { background: #1e40af; }"
         )
         btn_ok.clicked.connect(self.accept)
         btn_layout.addWidget(btn_ok)

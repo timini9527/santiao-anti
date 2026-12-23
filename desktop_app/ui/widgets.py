@@ -7,15 +7,85 @@
 1. RedTrashButton: 高定纯原生矢量红色垃圾桶删除按键 (彻底杜绝系统 Emoji 灰色铁丝网问题)
 2. create_red_trash_icon: 矢量红色垃圾桶 QIcon 生成器
 """
-from typing import Any, Callable, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+import re
 import weakref
 
-from PyQt6.QtWidgets import QPushButton, QWidget, QFrame, QHBoxLayout, QVBoxLayout, QLabel
-from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
-from PyQt6.QtGui import (
-    QPainter, QColor, QPen, QBrush,
-    QPainterPath, QPixmap, QIcon, QMouseEvent
+from PyQt6.QtWidgets import (
+    QApplication, QAbstractItemView, QPushButton, QWidget, QFrame,
+    QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QListView, QMenu,
+    QDialog, QMessageBox, QToolTip
 )
+from PyQt6.QtCore import Qt, QRectF, QPointF, QPoint, QObject, QEvent, QTimer, pyqtSignal
+from PyQt6.QtGui import (
+    QPainter, QColor, QPen, QBrush, QFont,
+    QPainterPath, QPixmap, QIcon, QMouseEvent, QGuiApplication, QFontMetrics,
+    QSyntaxHighlighter, QTextCharFormat
+)
+
+
+def scan_unified_connected_devices() -> Dict[str, Any]:
+    """
+    统一三端在线真机探测入口（供移动控制台、设备矩阵页与顶栏药丸复用）：
+    优先聚合 UI 审查器四级探测（iOS 异步 usbmux / Win32 PnP / internal-tidevice + ADB + HDC），
+    并补充合并 DeviceManager 探测结果，兼容打包版热重载且杜绝三端漏检。
+    """
+    merged: List[Dict[str, Any]] = []
+    seen: Set[str] = set()
+
+    def _norm_tag(raw_plat: str) -> str:
+        low = (raw_plat or "").strip().lower()
+        if "ios" in low:
+            return "iOS"
+        if "harmony" in low or low in ("hos", "ohos", "openharmony"):
+            return "HarmonyOS"
+        return "Android"
+
+    try:
+        from desktop_app.ui.inspector.platforms.registry import get_connected_devices as inspector_scan
+
+        for dev in inspector_scan() or []:
+            udid = str(dev.get("udid") or "").strip()
+            if not udid or udid in seen:
+                continue
+            seen.add(udid)
+            tag = _norm_tag(str(dev.get("platform") or "android"))
+            is_real = bool(dev.get("is_real", True))
+            merged.append({
+                "udid": udid,
+                "platform": tag,
+                "is_real": is_real,
+                "desc": str(dev.get("name") or f"{'USB真机' if is_real else '模拟器'} ({tag})"),
+            })
+    except Exception:
+        pass
+
+    try:
+        from desktop_app.core.device_manager import DeviceManager
+
+        base = DeviceManager.scan_connected_devices() or {}
+        for item in base.get("device_items", []):
+            udid = str(item.get("udid") or "").strip()
+            if not udid or udid in seen:
+                continue
+            seen.add(udid)
+            tag = _norm_tag(str(item.get("platform") or "android"))
+            is_real = bool(item.get("is_real", True))
+            merged.append({
+                "udid": udid,
+                "platform": tag,
+                "is_real": is_real,
+                "desc": str(item.get("desc") or f"{'USB真机' if is_real else '模拟器'} ({tag})"),
+            })
+    except Exception:
+        pass
+
+    return {
+        "all_devices": [d["udid"] for d in merged],
+        "real_devices": [d["udid"] for d in merged if d["is_real"]],
+        "emulator_devices": [d["udid"] for d in merged if not d["is_real"]],
+        "device_items": merged,
+    }
 
 
 def create_red_trash_icon(size: int = 16, color: str = "#ef4444") -> QIcon:
@@ -214,7 +284,7 @@ class TopStatusPillWidget(QFrame):
         self.setObjectName("topStatusPillWidget")
         self.setStyleSheet("""
             QFrame#topStatusPillWidget {
-                background-color: #f8fafc;
+                background-color: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 20px;
             }
@@ -256,7 +326,7 @@ class TopStatusPillWidget(QFrame):
             QPushButton {
                 background-color: #eff6ff;
                 border: 1px solid #bfdbfe;
-                border-radius: 4px;
+                border-radius: 6px;
                 font-size: 12px;
             }
             QPushButton:hover {
@@ -327,15 +397,14 @@ class TopStatusPillWidget(QFrame):
 
     def refresh_all(self, broadcast: bool = True):
         """全量扫描并同步当前系统状态 (在线设备、全量用例数、最新报告份数)"""
-        # 1. 扫描在线设备
-        dev_count = 1
+        # 1. 扫描在线设备（真实反映 0 台在线，不再伪造 1 台）
+        dev_count = 0
         try:
-            from desktop_app.core.device_manager import DeviceManager
-            details = DeviceManager.scan_connected_devices()
+            details = scan_unified_connected_devices()
             all_devs = details.get("all_devices", [])
-            dev_count = len(all_devs) if all_devs else 1
+            dev_count = len(all_devs)
         except Exception:
-            dev_count = 1
+            dev_count = 0
 
         # 2. 统计用例总数
         case_count = 1383
@@ -435,3 +504,404 @@ def create_console_header(
         status_pill.refresh_clicked.connect(on_refresh)
     h_layout.addWidget(status_pill)
     return header_card, status_pill
+
+
+def apply_translucent_combo_popup(
+    combo: QComboBox,
+    accent_color: str = "#2563eb",
+    selected_color: str = "#1d4ed8",
+    hover_bg: str = "rgba(239, 246, 255, 215)",
+    selected_bg: str = "rgba(219, 234, 254, 225)",
+    font_size: int = 12,
+) -> None:
+    """为 QComboBox 统一应用无黑角圆角 + 白色半透明浮层样式，消除全局灰底污染"""
+    list_view = QListView(combo)
+    list_view.setFrameShape(QListView.Shape.NoFrame)
+    list_view.setMouseTracking(True)
+    combo.setView(list_view)
+
+    popup = list_view.window()
+    if popup is not None:
+        popup.setWindowFlags(
+            Qt.WindowType.Popup
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        popup.setStyleSheet("background: transparent; border: none;")
+
+    if list_view.viewport() is not None:
+        list_view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    list_view.setStyleSheet(f"""
+        QListView {{
+            background-color: rgba(255, 255, 255, 226);
+            border: 1px solid rgba(203, 213, 225, 220);
+            border-radius: 8px;
+            padding: 4px;
+            outline: none;
+            color: #0f172a;
+            font-size: {font_size}px;
+        }}
+        QListView::item {{
+            min-height: 28px;
+            padding: 2px 10px;
+            border-radius: 5px;
+            background-color: transparent;
+            color: #0f172a;
+        }}
+        QListView::item:hover {{
+            background-color: {hover_bg};
+            color: {accent_color};
+        }}
+        QListView::item:selected {{
+            background-color: {selected_bg};
+            color: {selected_color};
+            font-weight: 600;
+        }}
+    """)
+
+
+def apply_translucent_menu_style(
+    menu: QMenu,
+    selected_bg: str = "rgba(224, 242, 254, 225)",
+    selected_color: str = "#0284c7",
+    font_size: int = 12,
+) -> None:
+    """为 QMenu 统一应用无黑角圆角 + 白色半透明浮层样式"""
+    menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    menu.setWindowFlags(
+        Qt.WindowType.Popup
+        | Qt.WindowType.FramelessWindowHint
+        | Qt.WindowType.NoDropShadowWindowHint
+    )
+    menu.setStyleSheet(f"""
+        QMenu {{
+            background-color: rgba(255, 255, 255, 226);
+            color: #0f172a;
+            border: 1px solid rgba(203, 213, 225, 220);
+            border-radius: 8px;
+            padding: 5px;
+            font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            font-size: {font_size}px;
+        }}
+        QMenu::item {{
+            padding: 6px 14px 6px 10px;
+            border-radius: 6px;
+            background-color: transparent;
+            color: #1e293b;
+        }}
+        QMenu::icon {{
+            padding-left: 6px;
+        }}
+        QMenu::item:selected {{
+            background-color: {selected_bg};
+            color: {selected_color};
+            font-weight: 600;
+        }}
+        QMenu::item:disabled {{
+            color: #94a3b8;
+            background-color: transparent;
+        }}
+        QMenu::separator {{
+            height: 1px;
+            background: rgba(226, 232, 240, 210);
+            margin: 4px 6px;
+        }}
+    """)
+
+
+def show_app_message(
+    parent: Optional[QWidget],
+    kind: str,
+    title: str,
+    text: str,
+    buttons: Optional[List[str]] = None,
+) -> bool:
+    """
+    全应用统一圆角白金提示与确认弹窗入口（复用 ModernMessageBox，异常时安全回退 QMessageBox）。
+    kind 支持: 'info' | 'warning' | 'critical' | 'question' | 'warning_confirm'
+    """
+    is_confirm = kind in ("question", "warning_confirm")
+    try:
+        from desktop_app.ui.inspector.common.dialogs import ModernMessageBox
+
+        icon_map = {
+            "info": ModernMessageBox.IconInformation,
+            "warning": ModernMessageBox.IconWarning,
+            "critical": ModernMessageBox.IconCritical,
+            "question": ModernMessageBox.IconQuestion,
+            "warning_confirm": ModernMessageBox.IconWarning,
+        }
+        btn_list = buttons or (["确定", "取消"] if is_confirm else ["确定"])
+        dlg = ModernMessageBox(
+            title=title,
+            text=text,
+            icon_type=icon_map.get(kind, ModernMessageBox.IconInformation),
+            buttons=btn_list,
+            parent=parent,
+            center_align=True,
+        )
+        res = dlg.exec()
+        if is_confirm:
+            return res == QDialog.DialogCode.Accepted or dlg.clicked_button == btn_list[0]
+        return True
+    except Exception:
+        if is_confirm:
+            fn = QMessageBox.warning if kind == "warning_confirm" else QMessageBox.question
+            return (
+                fn(
+                    parent,
+                    title,
+                    text,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                == QMessageBox.StandardButton.Yes
+            )
+        if kind == "warning":
+            QMessageBox.warning(parent, title, text)
+        elif kind == "critical":
+            QMessageBox.critical(parent, title, text)
+        else:
+            QMessageBox.information(parent, title, text)
+        return True
+
+
+class ModernToolTip(QFrame):
+    """全应用统一圆角白色半透明悬浮提示框（纯 QPainter 抗锯齿圆角、无 Windows 11 黑角、紧凑自适应换行）"""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setObjectName("modernToolTip")
+        self.setWindowFlags(
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setStyleSheet("QFrame#modernToolTip { background: transparent; border: none; }")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(0)
+
+        self._label = QLabel(self)
+        self._label.setObjectName("modernToolTipLabel")
+        self._label.setStyleSheet("""
+            QLabel#modernToolTipLabel {
+                background: transparent;
+                border: none;
+                color: #1e293b;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+                font-size: 12px;
+                font-weight: 500;
+            }
+        """)
+        layout.addWidget(self._label)
+
+        self._auto_hide_timer = QTimer(self)
+        self._auto_hide_timer.setSingleShot(True)
+        self._auto_hide_timer.timeout.connect(self.hide)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(0.5, 0.5, float(self.width()) - 1.0, float(self.height()) - 1.0)
+        painter.setBrush(QBrush(QColor(255, 255, 255, 234)))
+        painter.setPen(QPen(QColor(203, 213, 225, 225), 1.0))
+        painter.drawRoundedRect(rect, 8.0, 8.0)
+
+    def show_tip(self, global_pos: QPoint, text: str) -> None:
+        clean_text = (text or "").strip()
+        if not clean_text:
+            self.hide()
+            return
+
+        fm = QFontMetrics(self._label.font())
+        max_w = 340
+        lines = clean_text.splitlines()
+        longest = max((fm.horizontalAdvance(line) for line in lines), default=0)
+        if longest > max_w:
+            self._label.setWordWrap(True)
+            self._label.setFixedWidth(max_w)
+        else:
+            self._label.setWordWrap(False)
+            self._label.setMinimumWidth(0)
+            self._label.setMaximumWidth(16777215)
+
+        self._label.setText(clean_text)
+        self._label.adjustSize()
+        self.adjustSize()
+
+        tip_w = self.width()
+        tip_h = self.height()
+        x = global_pos.x() + 12
+        y = global_pos.y() + 18
+
+        screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if x + tip_w > avail.right() - 6:
+                x = max(avail.left() + 6, global_pos.x() - tip_w - 10)
+            if y + tip_h > avail.bottom() - 6:
+                y = max(avail.top() + 6, global_pos.y() - tip_h - 12)
+
+        self.move(x, y)
+        self.show()
+        self.raise_()
+        self._auto_hide_timer.start(8000)
+
+
+class _GlobalToolTipFilter(QObject):
+    """全局拦截 QEvent.ToolTip，将全应用按钮与列表悬浮提示统一渲染为 ModernToolTip"""
+
+    def __init__(self, app: QApplication) -> None:
+        super().__init__(app)
+        self._tip = ModernToolTip()
+        self._target_ref: Optional[weakref.ReferenceType[QWidget]] = None
+
+    def _hide_tip(self) -> None:
+        if self._tip.isVisible():
+            self._tip.hide()
+        self._target_ref = None
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        etype = event.type()
+        if etype == QEvent.Type.ToolTip:
+            if not isinstance(obj, QWidget):
+                return False
+            tip_text = obj.toolTip()
+            if not tip_text:
+                parent_view = obj.parent()
+                if isinstance(parent_view, QAbstractItemView):
+                    idx = parent_view.indexAt(event.pos())
+                    if idx.isValid():
+                        val = idx.data(Qt.ItemDataRole.ToolTipRole)
+                        if isinstance(val, str):
+                            tip_text = val
+            if tip_text and tip_text.strip():
+                QToolTip.hideText()
+                self._target_ref = weakref.ref(obj)
+                self._tip.show_tip(event.globalPos(), tip_text)
+                event.accept()
+                return True
+            self._hide_tip()
+            return False
+
+        if etype in (
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.Wheel,
+            QEvent.Type.KeyPress,
+            QEvent.Type.ApplicationDeactivate,
+            QEvent.Type.WindowDeactivate,
+        ):
+            self._hide_tip()
+        elif etype in (
+            QEvent.Type.Leave,
+            QEvent.Type.HoverLeave,
+            QEvent.Type.Hide,
+            QEvent.Type.Close,
+        ):
+            if self._target_ref is not None and self._target_ref() is obj:
+                self._hide_tip()
+
+        return False
+
+
+def install_modern_tooltips(app: Optional[QApplication]) -> None:
+    """在 QApplication 上幂等安装全局圆角白色半透明悬浮提示过滤器"""
+    if not isinstance(app, QApplication):
+        return
+    if app.property("_modern_tooltip_filter") is not None:
+        return
+    flt = _GlobalToolTipFilter(app)
+    app.installEventFilter(flt)
+    app.setProperty("_modern_tooltip_filter", flt)
+
+
+class ConsoleLogHighlighter(QSyntaxHighlighter):
+    """纯白终端日志增量语义着色器（成功绿 / 失败红 / 警告橙 / 标签蓝 / 平台紫 / 时间浅灰）"""
+
+    _RE_DIVIDER = re.compile(r"^\s*[-=─━]{6,}\s*$")
+    _RE_ERROR = re.compile(
+        r"(❌|🔴|\b(?:FAILED|ERROR|CRITICAL|FATAL|Traceback|AssertionError|Exception)\b|失败|报错|异常|崩溃)",
+        re.IGNORECASE,
+    )
+    _RE_WARNING = re.compile(
+        r"(⚠️?|🟠|\b(?:WARNING|WARN|SKIPPED|TIMEOUT)\b|警告|跳过|超时|未检测到)",
+        re.IGNORECASE,
+    )
+    _RE_SUCCESS = re.compile(
+        r"(✅|🟢|🏁|\b(?:PASSED|SUCCESS|OK)\b|扫描完成|执行完毕|已就绪|已初始化|已保存|成功|通过)",
+        re.IGNORECASE,
+    )
+    _RE_INFO_ACTION = re.compile(r"(🚀|🔍|▶|📱|🌐|🧪|💾|⏳|⚙️)")
+    _RE_TIMESTAMP = re.compile(r"\b(?:\d{4}[-/]\d{2}[-/]\d{2}\s+)?\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?\b")
+    _RE_PLATFORM_TAG = re.compile(r"\[(iOS|Android|HarmonyOS|USB真机|模拟器|Web)\]", re.IGNORECASE)
+    _RE_BRACKET_TAG = re.compile(r"\[[^\]\r\n]{1,28}\]")
+    _RE_STATUS_WORD = re.compile(r"\b(PASSED|FAILED|ERROR|WARNING|SKIPPED|INFO|DEBUG)\b")
+
+    def __init__(self, document) -> None:
+        super().__init__(document)
+        self._fmt_divider = self._make_fmt("#94a3b8")
+        self._fmt_error = self._make_fmt("#dc2626", bold=True)
+        self._fmt_warning = self._make_fmt("#d97706")
+        self._fmt_success = self._make_fmt("#059669")
+        self._fmt_info = self._make_fmt("#0284c7")
+        self._fmt_timestamp = self._make_fmt("#94a3b8")
+        self._fmt_bracket = self._make_fmt("#2563eb", bold=True)
+        self._fmt_platform = self._make_fmt("#7c3aed", bold=True)
+        self._fmt_word_pass = self._make_fmt("#059669", bold=True)
+        self._fmt_word_fail = self._make_fmt("#dc2626", bold=True)
+        self._fmt_word_warn = self._make_fmt("#d97706", bold=True)
+        self._fmt_word_info = self._make_fmt("#2563eb", bold=True)
+
+    @staticmethod
+    def _make_fmt(hex_color: str, bold: bool = False) -> QTextCharFormat:
+        fmt = QTextCharFormat()
+        fmt.setForeground(QColor(hex_color))
+        if bold:
+            fmt.setFontWeight(QFont.Weight.Bold)
+        return fmt
+
+    def highlightBlock(self, text: str) -> None:
+        if not text:
+            return
+        n = len(text)
+        if self._RE_DIVIDER.match(text):
+            self.setFormat(0, n, self._fmt_divider)
+            return
+
+        # 1. 整行基础语义色
+        if self._RE_ERROR.search(text):
+            self.setFormat(0, n, self._fmt_error)
+        elif self._RE_WARNING.search(text):
+            self.setFormat(0, n, self._fmt_warning)
+        elif self._RE_SUCCESS.search(text):
+            self.setFormat(0, n, self._fmt_success)
+        elif self._RE_INFO_ACTION.search(text):
+            self.setFormat(0, n, self._fmt_info)
+
+        # 2. 行内关键字段增强着色（方括号标签、平台标识、时间戳、级别词）
+        for m in self._RE_BRACKET_TAG.finditer(text):
+            self.setFormat(m.start(), m.end() - m.start(), self._fmt_bracket)
+
+        for m in self._RE_PLATFORM_TAG.finditer(text):
+            self.setFormat(m.start(), m.end() - m.start(), self._fmt_platform)
+
+        for m in self._RE_TIMESTAMP.finditer(text):
+            self.setFormat(m.start(), m.end() - m.start(), self._fmt_timestamp)
+
+        for m in self._RE_STATUS_WORD.finditer(text):
+            w = m.group(1)
+            if w == "PASSED":
+                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_pass)
+            elif w in ("FAILED", "ERROR"):
+                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_fail)
+            elif w in ("WARNING", "SKIPPED"):
+                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_warn)
+            else:
+                self.setFormat(m.start(), m.end() - m.start(), self._fmt_word_info)

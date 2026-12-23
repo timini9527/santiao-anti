@@ -15,7 +15,7 @@ import sys
 import random
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QFrame, QScrollArea, QSpinBox, QMessageBox
+    QPushButton, QFrame, QScrollArea, QSpinBox
 )
 from PyQt6.QtCore import Qt, QTimer
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -24,9 +24,9 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from .widgets import create_console_header
+    from .widgets import create_console_header, show_app_message
 except (ImportError, ValueError):
-    from desktop_app.ui.widgets import create_console_header
+    from desktop_app.ui.widgets import create_console_header, show_app_message
 
 class MetricCard(QFrame):
     """指标展示卡片"""
@@ -211,7 +211,7 @@ class ApiPage(QWidget):
         self.btn_toggle_ws = QPushButton("建立长连接握手")
         self.btn_toggle_ws.setProperty("class", "btn-primary")
         self.btn_toggle_ws.setFixedHeight(30)
-        self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-weight: 700; padding: 4px 14px; border: none; border-radius: 5px;")
+        self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
         self.btn_toggle_ws.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_ws.clicked.connect(self._toggle_ws)
         layout.addWidget(self.btn_toggle_ws, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -222,13 +222,13 @@ class ApiPage(QWidget):
         self.is_connected = not self.is_connected
         if self.is_connected:
             self.btn_toggle_ws.setText("断开长连接握手")
-            self.btn_toggle_ws.setStyleSheet("background: #e11d48; color: #ffffff; font-weight: 700; padding: 4px 14px; border: none; border-radius: 5px;")
+            self.btn_toggle_ws.setStyleSheet("background: #e11d48; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
             self.card_ws.update_value("🟢 Connected", "心跳维持在线")
             self.card_ws.lbl_val.setStyleSheet("color: #059669; font-size: 20px; font-weight: 800;")
-            QMessageBox.information(self, "WebSocket 握手", "WebSocket 长连接建立握手成功！心跳维持正常。")
+            show_app_message(self, "info", "WebSocket 握手", "WebSocket 长连接建立握手成功！心跳维持正常。")
         else:
             self.btn_toggle_ws.setText("建立长连接握手")
-            self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-weight: 700; padding: 4px 14px; border: none; border-radius: 5px;")
+            self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
             self.card_ws.update_value("🟣 Disconnected", "心跳周期: 10s")
             self.card_ws.lbl_val.setStyleSheet("color: #7c3aed; font-size: 20px; font-weight: 800;")
 
@@ -279,7 +279,7 @@ class ApiPage(QWidget):
 
         self.btn_toggle_stress = QPushButton("启动 1000 并发压力测试")
         self.btn_toggle_stress.setFixedHeight(30)
-        self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-weight: 700; padding: 4px 14px; border-radius: 5px; border: none;")
+        self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
         self.btn_toggle_stress.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_stress.clicked.connect(self._toggle_stress)
         layout.addWidget(self.btn_toggle_stress, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -290,11 +290,11 @@ class ApiPage(QWidget):
         self.is_stressing = not self.is_stressing
         if self.is_stressing:
             self.btn_toggle_stress.setText("停止并发压力测试")
-            self.btn_toggle_stress.setStyleSheet("background: #e11d48; color: #ffffff; font-weight: 700; padding: 4px 14px; border-radius: 5px; border: none;")
+            self.btn_toggle_stress.setStyleSheet("background: #e11d48; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
             self.stress_timer.start(1000)
         else:
             self.btn_toggle_stress.setText("启动 1000 并发压力测试")
-            self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-weight: 700; padding: 4px 14px; border-radius: 5px; border: none;")
+            self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
             self.stress_timer.stop()
 
     def _on_stress_tick(self):
@@ -341,12 +341,13 @@ class ApiPage(QWidget):
             item_box.setObjectName("apiProtocolItem")
             item_box.setStyleSheet("""
                 QFrame#apiProtocolItem {
-                    background-color: #f8fafc;
+                    background-color: #ffffff;
                     border: 1px solid #e2e8f0;
                     border-radius: 6px;
                 }
                 QFrame#apiProtocolItem:hover {
-                    background-color: #f1f5f9;
+                    background-color: #f8fafc;
+                    border-color: #cbd5e1;
                 }
             """)
             i_layout = QHBoxLayout(item_box)
@@ -365,9 +366,13 @@ class ApiPage(QWidget):
             btn_assert = QPushButton("执行协议断言")
             btn_assert.setProperty("class", "btn-secondary")
             btn_assert.setFixedHeight(28)
-            btn_assert.setStyleSheet("color: #2563eb; background: #ffffff; border: 1px solid #bfdbfe; font-weight: 700; padding: 3px 12px; border-radius: 5px;")
+            btn_assert.setStyleSheet(
+                "QPushButton { color: #2563eb; background: #ffffff; border: 1px solid #bfdbfe; "
+                "font-size: 12px; font-weight: 700; padding: 0 12px; border-radius: 6px; } "
+                "QPushButton:hover { background: #eff6ff; border-color: #93c5fd; }"
+            )
             btn_assert.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_assert.clicked.connect(lambda ch, n=name: QMessageBox.information(self, "协议断言", f"✅ 协议用例 [{n}] 执行成功，状态码 200，断言通过！"))
+            btn_assert.clicked.connect(lambda ch, n=name: show_app_message(self, "info", "协议断言", f"✅ 协议用例 [{n}] 执行成功，状态码 200，断言通过！"))
             i_layout.addWidget(btn_assert)
 
             layout.addWidget(item_box)

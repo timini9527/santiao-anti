@@ -72,16 +72,34 @@ class TestExecutionWorker(QThread):
 
     def _execute_pytest(self):
         self.status_signal.emit("running", "测试运行中...")
-        self.log_signal.emit(f"==================================================")
+        self.log_signal.emit("==================================================")
         self.log_signal.emit(f"  🚀 启动三条 IM 自动化测试任务: {self.task_id}")
         self.log_signal.emit(f"  测试目标: {self.config.get('nodeid', '全量用例')}")
-        self.log_signal.emit(f"  发送端设备: {self.config.get('remote_udid')} (Appium: {self.config.get('remote_appium')})")
-        self.log_signal.emit(f"  接收端设备: {self.config.get('remote_udid2')} (Appium: {self.config.get('remote_appium2')})")
+        self.log_signal.emit(
+            f"  运行环境: 设备池={self.config.get('env') or '(读取devices.yaml)'} | "
+            f"业务环境={self.config.get('app_env') or '(读取devices.yaml)'}"
+        )
+        self.log_signal.emit(
+            f"  设备 1 (发送端): [{self.config.get('device1_platform') or '默认'}] "
+            f"UDID={self.config.get('remote_udid') or '(回退devices.yaml)'} "
+            f"(Appium: {self.config.get('remote_appium') or '默认'})"
+        )
+        self.log_signal.emit(
+            f"  设备 2 (接收端): [{self.config.get('device2_platform') or '默认'}] "
+            f"UDID={self.config.get('remote_udid2') or '(回退devices.yaml)'} "
+            f"(Appium: {self.config.get('remote_appium2') or '默认'})"
+        )
+        if self.config.get("remote_udid3") or self.config.get("device3_platform"):
+            self.log_signal.emit(
+                f"  设备 3 (协同端): [{self.config.get('device3_platform') or '默认'}] "
+                f"UDID={self.config.get('remote_udid3') or '(回退devices.yaml)'} "
+                f"(Appium: {self.config.get('remote_appium3') or '默认'})"
+            )
         self.log_signal.emit(f"  私聊好友: {self.config.get('private_chat_name')} | 群聊好友: {self.config.get('group_chat_name')}")
         self.log_signal.emit(f"  调试模式: {'开启 (失败保持现场)' if self.config.get('debug_mode') else '关闭'}")
         if self.config.get("web_receipt_data"):
             self.log_signal.emit(f"  Web 回执: {self.config.get('web_receipt_data')}")
-        self.log_signal.emit(f"==================================================\n")
+        self.log_signal.emit("==================================================\n")
 
         # 准备 Allure 结果目录
         os.makedirs(self.allure_results_dir, exist_ok=True)
@@ -94,7 +112,16 @@ class TestExecutionWorker(QThread):
         env["PYTHONUTF8"] = "1"
 
         # 净化运行环境：彻底移除 PyInstaller 与 pytest 禁用变量污染，确保外部 Python 能够自动扫描并加载全局 site-packages 中的全部插件 (如 allure-pytest, pytest-rerunfailures)
-        for var in ("PYTHONHOME", "PYTHONPATH", "_MEIPASS2", "_MEIPASS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONNOUSERSITE"):
+        for var in (
+            "PYTHONHOME", "PYTHONPATH", "_MEIPASS2", "_MEIPASS",
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONNOUSERSITE",
+            # 清空可能残留的设备/环境覆盖变量，确保控制台留空时纯净回退 devices.yaml
+            "ENV", "TEST_ENV", "APP_ENV", "PLATFORM",
+            "SENDER_PLATFORM", "RECEIVER_PLATFORM", "DEVICE3_PLATFORM",
+            "REMOTE_APPIUM", "REMOTE_APPIUM2", "REMOTE_APPIUM3",
+            "REMOTE_APPIUM_URL", "REMOTE_APPIUM_URL2", "REMOTE_APPIUM_URL3",
+            "REMOTE_UDID", "REMOTE_UDID2", "REMOTE_UDID3",
+        ):
             env.pop(var, None)
 
         # 净化 PATH：剔除 PyInstaller 打包注入的 _internal / _MEI 目录，避免污染外部 Python 进程环境
@@ -102,24 +129,44 @@ class TestExecutionWorker(QThread):
         env["PATH"] = os.pathsep.join(path_items)
 
         env["PYTHONPATH"] = PROJECT_ROOT
-        
-        # 注入用户在控制台配置的动态设备参数
+
+        # 注入用户在控制台配置的动态环境、三端独立平台与设备参数（优先级：控制台 > devices.yaml）
+        if self.config.get("env"):
+            env["ENV"] = self.config["env"]
+            env["TEST_ENV"] = self.config["env"]
+        if self.config.get("app_env"):
+            env["APP_ENV"] = self.config["app_env"]
+        if self.config.get("device1_platform"):
+            env["PLATFORM"] = self.config["device1_platform"]
+            env["SENDER_PLATFORM"] = self.config["device1_platform"]
+        if self.config.get("device2_platform"):
+            env["RECEIVER_PLATFORM"] = self.config["device2_platform"]
+        if self.config.get("device3_platform"):
+            env["DEVICE3_PLATFORM"] = self.config["device3_platform"]
+
         if self.config.get("remote_appium"):
             env["REMOTE_APPIUM"] = self.config["remote_appium"]
+            env["REMOTE_APPIUM_URL"] = self.config["remote_appium"]
         if self.config.get("remote_appium2"):
             env["REMOTE_APPIUM2"] = self.config["remote_appium2"]
+            env["REMOTE_APPIUM_URL2"] = self.config["remote_appium2"]
+        if self.config.get("remote_appium3"):
+            env["REMOTE_APPIUM3"] = self.config["remote_appium3"]
+            env["REMOTE_APPIUM_URL3"] = self.config["remote_appium3"]
+
         if self.config.get("remote_udid"):
             env["REMOTE_UDID"] = self.config["remote_udid"]
         if self.config.get("remote_udid2"):
             env["REMOTE_UDID2"] = self.config["remote_udid2"]
+        if self.config.get("remote_udid3"):
+            env["REMOTE_UDID3"] = self.config["remote_udid3"]
+
         if self.config.get("private_chat_name"):
             env["PRIVATE_CHAT_NAME"] = self.config["private_chat_name"]
         if self.config.get("group_chat_name"):
             env["GROUP_CHAT_NAME"] = self.config["group_chat_name"]
         if self.config.get("debug_mode"):
             env["DEBUG_MODE"] = "1"
-        if self.config.get("env"):
-            env["TEST_ENV"] = self.config["env"]
         if self.config.get("web_receipt_data"):
             env["WEB_RECEIPT_DATA"] = self.config["web_receipt_data"]
 
@@ -205,7 +252,6 @@ class TestExecutionWorker(QThread):
             self.log_signal.emit("\n⚠️ [测试已被用户强力终止]\n")
             self.status_signal.emit("error", "测试已被手动终止")
             # 自动物理清理本次任务预建的空结果与报告目录，防止残留空报告污染历史
-            import shutil
             for d in (self.allure_results_dir, self.allure_report_dir):
                 if d and os.path.exists(d):
                     try:
@@ -215,10 +261,10 @@ class TestExecutionWorker(QThread):
             self.finished_signal.emit(-9, "")
             return
 
-        self.log_signal.emit(f"\n==================================================")
+        self.log_signal.emit("\n==================================================")
         self.log_signal.emit(f"  🏁 测试执行完毕，退出码: {exit_code}")
-        self.log_signal.emit(f"  正在自动生成 Allure 多维度测试报告...")
-        self.log_signal.emit(f"==================================================")
+        self.log_signal.emit("  正在自动生成 Allure 多维度测试报告...")
+        self.log_signal.emit("==================================================")
 
         # 自动生成 Allure 测试报告
         report_path = self._generate_allure_report()

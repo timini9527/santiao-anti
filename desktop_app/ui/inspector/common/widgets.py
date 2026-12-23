@@ -296,6 +296,7 @@ class DeviceComboBox(QComboBox):
         menu = QMenu(self)
         self._active_menu = menu
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         menu.setWindowFlags(
             Qt.WindowType.Popup
             | Qt.WindowType.FramelessWindowHint
@@ -304,21 +305,22 @@ class DeviceComboBox(QComboBox):
         menu.setMinimumWidth(self.width())
         menu.setStyleSheet("""
             QMenu {
-                background-color: #ffffff;
+                background-color: rgba(255, 255, 255, 226);
                 color: #0f172a;
-                border: 1px solid #cbd5e1;
-                padding: 4px;
+                border: 1px solid rgba(203, 213, 225, 220);
+                border-radius: 8px;
+                padding: 5px;
                 font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
                 font-size: 13px;
             }
             QMenu::item {
                 padding: 6px 12px;
-                border-radius: 4px;
-                background-color: #ffffff;
+                border-radius: 6px;
+                background-color: transparent;
                 color: #0f172a;
             }
             QMenu::item:selected {
-                background-color: #e0f2fe;
+                background-color: rgba(224, 242, 254, 225);
                 color: #0284c7;
                 font-weight: 600;
             }

@@ -81,22 +81,26 @@ def create_android_driver(
     desired_caps = copy.deepcopy(common_caps)
     desired_caps.update(device_config)
 
-    # 先应用环境变量与 Web 回执动态覆盖，确保后续 ADB 残留清理与端口分配作用在最终目标真机上
+    # 先应用环境变量与 Web 回执动态覆盖（控制台优先，留空自动回退 devices.yaml），确保后续清理与端口分配作用于最终真机
     env_udid = os.environ.get("REMOTE_UDID")
     env_udid2 = os.environ.get("REMOTE_UDID2")
-    env_appium = os.environ.get("REMOTE_APPIUM_URL")
-    env_appium2 = os.environ.get("REMOTE_APPIUM_URL2")
+    env_udid3 = os.environ.get("REMOTE_UDID3")
+    env_appium = os.environ.get("REMOTE_APPIUM_URL") or os.environ.get("REMOTE_APPIUM")
+    env_appium2 = os.environ.get("REMOTE_APPIUM_URL2") or os.environ.get("REMOTE_APPIUM2")
+    env_appium3 = os.environ.get("REMOTE_APPIUM_URL3") or os.environ.get("REMOTE_APPIUM3")
     logger.info(
         f"{LogIcon.SETUP} [DriverFactory] 环境变量动态覆盖："
-        f"UDID1={env_udid}, UDID2={env_udid2}, Appium1={env_appium}, Appium2={env_appium2}"
+        f"UDID1={env_udid}, UDID2={env_udid2}, UDID3={env_udid3}, "
+        f"Appium1={env_appium}, Appium2={env_appium2}, Appium3={env_appium3}"
     )
 
     # 1. 覆盖 UDID（同时清理可能存在的 appium:udid，防止 W3C 合并时旧键反覆写）
-    if "sender" in device_key.lower():
+    key_lower = device_key.lower()
+    if "sender" in key_lower:
         if env_udid and env_udid.strip():
             desired_caps.pop("appium:udid", None)
             desired_caps["udid"] = env_udid.strip()
-    elif "receiver" in device_key.lower():
+    elif "receiver" in key_lower:
         if env_udid2 and env_udid2.strip():
             desired_caps.pop("appium:udid", None)
             desired_caps["udid"] = env_udid2.strip()
@@ -116,6 +120,10 @@ def create_android_driver(
                         )
                 except Exception as e:
                     logger.warning(f"{LogIcon.WARN} [DriverFactory] 解析 WEB_RECEIPT_DATA 动态覆盖设备异常: {e}")
+    elif "device3" in key_lower:
+        if env_udid3 and env_udid3.strip():
+            desired_caps.pop("appium:udid", None)
+            desired_caps["udid"] = env_udid3.strip()
 
     # 2. 动态分配 free systemPort（线程互斥 + 优先尊重设备配置端口，解决并发抢占与 TIME_WAIT）
     system_port = desired_caps.get("systemPort") or desired_caps.get("appium:systemPort")
@@ -165,10 +173,12 @@ def create_android_driver(
     # 3. 覆盖 Appium Server 物理连接地址
     appium_url = device_config.get("appiumServerUrl", "http://localhost:4723/wd/hub")
     target_appium = None
-    if "sender" in device_key.lower():
+    if "sender" in key_lower:
         target_appium = env_appium
-    elif "receiver" in device_key.lower():
+    elif "receiver" in key_lower:
         target_appium = env_appium2
+    elif "device3" in key_lower:
+        target_appium = env_appium3
 
     if target_appium and target_appium.strip():
         if not target_appium.startswith("http"):

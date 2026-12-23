@@ -16,7 +16,6 @@ from desktop_app.core.devices import (
     get_local_ip,
     detect_appium_status,
     detect_device_details,
-    get_configured_devices
 )
 
 class DeviceManager:
@@ -38,8 +37,3 @@ class DeviceManager:
     def scan_connected_devices() -> Dict[str, Any]:
         """探测当前物理连接的 USB 设备与默认机型"""
         return detect_device_details()
-
-    @staticmethod
-    def get_default_configured_devices() -> Tuple[str, str]:
-        """获取系统默认绑定的发送端和接收端手机号"""
-        return get_configured_devices()

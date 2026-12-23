@@ -20,7 +20,7 @@ from typing import List, Dict, Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
-    QPushButton, QFrame, QScrollArea, QMessageBox, QApplication
+    QPushButton, QFrame, QScrollArea, QApplication
 )
 from PyQt6.QtCore import Qt, QTimer
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -29,15 +29,13 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from ..core.device_manager import DeviceManager
     from ..core.path_resolver import SmartPathResolver
     from ..core.report_scanner import get_reports_count
-    from .widgets import create_console_header
+    from .widgets import create_console_header, scan_unified_connected_devices, show_app_message
 except (ImportError, ValueError):
-    from desktop_app.core.device_manager import DeviceManager
     from desktop_app.core.path_resolver import SmartPathResolver
     from desktop_app.core.report_scanner import get_reports_count
-    from desktop_app.ui.widgets import create_console_header
+    from desktop_app.ui.widgets import create_console_header, scan_unified_connected_devices, show_app_message
 
 
 def _get_lan_ip() -> str:
@@ -154,8 +152,9 @@ class DeviceCard(QFrame):
         clipboard = QApplication.clipboard()
         if clipboard:
             clipboard.setText(self.udid)
-        QMessageBox.information(
+        show_app_message(
             self,
+            "info",
             "设备连接详情",
             f"📱 设备类型: {self.dev_type}\n"
             f"🆔 设备识别码 (UDID): {self.udid}\n"
@@ -207,15 +206,17 @@ class DevicesPage(QWidget):
         banner = self._create_banner_card()
         layout.addWidget(banner)
 
-        # 2.2 Appium 服务状态两列横排卡片
+        # 2.2 Appium 服务状态三列横排卡片（与三端并发集群 4723 / 4724 / 4725 一致）
         appium_row = QHBoxLayout()
         appium_row.setSpacing(14)
 
         self.card_appium1 = self._create_appium_card(4723, "主叫发送端 (Device 1)")
         self.card_appium2 = self._create_appium_card(4724, "被叫接收端 (Device 2)")
+        self.card_appium3 = self._create_appium_card(4725, "第三端并发 (Device 3)")
 
-        appium_row.addWidget(self.card_appium1, stretch=5)
-        appium_row.addWidget(self.card_appium2, stretch=5)
+        appium_row.addWidget(self.card_appium1, stretch=1)
+        appium_row.addWidget(self.card_appium2, stretch=1)
+        appium_row.addWidget(self.card_appium3, stretch=1)
         layout.addLayout(appium_row)
 
         # 2.3 设备池卡片 (包含刷新扫描 USB 设备按钮与 7 台设备网格)
@@ -241,7 +242,7 @@ class DevicesPage(QWidget):
     def _create_banner_card(self) -> QWidget:
         card = QFrame()
         card.setObjectName("devicesBanner")
-        card.setStyleSheet("QFrame#devicesBanner { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }")
+        card.setStyleSheet("QFrame#devicesBanner { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(7)
@@ -266,7 +267,7 @@ class DevicesPage(QWidget):
     def _create_appium_card(self, port: int, role: str) -> QWidget:
         card = QFrame()
         card.setObjectName(f"appiumCard{port}")
-        card.setStyleSheet(f"QFrame#appiumCard{port} {{ background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }}")
+        card.setStyleSheet(f"QFrame#appiumCard{port} {{ background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }}")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 13, 18, 13)
         layout.setSpacing(6)
@@ -278,7 +279,7 @@ class DevicesPage(QWidget):
         top_row.addStretch()
 
         lbl_active = QLabel("检测中...")
-        lbl_active.setStyleSheet("background-color: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
+        lbl_active.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
         self.appium_status_labels[port] = lbl_active
         top_row.addWidget(lbl_active)
         layout.addLayout(top_row)
@@ -295,17 +296,18 @@ class DevicesPage(QWidget):
         btn_row.setSpacing(8)
 
         btn_start = QPushButton("一键拉起服务")
+        btn_start.setFixedHeight(30)
         btn_start.setToolTip(f"启动端口 {port} 对应的 Appium 服务")
         btn_start.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_start.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;
                 color: #ffffff;
-                font-size: 11px;
+                font-size: 12px;
                 font-weight: 700;
-                padding: 5px 14px;
+                padding: 0 14px;
                 border: 1px solid #1d4ed8;
-                border-radius: 5px;
+                border-radius: 6px;
             }
             QPushButton:hover {
                 background-color: #1d4ed8;
@@ -318,17 +320,18 @@ class DevicesPage(QWidget):
         btn_row.addWidget(btn_start)
 
         btn_detect = QPushButton("探测连通性")
+        btn_detect.setFixedHeight(30)
         btn_detect.setToolTip(f"探测端口 {port} 实际网络延迟与连通状态")
         btn_detect.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_detect.setStyleSheet("""
             QPushButton {
                 background-color: #ffffff;
                 color: #334155;
-                font-size: 11px;
+                font-size: 12px;
                 font-weight: 600;
-                padding: 4px 14px;
+                padding: 0 14px;
                 border: 1px solid #cbd5e1;
-                border-radius: 5px;
+                border-radius: 6px;
             }
             QPushButton:hover {
                 background-color: #f8fafc;
@@ -367,11 +370,11 @@ class DevicesPage(QWidget):
             lbl.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
         else:
             lbl.setText("未启动 (Inactive)")
-            lbl.setStyleSheet("background-color: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
+            lbl.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
 
     def _detect_all_appium_status(self):
         """批量静默刷新所有 Appium 卡片状态"""
-        for port in [4723, 4724]:
+        for port in (4723, 4724, 4725):
             alive, _ = self._check_appium_alive(port)
             self._update_appium_card_status(port, alive)
 
@@ -379,8 +382,8 @@ class DevicesPage(QWidget):
         """一键拉起 Appium 服务"""
         alive, _ = self._check_appium_alive(port)
         if alive:
-            QMessageBox.information(
-                self, "Appium 服务",
+            show_app_message(
+                self, "info", "Appium 服务",
                 f"Appium Server (端口 {port}) 当前已处于活跃运行状态！\n无需重复拉起服务。"
             )
             self._update_appium_card_status(port, True)
@@ -416,14 +419,14 @@ class DevicesPage(QWidget):
                 )
                 msg = f"▶ 已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
 
-            QMessageBox.information(
-                self, "服务拉起成功",
+            show_app_message(
+                self, "info", "服务拉起成功",
                 f"{msg}\n\n系统将在 2 秒后自动重新探测连通性状态。"
             )
             # 延时 2 秒重新检测该端口并刷新界面
             QTimer.singleShot(2000, lambda: self._on_detect_appium(port, silent=True))
         except Exception as e:
-            QMessageBox.critical(self, "启动失败", f"启动 Appium 服务出现异常:\n{e}")
+            show_app_message(self, "critical", "启动失败", f"启动 Appium 服务出现异常:\n{e}")
 
     def _on_detect_appium(self, port: int, silent: bool = False):
         """探测指定端口连通性"""
@@ -434,8 +437,8 @@ class DevicesPage(QWidget):
             return
 
         if alive:
-            QMessageBox.information(
-                self, "探测连通性成功",
+            show_app_message(
+                self, "info", "探测连通性成功",
                 f"✅ Appium Server (端口 {port}) 连通正常！\n\n"
                 f"• 监听端口: {port}\n"
                 f"• 局域网接入点: {self.lan_ip}:{port}\n"
@@ -444,18 +447,18 @@ class DevicesPage(QWidget):
                 f"• 服务运行状态: 活跃就绪 (Active)"
             )
         else:
-            QMessageBox.warning(
-                self, "探测连通性失败",
+            show_app_message(
+                self, "warning", "探测连通性失败",
                 f"❌ Appium Server (端口 {port}) 未检测到服务响应！\n\n"
                 f"当前端口未检测到正在监听的服务进程。\n"
-                f"请点击【一键拉起服务】启动该服务，或检查 4723/4724 端口配置。"
+                f"请点击【一键拉起服务】启动该服务，或检查 4723/4724/4725 端口配置。"
             )
 
     # ================= 5. 在线测试设备池 =================
     def _create_devices_pool_card(self) -> QWidget:
         card = QFrame()
         card.setObjectName("devicesPoolCard")
-        card.setStyleSheet("QFrame#devicesPoolCard { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; }")
+        card.setStyleSheet("QFrame#devicesPoolCard { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(14)
@@ -467,6 +470,7 @@ class DevicesPage(QWidget):
         header_row.addStretch()
 
         btn_scan = QPushButton("重新扫描 USB 设备")
+        btn_scan.setFixedHeight(30)
         btn_scan.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_scan.setStyleSheet("""
             QPushButton {
@@ -474,7 +478,7 @@ class DevicesPage(QWidget):
                 color: #ffffff;
                 font-size: 12px;
                 font-weight: 700;
-                padding: 6px 16px;
+                padding: 0 16px;
                 border: 1px solid #1d4ed8;
                 border-radius: 6px;
             }
@@ -532,7 +536,7 @@ class DevicesPage(QWidget):
             empty_box.setObjectName("emptyDeviceBox")
             empty_box.setStyleSheet("""
                 QFrame#emptyDeviceBox {
-                    background-color: #f8fafc;
+                    background-color: #ffffff;
                     border: 1px dashed #cbd5e1;
                     border-radius: 8px;
                     padding: 36px 20px;
@@ -578,7 +582,7 @@ class DevicesPage(QWidget):
 
     def refresh_devices(self, show_toast: bool = False, *args):
         """动态探测真实在线移动设备 (USB真机与模拟器)，杜绝写死假数据"""
-        details = DeviceManager.scan_connected_devices()
+        details = scan_unified_connected_devices()
         device_items = details.get("device_items", [])
 
         # 获取 ADB 工具以动态读取真实屏幕分辨率
@@ -630,15 +634,15 @@ class DevicesPage(QWidget):
         if show_toast:
             if total_online > 0:
                 dev_lines = "\n".join(f"  • [{d['type']}] {d['udid']} ({d['res']})" for d in online_devices)
-                QMessageBox.information(
-                    self, "设备扫描完成",
+                show_app_message(
+                    self, "info", "设备扫描完成",
                     f"🔍 在线设备矩阵扫描完成！\n\n"
                     f"当前检测到 {total_online} 台物理在线设备：\n{dev_lines}\n\n"
                     f"• Appium 拓扑与映射端口已同步就绪。"
                 )
             else:
-                QMessageBox.warning(
-                    self, "未检测到在线设备",
+                show_app_message(
+                    self, "warning", "未检测到在线设备",
                     "⚠ 当前未检测到任何已连接的物理真机或模拟器！\n\n"
                     "请检查：\n"
                     "1. USB 数据线是否稳定连接电脑；\n"

@@ -31,6 +31,7 @@ from .api_page import ApiPage
 from .devices_page import DevicesPage
 from .reports_page import ReportsPage
 from .inspector_page import InspectorPage
+from .widgets import install_modern_tooltips
 
 class BrandLogoWidget(QWidget):
     """
@@ -151,7 +152,6 @@ class HighEndNavButton(QWidget):
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         w = float(self.width())
-        h = float(self.height())
         cx = w / 2.0
 
         # 1. 绘制标准圆角正方形图标容器 (Squircle Icon Tile: 38x38, border-radius: 9px)
@@ -176,8 +176,8 @@ class HighEndNavButton(QWidget):
             icon_color = QColor("#1e293b")
             text_color = QColor("#1e293b")
         else:
-            # 未激活态：极淡白灰背景 + 精致极细浅灰边框
-            painter.setBrush(QColor("#f8fafc"))
+            # 未激活态：纯白底色 + 精致极细浅灰边框
+            painter.setBrush(QColor("#ffffff"))
             painter.setPen(QPen(QColor("#e2e8f0"), 1.0))
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
             icon_color = QColor("#64748b")
@@ -383,13 +383,13 @@ class ModernSidebar(QFrame):
         footer_pill.setFixedSize(54, 22)
         footer_pill.setStyleSheet("""
             QFrame {
-                background: #f8fafc;
+                background: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 11px;
             }
             QFrame:hover {
-                background: #f1f5f9;
-                border-color: #cbd5e1;
+                background: #eff6ff;
+                border-color: #bfdbfe;
             }
         """)
         f_layout = QHBoxLayout(footer_pill)
@@ -434,7 +434,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        # 强制切换至 Fusion 渲染引擎并校正 QToolTip 调色板，彻底根治 PyQt6 + Windows 11 下悬浮提示纯黑方框 Bug
+        # 强制切换至 Fusion 渲染引擎、安装全应用圆角半透明悬浮提示，并校正 QToolTip 兜低调色板
         app_inst = QApplication.instance()
         if isinstance(app_inst, QApplication):
             if app_inst.style().objectName().lower() != "fusion":
@@ -443,6 +443,7 @@ class MainWindow(QMainWindow):
             tip_pal.setColor(QPalette.ColorRole.ToolTipBase, QColor("#ffffff"))
             tip_pal.setColor(QPalette.ColorRole.ToolTipText, QColor("#0f172a"))
             QToolTip.setPalette(tip_pal)
+            install_modern_tooltips(app_inst)
         # 优化主窗口标题：简洁大气、专业高端
         self.setWindowTitle("三条 IM 自动化测试控制台")
 
@@ -510,9 +511,10 @@ class MainWindow(QMainWindow):
         self.sidebar.page_changed.connect(self._switch_page)
         root_layout.addWidget(self.sidebar)
 
-        # 2. 右侧主体工作区 (Platform Workspace)
+        # 2. 右侧主体工作区 (Platform Workspace)，纯白底色且严禁裸属性级联污染子控件
         self.stacked_widget = QStackedWidget()
-        self.stacked_widget.setStyleSheet("background-color: #f1f5f9;")
+        self.stacked_widget.setObjectName("mainWorkspaceStack")
+        self.stacked_widget.setStyleSheet("QStackedWidget#mainWorkspaceStack { background-color: #ffffff; }")
 
         self.page_mobile = MobilePage()
         self.page_web = WebPage()
