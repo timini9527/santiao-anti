@@ -51,12 +51,25 @@ if "--internal-pytest" in sys.argv:
                 sys.path.insert(0, _root)
             os.chdir(_root)
 
-            # 冻结态下将磁盘 PathFinder 置于 PyiFrozenImporter 之前，优先加载项目根目录 config.py / core/ 等测试源码，
-            # 防止命中 PyInstaller 误冻结成顶层模块的 desktop_app/config.py (仅含 CONFIG_FILE) 或 desktop_app/core/
+            # 冻结态下严禁将全局 PathFinder 置于 PyiFrozenImporter 之前（否则 --collect-all 第三方库在 _MEIPASS 下
+            # 仅含数据文件的目录会被 PEP 420 误判为空命名空间包，导致 rapidocr_onnxruntime 等无法从 PYZ 加载）。
+            # 改用项目白名单 Finder：仅拦截项目根目录业务模块，第三方库一律返回 None 交由 PyiFrozenImporter 原生加载。
             if getattr(sys, "frozen", False):
-                if importlib.machinery.PathFinder in sys.meta_path:
-                    sys.meta_path.remove(importlib.machinery.PathFinder)
-                sys.meta_path.insert(0, importlib.machinery.PathFinder)
+                _project_top_mods = frozenset({
+                    "config", "core", "pages", "locators", "common",
+                    "business_helpers", "utils", "tests", "apis",
+                    "strategy", "data", "performance", "conftest",
+                })
+
+                class _ProjectRootPriorityFinder:
+                    @classmethod
+                    def find_spec(cls, fullname, path=None, target=None):
+                        if fullname.split(".", 1)[0] not in _project_top_mods:
+                            return None
+                        search_paths = list(path) if path is not None else [_root]
+                        return importlib.machinery.PathFinder.find_spec(fullname, search_paths, target)
+
+                sys.meta_path.insert(0, _ProjectRootPriorityFinder)
 
             # 清理可能被预缓存的顶层 config / core 模块（保留 desktop_app.config / desktop_app.core）
             for _mod_k in list(sys.modules.keys()):

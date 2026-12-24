@@ -309,6 +309,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     icns_icon = generate_icns_if_needed()
 
     # 构造 macOS 专用的 PyInstaller 编译参数
+    mac_target_arch = os.environ.get("MAC_TARGET_ARCH", "").strip()
     cmd = [
         sys.executable, "-m", "PyInstaller",
         f"--name={APP_NAME}",
@@ -424,6 +425,8 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--exclude-module=matplotlib",
         "--exclude-module=PyQt6.QtWebEngineCore",
     ]
+    if mac_target_arch:
+        cmd.append(f"--target-arch={mac_target_arch}")
 
     # 动态检测当前打包环境中已安装的扩展库并注入 PyInstaller (原生构建节点无需额外指定 --target-arch)
     import importlib.util
@@ -621,7 +624,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
 
     if build_dmg_flag:
         import platform
-        cpu_arch = platform.machine().lower()
+        cpu_arch = (mac_target_arch or platform.machine()).lower()
         dmg_output = os.path.join(dist_dir, "SetupInstaller", f"Santiao_IM_macOS_{cpu_arch}_Setup_v{VERSION}.dmg")
         build_dmg(app_path, dmg_output)
         if os.path.exists(dmg_output):

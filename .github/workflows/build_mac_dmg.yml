@@ -107,8 +107,9 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip uv
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3"
           .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio
-          # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突
-          .venv/bin/uv pip install --python .venv/bin/python onnxruntime pyclipper shapely six
+          # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突；
+          # 固定 onnxruntime==1.23.2 同时兼容 macOS arm64 与 x86_64 (cp313)
+          .venv/bin/uv pip install --python .venv/bin/python "onnxruntime==1.23.2" pyclipper shapely six
           .venv/bin/uv pip install --python .venv/bin/python --no-deps rapidocr-onnxruntime
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3" pymobiledevice3 av || echo "提示: 扩展投屏依赖跳过，使用内嵌 tidevice 引擎"
 
