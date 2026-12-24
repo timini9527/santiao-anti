@@ -63,7 +63,7 @@ try:
         create_console_header, apply_translucent_combo_popup, show_app_message,
         ConsoleLogHighlighter, scan_unified_connected_devices,
         get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
-        LucideButtonSpinner, LucideLabelSpinner
+        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars
     )
 except (ImportError, ValueError):
     import desktop_app.config as _desktop_cfg_mod
@@ -80,7 +80,7 @@ except (ImportError, ValueError):
         create_console_header, apply_translucent_combo_popup, show_app_message,
         ConsoleLogHighlighter, scan_unified_connected_devices,
         get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
-        LucideButtonSpinner, LucideLabelSpinner
+        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars
     )
 
 
@@ -899,52 +899,8 @@ class MobilePage(QWidget):
                 color: #2563eb;
                 font-weight: 600;
             }
-            QTreeWidget#caseTree QScrollBar:vertical {
-                border: none;
-                background: transparent;
-                width: 3px;
-                margin: 2px 0;
-            }
-            QTreeWidget#caseTree QScrollBar::handle:vertical {
-                background: #cbd5e1;
-                min-height: 24px;
-                border-radius: 1px;
-            }
-            QTreeWidget#caseTree QScrollBar::handle:vertical:hover {
-                background: #94a3b8;
-            }
-            QTreeWidget#caseTree QScrollBar::add-line:vertical,
-            QTreeWidget#caseTree QScrollBar::sub-line:vertical {
-                height: 0px;
-                width: 0px;
-                background: transparent;
-            }
-            QTreeWidget#caseTree QScrollBar::add-page:vertical,
-            QTreeWidget#caseTree QScrollBar::sub-page:vertical {
-                background: transparent;
-            }
-            QTreeWidget#caseTree QScrollBar:horizontal {
-                border: none;
-                background: transparent;
-                height: 3px;
-                margin: 0 2px;
-            }
-            QTreeWidget#caseTree QScrollBar::handle:horizontal {
-                background: #cbd5e1;
-                min-width: 24px;
-                border-radius: 1px;
-            }
-            QTreeWidget#caseTree QScrollBar::add-line:horizontal,
-            QTreeWidget#caseTree QScrollBar::sub-line:horizontal {
-                width: 0px;
-                height: 0px;
-                background: transparent;
-            }
-            QTreeWidget#caseTree QScrollBar::add-page:horizontal,
-            QTreeWidget#caseTree QScrollBar::sub-page:horizontal {
-                background: transparent;
-            }
         """)
+        apply_compact_scrollbars(self.tree, min_thumb_len=28, max_thumb_len=64, thickness=5)
         self.tree.setColumnCount(2)
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -1806,55 +1762,7 @@ class MobilePage(QWidget):
         self.console.setMinimumHeight(40)
         self.console.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self._console_highlighter = ConsoleLogHighlighter(self.console.document())
-        self.console.setStyleSheet("""
-            QScrollBar:horizontal {
-                border: none;
-                background: transparent;
-                height: 6px;
-                margin: 0px;
-            }
-            QScrollBar::handle:horizontal {
-                background: #cbd5e1;
-                min-width: 24px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:horizontal:hover {
-                background: #94a3b8;
-            }
-            QScrollBar::handle:horizontal:pressed {
-                background: #64748b;
-            }
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-                width: 0px;
-                height: 0px;
-                background: transparent;
-            }
-            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-                background: transparent;
-            }
-            QScrollBar:vertical {
-                border: none;
-                background: transparent;
-                width: 6px;
-                margin: 0px;
-            }
-            QScrollBar::handle:vertical {
-                background: #cbd5e1;
-                min-height: 24px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #94a3b8;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-                width: 0px;
-                background: transparent;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background: transparent;
-            }
-        """)
+        apply_compact_scrollbars(self.console, min_thumb_len=28, max_thumb_len=72, thickness=5)
         
         # 默认展示专业的引擎就绪日志提示
         default_log_text = (

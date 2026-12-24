@@ -15,9 +15,9 @@ import time
 import weakref
 
 from PyQt6.QtWidgets import (
-    QApplication, QAbstractItemView, QPushButton, QWidget, QFrame,
+    QApplication, QAbstractItemView, QAbstractScrollArea, QPushButton, QWidget, QFrame,
     QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QListView, QMenu,
-    QDialog, QMessageBox, QToolTip
+    QDialog, QMessageBox, QScrollBar, QToolTip
 )
 from PyQt6.QtCore import Qt, QRectF, QPoint, QObject, QEvent, QTimer, QThread, QSize, QByteArray, pyqtSignal
 from PyQt6.QtGui import (
@@ -1286,3 +1286,180 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
                 _apply_fmt(m.start(), m.end(), self._fmt_word_warn)
             else:
                 _apply_fmt(m.start(), m.end(), self._fmt_word_info)
+
+
+class CompactScrollBar(QScrollBar):
+    """
+    全站统一精致限长胶囊滚动条：
+    1. 自动约束滑块长度在 [min_thumb_len, max_thumb_len]，彻底解决内容较少时滑块拉成半屏巨型灰条的问题；
+    2. 全圆角抗锯齿胶囊样式，平时淡灰、悬停加深、拖动呈现品牌蓝 #2563EB，与整套桌面端 UI 高度统一；
+    3. 精准映射滑块拖拽与轨道点击坐标，保持原生滚轮与键盘滚动体验。
+    """
+
+    def __init__(
+        self,
+        orientation: Qt.Orientation = Qt.Orientation.Vertical,
+        parent: Optional[QWidget] = None,
+        min_thumb_len: int = 28,
+        max_thumb_len: int = 64,
+        thickness: int = 5,
+    ) -> None:
+        super().__init__(orientation, parent)
+        self.min_thumb_len = max(18, int(min_thumb_len))
+        self.max_thumb_len = max(self.min_thumb_len, int(max_thumb_len))
+        self.thickness = max(4, int(thickness))
+        self._hovered: bool = False
+        self._dragging: bool = False
+        self._drag_offset: float = 0.0
+
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet("QScrollBar { background: transparent; border: none; margin: 0px; }")
+        if orientation == Qt.Orientation.Vertical:
+            self.setFixedWidth(self.thickness + 4)
+        else:
+            self.setFixedHeight(self.thickness + 4)
+
+    def _track_geometry(self) -> Tuple[float, float]:
+        """返回 (首尾内边距, 轨道有效长度)"""
+        pad = 3.0
+        total = float(self.height() if self.orientation() == Qt.Orientation.Vertical else self.width())
+        return pad, max(1.0, total - 2.0 * pad)
+
+    def _thumb_rect(self) -> QRectF:
+        """计算当前视觉胶囊滑块的精确绘制矩形"""
+        span = self.maximum() - self.minimum()
+        if span <= 0:
+            return QRectF()
+
+        pad, track_len = self._track_geometry()
+        page = max(1, self.pageStep())
+        raw_len = track_len * (float(page) / float(span + page))
+        thumb_len = max(float(self.min_thumb_len), min(float(self.max_thumb_len), raw_len))
+        thumb_len = min(thumb_len, track_len)
+
+        avail = max(0.0, track_len - thumb_len)
+        ratio = float(self.value() - self.minimum()) / float(span)
+        pos = pad + ratio * avail
+
+        if self.orientation() == Qt.Orientation.Vertical:
+            x = (float(self.width()) - float(self.thickness)) / 2.0
+            return QRectF(x, pos, float(self.thickness), thumb_len)
+        y = (float(self.height()) - float(self.thickness)) / 2.0
+        return QRectF(pos, y, thumb_len, float(self.thickness))
+
+    def _value_for_thumb_start(self, thumb_start: float) -> int:
+        span = self.maximum() - self.minimum()
+        if span <= 0:
+            return self.minimum()
+        pad, track_len = self._track_geometry()
+        rect = self._thumb_rect()
+        thumb_len = rect.height() if self.orientation() == Qt.Orientation.Vertical else rect.width()
+        avail = max(1.0, track_len - thumb_len)
+        ratio = (thumb_start - pad) / avail
+        ratio = max(0.0, min(1.0, ratio))
+        return self.minimum() + int(round(ratio * span))
+
+    def paintEvent(self, event) -> None:
+        rect = self._thumb_rect()
+        if rect.isEmpty():
+            return
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+
+        if self._dragging:
+            color = QColor("#2563eb")
+        elif self._hovered:
+            color = QColor("#94a3b8")
+        else:
+            color = QColor(148, 163, 184, 130)
+
+        painter.setBrush(QBrush(color))
+        radius = float(self.thickness) / 2.0
+        painter.drawRoundedRect(rect, radius, radius)
+        painter.end()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
+        rect = self._thumb_rect()
+        if rect.isEmpty():
+            return
+        pos_pt = event.position()
+        axis_pos = pos_pt.y() if self.orientation() == Qt.Orientation.Vertical else pos_pt.x()
+        hit_rect = rect.adjusted(-3.0, -3.0, 3.0, 3.0)
+        if hit_rect.contains(pos_pt):
+            self._dragging = True
+            thumb_start = rect.y() if self.orientation() == Qt.Orientation.Vertical else rect.x()
+            self._drag_offset = axis_pos - thumb_start
+            self.setSliderDown(True)
+            self.update()
+        else:
+            thumb_len = rect.height() if self.orientation() == Qt.Orientation.Vertical else rect.width()
+            target_val = self._value_for_thumb_start(axis_pos - thumb_len / 2.0)
+            self.setValue(target_val)
+            self._dragging = True
+            self._drag_offset = thumb_len / 2.0
+            self.setSliderDown(True)
+            self.update()
+        event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        pos_pt = event.position()
+        if self._dragging:
+            axis_pos = pos_pt.y() if self.orientation() == Qt.Orientation.Vertical else pos_pt.x()
+            self.setValue(self._value_for_thumb_start(axis_pos - self._drag_offset))
+            event.accept()
+            return
+
+        rect = self._thumb_rect()
+        now_hover = (not rect.isEmpty()) and rect.adjusted(-3.0, -3.0, 3.0, 3.0).contains(pos_pt)
+        if now_hover != self._hovered:
+            self._hovered = now_hover
+            self.setCursor(Qt.CursorShape.PointingHandCursor if now_hover else Qt.CursorShape.ArrowCursor)
+            self.update()
+        event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            self.setSliderDown(False)
+            self.update()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self._hovered:
+            self._hovered = False
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.update()
+        super().leaveEvent(event)
+
+
+def apply_compact_scrollbars(
+    scroll_area: QAbstractScrollArea,
+    min_thumb_len: int = 28,
+    max_thumb_len: int = 64,
+    thickness: int = 5,
+) -> None:
+    """为树/列表/文本框绑定统一限长胶囊滚动条，消除超长灰条与风格割裂"""
+    v_bar = CompactScrollBar(
+        Qt.Orientation.Vertical,
+        parent=scroll_area,
+        min_thumb_len=min_thumb_len,
+        max_thumb_len=max_thumb_len,
+        thickness=thickness,
+    )
+    h_bar = CompactScrollBar(
+        Qt.Orientation.Horizontal,
+        parent=scroll_area,
+        min_thumb_len=min_thumb_len,
+        max_thumb_len=max_thumb_len,
+        thickness=thickness,
+    )
+    scroll_area.setVerticalScrollBar(v_bar)
+    scroll_area.setHorizontalScrollBar(h_bar)

@@ -247,16 +247,18 @@ class HarmonyAppiumInspector(QMainWindow):
             QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active {
                 background-color: rgba(37, 99, 235, 0.08); border: 1px dashed #60a5fa; font-weight: normal;
             }
-            QScrollBar:horizontal { background: transparent; height: 4px; margin: 0px; border: none; }
-            QScrollBar::handle:horizontal { background: #cbd5e1; min-width: 20px; border-radius: 2px; }
+            QScrollBar:horizontal { background: transparent; height: 6px; margin: 0px; border: none; }
+            QScrollBar::handle:horizontal { background: rgba(148, 163, 184, 0.50); min-width: 28px; border-radius: 3px; }
             QScrollBar::handle:horizontal:hover { background: #94a3b8; }
+            QScrollBar::handle:horizontal:pressed { background: #2563eb; }
             QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
             QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
                 background: none; width: 0px; height: 0px; border: none;
             }
-            QScrollBar:vertical { background: transparent; width: 4px; margin: 0px; border: none; }
-            QScrollBar::handle:vertical { background: #cbd5e1; min-height: 20px; border-radius: 2px; }
+            QScrollBar:vertical { background: transparent; width: 6px; margin: 0px; border: none; }
+            QScrollBar::handle:vertical { background: rgba(148, 163, 184, 0.50); min-height: 28px; border-radius: 3px; }
             QScrollBar::handle:vertical:hover { background: #94a3b8; }
+            QScrollBar::handle:vertical:pressed { background: #2563eb; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
                 background: none; width: 0px; height: 0px; border: none;
@@ -712,6 +714,8 @@ class HarmonyAppiumInspector(QMainWindow):
         mid_layout.addWidget(self.dom_search_bar)
 
         self.tree_widget = DOMTreeWidget()
+        from desktop_app.ui.widgets import apply_compact_scrollbars
+        apply_compact_scrollbars(self.tree_widget, min_thumb_len=28, max_thumb_len=64, thickness=5)
         self.tree_widget.setIndentation(13)
         self.tree_widget.setHeaderLabels([""])
         self.tree_widget.setTextElideMode(Qt.TextElideMode.ElideNone)

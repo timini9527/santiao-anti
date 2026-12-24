@@ -666,7 +666,7 @@ QPlainTextEdit.console-log {
     padding: 12px 14px;
 }
 
-/* 滚动条美化 (精致细条、极简无边框、现代浅灰胶囊配色) */
+/* 滚动条美化 (精致柔和胶囊、与品牌蓝主题呼应) */
 QScrollBar:vertical {
     border: none;
     background: transparent;
@@ -674,15 +674,15 @@ QScrollBar:vertical {
     margin: 0px;
 }
 QScrollBar::handle:vertical {
-    background: #cbd5e1;
-    min-height: 24px;
+    background: rgba(148, 163, 184, 0.50);
+    min-height: 28px;
     border-radius: 3px;
 }
 QScrollBar::handle:vertical:hover {
     background: #94a3b8;
 }
 QScrollBar::handle:vertical:pressed {
-    background: #64748b;
+    background: #2563eb;
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
@@ -700,15 +700,15 @@ QScrollBar:horizontal {
     margin: 0px;
 }
 QScrollBar::handle:horizontal {
-    background: #cbd5e1;
-    min-width: 24px;
+    background: rgba(148, 163, 184, 0.50);
+    min-width: 28px;
     border-radius: 3px;
 }
 QScrollBar::handle:horizontal:hover {
     background: #94a3b8;
 }
 QScrollBar::handle:horizontal:pressed {
-    background: #64748b;
+    background: #2563eb;
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0px;
