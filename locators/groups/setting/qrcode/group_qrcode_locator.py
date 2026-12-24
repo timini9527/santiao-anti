@@ -55,8 +55,8 @@ from locators.groups.setting.qrcode.group_qrcode_locator_ios import _GroupQrCode
 
 
 class _GroupQrCodeLocator(
-    _GroupQrCodeLocatorIos,
     _GroupQrCodeLocatorAndroid,
+    _GroupQrCodeLocatorIos,
     _GroupQrCodeLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

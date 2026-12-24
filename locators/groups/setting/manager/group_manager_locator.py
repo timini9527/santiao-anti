@@ -166,8 +166,8 @@ from locators.groups.setting.manager.group_manager_locator_ios import _GroupMana
 
 
 class _GroupManagerLocator(
-    _GroupManagerLocatorIos,
     _GroupManagerLocatorAndroid,
+    _GroupManagerLocatorIos,
     _GroupManagerLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

@@ -35,8 +35,8 @@ from locators.groups.setting.general.group_avatar_locator_ios import _GroupAvata
 
 
 class _GroupAvatarLocator(
-    _GroupAvatarLocatorIos,
     _GroupAvatarLocatorAndroid,
+    _GroupAvatarLocatorIos,
     _GroupAvatarLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

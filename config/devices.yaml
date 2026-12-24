@@ -8,9 +8,9 @@ app_env: "prod"
 # app_env: "gray"                 # 被测 App 后端业务环境：test（测试）/ gray（灰度）/ prod（正式），用于隔离各环境测试账号与数据
 # app_env: "test"
 
-# current_platform: "android"   # 设备 1（发送端/主控）平台，同时作全局默认：android / harmonyos / ios
+current_platform: "ios"   # 设备 1（发送端/主控）平台，同时作全局默认：android / harmonyos / ios
 # current_platform: "harmonyos"
-current_platform: "ios" 
+# current_platform: "ios" 
 receiver_platform: "android"    # 设备 2（接收端/协同）平台，留空或注释则自动跟随 current_platform
 device3_platform: "harmonyos"   # 设备 3（第三端/并发）平台，留空或注释则自动跟随 current_platform
 
