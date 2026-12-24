@@ -175,14 +175,14 @@ class HighEndNavButton(QWidget):
             painter.setPen(QPen(QColor("#cbd5e1"), 1.0))
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
             icon_hex = "#1e293b"
-            text_color = QColor("#1e293b")
+            text_color = QColor("#0f172a")
         else:
             # 未激活态：纯白底色 + 精致极细浅灰边框
             painter.setBrush(QColor("#ffffff"))
             painter.setPen(QPen(QColor("#e2e8f0"), 1.0))
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
-            icon_hex = "#64748b"
-            text_color = QColor("#64748b")
+            icon_hex = "#475569"
+            text_color = QColor("#334155")
 
         # 2. 在圆角正方形容器内居中绘制官方 Lucide 纯线性 SVG 图标（与全站 UI 完全一致）
         nav_svg_map = {
@@ -205,12 +205,13 @@ class HighEndNavButton(QWidget):
         # 3. 绘制依附在圆角正方形右上角边缘的微型胶囊 Badge
         self._draw_badge(painter, tile_x + tile_size, tile_y)
 
-        # 4. 绘制下方中文标题
-        font_text = QFont("-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif", 8)
-        font_text.setWeight(QFont.Weight.Bold if self.is_active else QFont.Weight.Medium)
+        # 4. 绘制下方中文标题（继承应用原生清晰字体，消除 CSS 字符串回退发虚问题）
+        font_text = QFont(self.font())
+        font_text.setPixelSize(11)
+        font_text.setWeight(QFont.Weight.Bold if self.is_active else QFont.Weight.DemiBold)
         painter.setFont(font_text)
         painter.setPen(text_color)
-        text_rect = QRectF(0, 44.0, w, 16.0)
+        text_rect = QRectF(0, 44.0, w, 17.0)
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, self.title)
 
     def _draw_badge(self, painter: QPainter, anchor_x: float, anchor_y: float):
@@ -251,7 +252,8 @@ class HighEndNavButton(QWidget):
         painter.drawRoundedRect(badge_rect, 3.2, 3.2)
 
         # 徽标纯白文字
-        font_badge = QFont("-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", 6)
+        font_badge = QFont(self.font())
+        font_badge.setPixelSize(8)
         font_badge.setBold(True)
         painter.setFont(font_badge)
         painter.setPen(QColor("#ffffff"))
