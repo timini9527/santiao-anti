@@ -98,7 +98,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .venv
-          key: mac-venv-v3-${{ matrix.arch }}-${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('.github/workflows/build_mac_dmg.yml') }}
+          key: mac-venv-v5-${{ matrix.arch }}-${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('.github/workflows/build_mac_dmg.yml') }}
 
       - name: 安装桌面端与打包核心依赖 (${{ matrix.arch }})
         if: steps.cache-venv.outputs.cache-hit != 'true'
@@ -107,7 +107,56 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip uv
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3"
           .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio
+          # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突
+          .venv/bin/uv pip install --python .venv/bin/python onnxruntime pyclipper shapely six
+          .venv/bin/uv pip install --python .venv/bin/python --no-deps rapidocr-onnxruntime
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3" pymobiledevice3 av || echo "提示: 扩展投屏依赖跳过，使用内嵌 tidevice 引擎"
+
+      - name: 极速恢复 Allure CLI 缓存
+        id: cache-allure
+        uses: actions/cache@v4
+        with:
+          path: allure-cli
+          key: allure-cli-2.27.0
+
+      - name: 下载并准备内置 Allure CLI (跨平台免安装)
+        if: steps.cache-allure.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          rm -rf allure-cli allure-cli-tmp allure.zip
+          ALLURE_VER="2.27.0"
+          curl -fsSL --retry 3 --connect-timeout 15 -o allure.zip "https://github.com/allure-framework/allure2/releases/download/${ALLURE_VER}/allure-${ALLURE_VER}.zip" \
+            || curl -fsSL --retry 3 --connect-timeout 15 -o allure.zip "https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/${ALLURE_VER}/allure-commandline-${ALLURE_VER}.zip"
+          unzip -q allure.zip -d allure-cli-tmp
+          ALLURE_BIN="$(find allure-cli-tmp -maxdepth 3 -type f -name allure -path '*/bin/allure' | head -n 1)"
+          test -n "${ALLURE_BIN}"
+          mv "$(dirname "$(dirname "${ALLURE_BIN}")")" allure-cli
+          chmod +x allure-cli/bin/allure
+          rm -rf allure-cli-tmp allure.zip
+          test -x allure-cli/bin/allure
+          ls -la allure-cli/bin
+
+      - name: 极速恢复 macOS 内置 adb 缓存
+        id: cache-mac-adb
+        uses: actions/cache@v4
+        with:
+          path: bin_mac
+          key: mac-adb-platform-tools-r35.0.2
+
+      - name: 下载并准备内置 macOS Android adb 工具
+        if: steps.cache-mac-adb.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          rm -rf bin_mac adb_tmp adb_mac.zip
+          mkdir -p bin_mac adb_tmp
+          curl -fsSL --retry 3 --connect-timeout 15 -o adb_mac.zip "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip" \
+            || curl -fsSL --retry 3 --connect-timeout 15 -o adb_mac.zip "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-darwin.zip"
+          unzip -q adb_mac.zip "platform-tools/adb" -d adb_tmp
+          cp adb_tmp/platform-tools/adb bin_mac/adb
+          chmod +x bin_mac/adb
+          rm -rf adb_tmp adb_mac.zip
+          test -x bin_mac/adb
+          ls -la bin_mac/adb
 
       - name: 执行自动化打包生成原生 .app 与 .dmg 安装镜像 (${{ matrix.arch }})
         run: |

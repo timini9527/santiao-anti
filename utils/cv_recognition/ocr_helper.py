@@ -1,6 +1,5 @@
 import os
 import time
-from cnocr import CnOcr
 from core.logger_utils import logger, LogIcon
 
 # 引入 cv2 进行模板匹配
@@ -27,18 +26,24 @@ class OCRHelper:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             
-            # 初始化 CnOcr
+            # 按需懒加载 CnOcr（缺包时优雅降级，不阻断模块导入与 RapidOCR / OpenCV 模板匹配）
             try:
+                from cnocr import CnOcr
+
                 cls._ocr = CnOcr(det_model_name='en_PP-OCRv3_det', rec_model_name='densenet_lite_136-gru')
                 logger.info(f"{LogIcon.SUCCESS} CnOcr 引擎预加载成功")
             except Exception as e:
-                logger.warning(f"{LogIcon.WARN} CnOcr 引擎加载失败: {e}")
+                cls._ocr = None
+                logger.warning(f"{LogIcon.WARN} CnOcr 引擎不可用，将自动跳过 CnOcr 兜底: {e}")
                 
         return cls._instance
 
     # cnocr 识别文字
     def find_text_coordinates_cnocr(self, image_path: str, target_text: str):
         """  cnocr 识别 在图片中查找文字，返回中心坐标 (x, y) """
+        if self._ocr is None:
+            logger.warning(f"{LogIcon.WARN} CnOcr 引擎未初始化，跳过文字识别: {target_text}")
+            return None, None
         start_time = time.time()
         # 识别图片
         result = self._ocr.ocr(image_path)

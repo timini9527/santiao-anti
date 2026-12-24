@@ -329,6 +329,10 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=desktop_app.core.test_collector",
         "--hidden-import=desktop_app.core.test_runner",
         "--hidden-import=desktop_app.ui",
+        "--hidden-import=desktop_app.ui.widgets",
+        "--hidden-import=desktop_app.ui.splash_screen",
+        "--hidden-import=desktop_app.ui.allure_dashboard",
+        "--hidden-import=desktop_app.ui.receipt_dialog",
         "--hidden-import=desktop_app.ui.main_window",
         "--hidden-import=desktop_app.ui.mobile_page",
         "--hidden-import=desktop_app.ui.web_page",
@@ -369,6 +373,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=PyQt6",
         "--hidden-import=PyQt6.QtCore",
         "--hidden-import=PyQt6.QtGui",
+        "--hidden-import=PyQt6.QtSvg",
         "--hidden-import=PyQt6.QtWidgets",
         "--hidden-import=pytest",
         "--hidden-import=pytest_check",
@@ -393,6 +398,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=yaml",
         "--hidden-import=colorlog",
         "--hidden-import=imagehash",
+        "--hidden-import=scipy.fftpack",
         "--hidden-import=PIL",
         "--hidden-import=tidevice",
         "--hidden-import=uiautomator2",
@@ -416,12 +422,26 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--exclude-module=parso",
         "--exclude-module=tkinter",
         "--exclude-module=matplotlib",
-        "--exclude-module=scipy",
         "--exclude-module=PyQt6.QtWebEngineCore",
     ]
 
     # 动态检测当前打包环境中已安装的扩展库并注入 PyInstaller (原生构建节点无需额外指定 --target-arch)
     import importlib.util
+
+    if importlib.util.find_spec("rapidocr_onnxruntime") is not None:
+        cmd.extend([
+            "--hidden-import=rapidocr_onnxruntime",
+            "--collect-all=rapidocr_onnxruntime",
+            "--hidden-import=pyclipper",
+            "--hidden-import=shapely",
+            "--collect-all=shapely",
+            "--hidden-import=six",
+        ])
+    if importlib.util.find_spec("onnxruntime") is not None:
+        cmd.extend([
+            "--hidden-import=onnxruntime",
+            "--collect-all=onnxruntime",
+        ])
 
     if importlib.util.find_spec("av") is not None:
         cmd.extend(["--hidden-import=av", "--collect-all=av", "--copy-metadata=av"])
@@ -468,6 +488,12 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         for _mod_pkg in ("pykdebugparser", "pyimg4", "ipsw_parser", "developer_disk_image", "apple_compress"):
             if importlib.util.find_spec(_mod_pkg) is not None:
                 cmd.append(f"--collect-all={_mod_pkg}")
+        if importlib.util.find_spec("pytun_pmd3") is not None:
+            cmd.extend([
+                "--hidden-import=pytun_pmd3",
+                "--collect-all=pytun_pmd3",
+                "--copy-metadata=pytun_pmd3",
+            ])
 
     # 附加 desktop_app/assets
     assets_dir = os.path.join(CURRENT_DIR, "assets")
@@ -522,6 +548,76 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
                 print(f" [产物净化] 已剔除本机持久化记忆文件: {_rel_cfg}")
             except Exception as _e:
                 print(f" [产物净化警告] 剔除 {_rel_cfg} 失败: {_e}")
+
+    # 内置 Allure CLI 至 .app/Contents/Resources/allure-cli 并确保 bin/allure 具备可执行权限
+    try:
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        allure_src = os.path.join(PROJECT_ROOT, "allure-cli")
+        if not (
+            os.path.isdir(os.path.join(allure_src, "lib"))
+            and os.path.isfile(os.path.join(allure_src, "bin", "allure"))
+        ):
+            allure_info = SmartPathResolver.discover_allure_cli(force_refresh=True)
+            cand_home = allure_info.get("home_dir") or ""
+            if (
+                cand_home
+                and os.path.isdir(os.path.join(cand_home, "lib"))
+                and os.path.isfile(os.path.join(cand_home, "bin", "allure"))
+            ):
+                allure_src = cand_home
+            else:
+                allure_src = ""
+
+        if allure_src:
+            allure_dst = os.path.join(app_path, "Contents", "Resources", "allure-cli")
+            if os.path.exists(allure_dst):
+                shutil.rmtree(allure_dst, ignore_errors=True)
+            shutil.copytree(allure_src, allure_dst, symlinks=False)
+            allure_unix_bin = os.path.join(allure_dst, "bin", "allure")
+            if os.path.isfile(allure_unix_bin):
+                os.chmod(allure_unix_bin, 0o755)
+            print(f" [Allure CLI] 已内置 Allure CLI 至: {allure_dst} (来源: {allure_src})")
+        else:
+            print(" [Allure CLI 警告] 未找到可内置的 allure-cli 目录，macOS 安装包将依赖本机 PATH 中的 allure")
+    except Exception as _e:
+        print(f" [Allure CLI 警告] 内置 allure-cli 异常: {_e}")
+
+    # 内置 macOS 版 Android adb 至 .app/Contents/Resources/bin/adb 并赋予可执行权限
+    try:
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        adb_candidates = [
+            os.path.join(PROJECT_ROOT, "bin_mac", "adb"),
+            SmartPathResolver.discover_mobile_toolchain(force_refresh=True).get("adb") or "",
+        ]
+        adb_src = next((p for p in adb_candidates if p and os.path.isfile(p)), "")
+        if adb_src:
+            mac_bin_dir = os.path.join(app_path, "Contents", "Resources", "bin")
+            os.makedirs(mac_bin_dir, exist_ok=True)
+            adb_dst = os.path.join(mac_bin_dir, "adb")
+            shutil.copy2(adb_src, adb_dst)
+            os.chmod(adb_dst, 0o755)
+            print(f" [Android ADB] 已内置 macOS adb 至: {adb_dst} (来源: {adb_src})")
+        else:
+            print(" [Android ADB 警告] 未找到可内置的 macOS adb，可在软件内通过「一键装环境」在线下载")
+    except Exception as _e:
+        print(f" [Android ADB 警告] 内置 macOS adb 异常: {_e}")
+
+    # 后处理向 .app/Contents/Resources/ 写入/删除文件后，必须重新执行临时签名，
+    # 否则 Apple Silicon (arm64) 下会触发 sealed resource invalid 导致无法打开
+    if sys.platform == "darwin" and shutil.which("codesign"):
+        try:
+            subprocess.run(
+                ["codesign", "--force", "--deep", "--sign", "-", app_path],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            print(f" [签名刷新] 已完成 macOS .app 临时重签名 (ad-hoc): {app_path}")
+        except Exception as _e:
+            print(f" [签名警告] 重新签名 .app 异常: {_e}")
 
     if build_dmg_flag:
         import platform

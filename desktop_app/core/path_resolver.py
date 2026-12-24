@@ -163,6 +163,18 @@ class SmartPathResolver:
                             return os.path.abspath(candidate)
             except Exception:
                 pass
+        else:
+            # 3. macOS / POSIX 图形化 .app 启动时默认 PATH 缺失 Homebrew/用户目录，兜底检索标准 bin 目录
+            posix_dirs = [
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                os.path.expanduser("~/.local/bin"),
+                "/opt/local/bin",
+            ]
+            for d in posix_dirs:
+                candidate = os.path.join(d, cmd_name)
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    return os.path.abspath(candidate)
 
         return None
 
@@ -217,30 +229,75 @@ class SmartPathResolver:
         """
         定位 Java 运行环境根目录 (JAVA_HOME)。
         1. 优先读取系统环境变量 JAVA_HOME / JDK_HOME
-        2. 通过 cmd 命令 where java 解析其所在根目录
+        2. macOS 下优先调用 /usr/libexec/java_home 并检索 Homebrew / 系统 JVM 标准目录
+        3. 通过 PATH/where java 反推其所在根目录（自动排除 macOS /usr/bin/java 空壳占位符）
         找不到即返回 None。
         """
         if not force_refresh and cls._cached_java_home:
             return cls._cached_java_home
 
+        java_name = "java.exe" if sys.platform == "win32" else "java"
+
+        def _is_valid_java_home(home_path: str) -> bool:
+            if not home_path or not os.path.isdir(home_path):
+                return False
+            norm_home = os.path.abspath(home_path)
+            if sys.platform == "darwin" and norm_home == "/usr":
+                return False
+            return os.path.isfile(os.path.join(norm_home, "bin", java_name))
+
         # 1. 环境变量优先
         for env_k in ["JAVA_HOME", "JDK_HOME"]:
             val = os.environ.get(env_k, "").strip()
-            if val and os.path.isdir(val):
-                java_bin = os.path.join(val, "bin", "java.exe" if sys.platform == "win32" else "java")
-                if os.path.isfile(java_bin):
-                    cls._cached_java_home = os.path.abspath(val)
-                    return cls._cached_java_home
+            if _is_valid_java_home(val):
+                cls._cached_java_home = os.path.abspath(val)
+                return cls._cached_java_home
 
-        # 2. 通过 where java 反推
+        # 2. macOS 专用权威探测：/usr/libexec/java_home + Homebrew/系统 JDK 标准目录
+        if sys.platform == "darwin":
+            if os.path.isfile("/usr/libexec/java_home"):
+                try:
+                    proc = subprocess.run(
+                        ["/usr/libexec/java_home"],
+                        capture_output=True,
+                        text=True,
+                        timeout=2,
+                    )
+                    if proc.returncode == 0:
+                        cand = (proc.stdout or "").strip()
+                        if _is_valid_java_home(cand):
+                            cls._cached_java_home = os.path.abspath(cand)
+                            return cls._cached_java_home
+                except Exception:
+                    pass
+
+            import glob
+
+            mac_jdk_patterns = [
+                "/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home",
+                "/opt/homebrew/opt/openjdk@*/libexec/openjdk.jdk/Contents/Home",
+                "/usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home",
+                "/usr/local/opt/openjdk@*/libexec/openjdk.jdk/Contents/Home",
+                "/Library/Java/JavaVirtualMachines/*/Contents/Home",
+                os.path.expanduser("~/Library/Java/JavaVirtualMachines/*/Contents/Home"),
+            ]
+            for pat in mac_jdk_patterns:
+                for matched in sorted(glob.glob(pat), reverse=True):
+                    if _is_valid_java_home(matched):
+                        cls._cached_java_home = os.path.abspath(matched)
+                        return cls._cached_java_home
+
+        # 3. 通过 PATH / where java 反推
         java_exe = cls._find_cmd("java")
         if java_exe:
             real_path = os.path.realpath(java_exe)
-            bin_dir = os.path.dirname(real_path)
-            candidate_home = os.path.dirname(bin_dir)
-            if os.path.isdir(candidate_home):
-                cls._cached_java_home = os.path.abspath(candidate_home)
-                return cls._cached_java_home
+            # 排除 macOS 系统自带的 /usr/bin/java 占位启动器
+            if not (sys.platform == "darwin" and real_path == "/usr/bin/java"):
+                bin_dir = os.path.dirname(real_path)
+                candidate_home = os.path.dirname(bin_dir)
+                if _is_valid_java_home(candidate_home):
+                    cls._cached_java_home = os.path.abspath(candidate_home)
+                    return cls._cached_java_home
 
         cls._cached_java_home = None
         return None
@@ -282,8 +339,8 @@ class SmartPathResolver:
     def discover_allure_cli(cls, force_refresh: bool = False) -> Dict[str, Optional[str]]:
         """
         定位 Allure-CLI 命令行工具。
-        1. 项目根目录或 exe 同级下的 allure-cli 目录
-        2. cmd 命令 where allure
+        1. macOS .app Contents/Resources/allure-cli、_MEIPASS、项目根目录或可执行文件同级 allure-cli 目录
+        2. 系统 PATH / Homebrew 目录查找 allure 命令
         找不到即返回 None。
         """
         if not force_refresh and cls._cached_allure_cli:
@@ -292,28 +349,48 @@ class SmartPathResolver:
         root = cls.get_project_root()
         local_candidates = [
             os.path.join(root, "allure-cli"),
-            os.path.join(os.path.dirname(root), "allure-cli")
+            os.path.join(os.path.dirname(root), "allure-cli"),
         ]
         if getattr(sys, "frozen", False):
             exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            local_candidates.insert(0, os.path.join(exe_dir, "allure-cli"))
+            meipass = getattr(sys, "_MEIPASS", "")
+            frozen_cands = [
+                os.path.abspath(os.path.join(exe_dir, "..", "Resources", "allure-cli")),
+                os.path.abspath(os.path.join(exe_dir, "..", "Frameworks", "allure-cli")),
+                os.path.join(exe_dir, "allure-cli"),
+            ]
+            if meipass and os.path.isdir(meipass):
+                frozen_cands.insert(1, os.path.join(meipass, "allure-cli"))
+            local_candidates = frozen_cands + local_candidates
 
+        bin_name = "allure.bat" if sys.platform == "win32" else "allure"
         for cand in local_candidates:
-            bat_bin = os.path.join(cand, "bin", "allure.bat" if sys.platform == "win32" else "allure")
+            bat_bin = os.path.join(cand, "bin", bin_name)
             if os.path.isfile(bat_bin):
                 cls._cached_allure_cli = {
                     "home_dir": os.path.abspath(cand),
-                    "executable": os.path.abspath(bat_bin)
+                    "executable": os.path.abspath(bat_bin),
                 }
                 return cls._cached_allure_cli
 
-        # cmd 命令查找
+        # PATH / Homebrew 命令查找
         allure_bin = cls._find_cmd("allure") or cls._find_cmd("allure.bat") or cls._find_cmd("allure.cmd")
         if allure_bin:
-            home = os.path.dirname(os.path.dirname(allure_bin))
+            real_bin = os.path.realpath(allure_bin)
+            cand_home = os.path.dirname(os.path.dirname(real_bin))
+            # 兼容 Homebrew Cellar/allure/<ver>/bin/allure 包装脚本 -> libexec 真实安装根目录
+            libexec_home = os.path.join(cand_home, "libexec")
+            if os.path.isdir(os.path.join(libexec_home, "lib")) and os.path.isfile(
+                os.path.join(libexec_home, "bin", bin_name)
+            ):
+                home = libexec_home
+            elif os.path.isdir(os.path.join(cand_home, "lib")):
+                home = cand_home
+            else:
+                home = os.path.dirname(os.path.dirname(allure_bin))
             cls._cached_allure_cli = {
                 "home_dir": os.path.abspath(home),
-                "executable": os.path.abspath(allure_bin)
+                "executable": os.path.abspath(allure_bin),
             }
             return cls._cached_allure_cli
 
@@ -376,11 +453,16 @@ class SmartPathResolver:
         ]
         if getattr(sys, "frozen", False):
             meipass = getattr(sys, "_MEIPASS", "")
-            if meipass and os.path.isdir(meipass):
-                bin_candidates.insert(0, os.path.join(meipass, "bin"))
             exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            bin_candidates.insert(0, os.path.join(exe_dir, "_internal", "bin"))
-            bin_candidates.insert(0, os.path.join(exe_dir, "bin"))
+            frozen_bins = [
+                os.path.abspath(os.path.join(exe_dir, "..", "Resources", "bin")),
+                os.path.abspath(os.path.join(exe_dir, "..", "Frameworks", "bin")),
+                os.path.join(exe_dir, "_internal", "bin"),
+                os.path.join(exe_dir, "bin"),
+            ]
+            if meipass and os.path.isdir(meipass):
+                frozen_bins.insert(1, os.path.join(meipass, "bin"))
+            bin_candidates = frozen_bins + bin_candidates
 
         for b_dir in bin_candidates:
             if not os.path.isdir(b_dir):

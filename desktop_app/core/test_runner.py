@@ -126,6 +126,17 @@ class TestExecutionWorker(QThread):
 
         # 净化 PATH：剔除 PyInstaller 打包注入的 _internal / _MEI 目录，避免污染外部 Python 进程环境
         path_items = [p for p in env.get("PATH", "").split(os.pathsep) if p and "_internal" not in p and "_MEI" not in p]
+        # 注入内置移动端工具链目录（如 macOS .app/Contents/Resources/bin 内的 adb / hdc），保障驱动层子进程直接调用成功
+        try:
+            tc = SmartPathResolver.discover_mobile_toolchain()
+            for tool_key in ("adb", "hdc"):
+                tool_path = tc.get(tool_key)
+                if tool_path and os.path.isfile(tool_path):
+                    tool_dir = os.path.dirname(os.path.abspath(tool_path))
+                    if tool_dir and tool_dir not in path_items:
+                        path_items.insert(0, tool_dir)
+        except Exception:
+            pass
         env["PATH"] = os.pathsep.join(path_items)
 
         env["PYTHONPATH"] = PROJECT_ROOT
@@ -279,25 +290,54 @@ class TestExecutionWorker(QThread):
         if not allure_bin or not os.path.exists(allure_bin):
             allure_bin = os.path.join(ALLURE_CLI_DIR, "bin", "allure.bat" if sys.platform == "win32" else "allure")
         java_home = SmartPathResolver.discover_java_home()
-        
+
         gen_env = os.environ.copy()
+        extra_paths = []
         if java_home:
             gen_env["JAVA_HOME"] = java_home
-            gen_env["PATH"] = f"{os.path.join(java_home, 'bin')}{os.pathsep}{gen_env.get('PATH', '')}"
+            extra_paths.append(os.path.join(java_home, "bin"))
+        if allure_bin and os.path.exists(allure_bin):
+            extra_paths.append(os.path.dirname(os.path.abspath(allure_bin)))
+        if sys.platform == "darwin":
+            extra_paths.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
+        if extra_paths:
+            gen_env["PATH"] = f"{os.pathsep.join(extra_paths)}{os.pathsep}{gen_env.get('PATH', '')}"
 
         if not allure_bin or not os.path.exists(allure_bin):
-            self.log_signal.emit("[Allure] 未检测到本地 Allure CLI，可直接在 Allure 插件中查看原始测试数据。")
+            self.log_signal.emit("[Allure] 未检测到本地 Allure CLI，可直接在软件内看板查看原始测试数据。")
+            return self.allure_results_dir
+
+        if sys.platform == "darwin" and not java_home:
+            self.log_signal.emit(
+                "[Allure] 已内置 Allure CLI，但当前 macOS 未检测到 Java (JDK) 环境，"
+                "跳过独立 HTML 报告编译（软件内看板仍可直接预览测试结果）。"
+                "如需生成独立 HTML 报告，请在终端执行: brew install openjdk"
+            )
             return self.allure_results_dir
 
         try:
             cmd = [allure_bin, "generate", self.allure_results_dir, "-o", self.allure_report_dir, "--clean"]
             no_window = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            subprocess.run(cmd, env=gen_env, cwd=PROJECT_ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=no_window)
+            subprocess.run(
+                cmd,
+                env=gen_env,
+                cwd=PROJECT_ROOT,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+                creationflags=no_window,
+            )
             self.log_signal.emit(f"✅ Allure 报告生成成功: {self.allure_report_dir}")
-            
+
             # 生成精简/完整视角标记
             role = self.config.get("role", "business")
             self.log_signal.emit(f"✅ 当前已配置测试视角: {'💼 业务精简视角' if role == 'business' else '🛠️ 开发完整视角'}")
+            return self.allure_report_dir
+        except subprocess.CalledProcessError as e:
+            err_detail = (e.stderr or e.stdout or b"").decode("utf-8", errors="replace").strip()
+            err_tail = err_detail.splitlines()[-1] if err_detail else str(e)
+            self.log_signal.emit(f"⚠️ 生成 Allure 报告失败: {err_tail}")
             return self.allure_report_dir
         except Exception as e:
             self.log_signal.emit(f"⚠️ 生成 Allure 报告遇到警告: {e}")

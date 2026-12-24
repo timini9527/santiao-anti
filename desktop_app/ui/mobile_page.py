@@ -4113,6 +4113,14 @@ class MobilePage(QWidget):
             create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
             # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
+            if sys.platform == "darwin":
+                try:
+                    from desktop_app.core.path_resolver import ensure_cross_platform_path
+
+                    ensure_cross_platform_path()
+                except Exception:
+                    pass
+
             appium_bin = shutil.which("appium.cmd") or shutil.which("appium")
             if not appium_bin and sys.platform == "darwin":
                 mac_candidates = [
@@ -4138,6 +4146,32 @@ class MobilePage(QWidget):
                 emit_log(f"  • 目标端口: {', '.join(map(str, ports_to_start))}")
                 emit_log(f"  • 日志目录: {logs_dir.resolve()}")
 
+                appium_env = os.environ.copy()
+                if sys.platform != "win32":
+                    extra_bins: List[str] = []
+                    if os.path.isabs(appium_bin):
+                        extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
+                    try:
+                        from desktop_app.core.path_resolver import SmartPathResolver
+
+                        tc = SmartPathResolver.discover_mobile_toolchain()
+                        for tk in ("adb", "hdc"):
+                            tp = tc.get(tk)
+                            if tp and os.path.isfile(tp):
+                                extra_bins.append(os.path.dirname(os.path.abspath(tp)))
+                    except Exception:
+                        pass
+                    extra_bins.extend([
+                        os.path.expanduser("~/.local/node/bin"),
+                        "/opt/homebrew/bin",
+                        "/usr/local/bin",
+                    ])
+                    cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
+                    for b in reversed(extra_bins):
+                        if b and os.path.isdir(b) and b not in cur_parts:
+                            cur_parts.insert(0, b)
+                    appium_env["PATH"] = os.pathsep.join(cur_parts)
+
                 try:
                     for port in ports_to_start:
                         log_file = logs_dir / f"appium_{port}.log"
@@ -4154,6 +4188,7 @@ class MobilePage(QWidget):
                             subprocess.Popen(
                                 cmd_args,
                                 cwd=str(project_root),
+                                env=appium_env,
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
                                 start_new_session=True,
@@ -4163,19 +4198,23 @@ class MobilePage(QWidget):
                 except Exception as e:
                     emit_log(f"⚠️ 原生启动出现异常 ({e})，正在回退尝试外部脚本启动...")
 
-            # 方案 2: 回退模式，通过外部脚本拉起 (兼容 Windows 批处理与 macOS shell)
+            # 方案 2: 回退模式，通过外部脚本拉起 (严格区分 Windows 与 macOS 脚本类型，防止 macOS 误用 .bat)
             if not dispatched:
-                candidates = [
-                    app_dir / "start_appium_batch.bat",
-                    project_root / "start_appium_batch.bat",
-                    Path.cwd() / "start_appium_batch.bat",
-                    app_dir / "start_appium_batch.sh",
-                    project_root / "start_appium_batch.sh",
-                    Path.cwd() / "start_appium_batch.sh",
-                    app_dir / "start_appium_silent.vbs",
-                    project_root / "start_appium_silent.vbs",
-                    Path.cwd() / "start_appium_silent.vbs",
-                ]
+                if sys.platform == "win32":
+                    candidates = [
+                        app_dir / "start_appium_batch.bat",
+                        project_root / "start_appium_batch.bat",
+                        Path.cwd() / "start_appium_batch.bat",
+                        app_dir / "start_appium_silent.vbs",
+                        project_root / "start_appium_silent.vbs",
+                        Path.cwd() / "start_appium_silent.vbs",
+                    ]
+                else:
+                    candidates = [
+                        app_dir / "start_appium_batch.sh",
+                        project_root / "start_appium_batch.sh",
+                        Path.cwd() / "start_appium_batch.sh",
+                    ]
                 launch_file: Optional[Path] = None
                 for p in candidates:
                     if p.is_file():
@@ -4796,17 +4835,21 @@ class MobilePage(QWidget):
 
         ready_items: List[str] = []
         missing_items: List[str] = []
+        advisory_items: List[str] = []
         steps: List[Tuple[str, List[str], bool]] = []
 
         if sys.platform == "darwin":
+            from desktop_app.core.path_resolver import SmartPathResolver
+
             local_node_bin = os.path.expanduser("~/.local/node/bin")
             local_adb_bin = os.path.expanduser("~/Library/Android/sdk/platform-tools")
             os.environ["PATH"] = f"{local_node_bin}{os.pathsep}{local_adb_bin}{os.pathsep}{os.environ.get('PATH', '')}"
 
+            toolchain = SmartPathResolver.discover_mobile_toolchain(force_refresh=True)
             npm_bin = shutil.which("npm") or (
                 os.path.join(local_node_bin, "npm") if os.path.isfile(os.path.join(local_node_bin, "npm")) else None
             )
-            adb_bin = shutil.which("adb") or (
+            adb_bin = toolchain.get("adb") or shutil.which("adb") or (
                 os.path.join(local_adb_bin, "adb") if os.path.isfile(os.path.join(local_adb_bin, "adb")) else None
             )
             appium_bin = shutil.which("appium") or (
@@ -4926,6 +4969,24 @@ class MobilePage(QWidget):
                     ("下载并安装 鸿蒙驱动 (harmonyos)", ["bash", "-c", _mac_driver_cmd("appium driver install harmonyos")], True)
                 )
 
+            # 4. 附加检测：Allure CLI / Java (JDK) / 鸿蒙 hdc 就绪状态
+            allure_info = SmartPathResolver.discover_allure_cli(force_refresh=True)
+            if allure_info.get("executable"):
+                ready_items.append("Allure 报告 CLI (已内置/就绪)")
+            else:
+                advisory_items.append("Allure CLI 未就绪（如需命令行编译 HTML 报告可执行: brew install allure）")
+
+            java_home = SmartPathResolver.discover_java_home(force_refresh=True)
+            if java_home:
+                ready_items.append("Java 运行环境 JDK (已安装)")
+            else:
+                advisory_items.append("未检测到 Java (JDK)，编译独立 HTML 报告需执行: brew install openjdk")
+
+            if toolchain.get("hdc"):
+                ready_items.append("鸿蒙调试工具 hdc (已安装)")
+            else:
+                advisory_items.append("未检测到鸿蒙 hdc（如需测试鸿蒙真机，请安装 DevEco Studio 或配置 HDC_HOME）")
+
         else:
             # Windows 端按需检测 + 多镜像容灾
             npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
@@ -4993,15 +5054,20 @@ class MobilePage(QWidget):
             self.append_log(f"  ✅ 已就绪: {ok_item}")
         for miss_item in missing_items:
             self.append_log(f"  ⚠️ 缺失项: {miss_item}")
+        for adv_item in advisory_items:
+            self.append_log(f"  ℹ️ 可选提示: {adv_item}")
 
         # 全部环境已就绪：直接弹窗告知并终止，不重复执行下载
         if not missing_items:
-            self.append_log("🎉 [一键装环境] 当前电脑所有移动端自动化环境均已安装就绪，无需重复下载！")
-            ready_detail = "\n".join(f"✅ {item}" for item in ready_items)
+            self.append_log("🎉 [一键装环境] 当前电脑所有移动端自动化核心环境均已安装就绪，无需重复下载！")
+            ready_detail = "\n".join(f"• {item}" for item in ready_items)
+            adv_block = ""
+            if advisory_items:
+                adv_block = "\n\n【附加建议】\n" + "\n".join(f"• {item}" for item in advisory_items)
             self._show_styled_msg(
                 "success",
                 "环境已全部就绪",
-                f"当前电脑已安装所有移动端自动化运行环境，无需重复下载！\n{ready_detail}",
+                f"当前电脑已安装所有移动端自动化核心运行环境，无需重复下载！\n{ready_detail}{adv_block}",
             )
             return
 
@@ -5028,6 +5094,13 @@ class MobilePage(QWidget):
 
     def _on_env_install_finished(self, ok: bool, msg: str):
         """环境安装完成回调"""
+        try:
+            from desktop_app.core.path_resolver import SmartPathResolver, ensure_cross_platform_path
+
+            ensure_cross_platform_path()
+            SmartPathResolver.discover_mobile_toolchain(force_refresh=True)
+        except Exception:
+            pass
         self.btn_install_env.setEnabled(True)
         self.btn_install_env.setText("一键装环境")
         self._apply_button_icon(self.btn_install_env, "settings.svg", "#B45309", 14)

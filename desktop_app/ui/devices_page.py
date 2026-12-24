@@ -385,9 +385,36 @@ class DevicesPage(QWidget):
                 subprocess.Popen(["appium", "server", "-p", str(port)], shell=True)
                 msg = f"已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
             else:
-                appium_bin = shutil.which("appium") or "appium"
+                from desktop_app.core.path_resolver import SmartPathResolver, ensure_cross_platform_path
+
+                ensure_cross_platform_path()
+                appium_bin = (
+                    SmartPathResolver._find_cmd("appium")
+                    or shutil.which("appium")
+                    or "appium"
+                )
+                appium_env = os.environ.copy()
+                extra_bins: List[str] = []
+                if os.path.isabs(appium_bin):
+                    extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
+                tc = SmartPathResolver.discover_mobile_toolchain()
+                for tk in ("adb", "hdc"):
+                    tp = tc.get(tk)
+                    if tp and os.path.isfile(tp):
+                        extra_bins.append(os.path.dirname(os.path.abspath(tp)))
+                extra_bins.extend([
+                    os.path.expanduser("~/.local/node/bin"),
+                    "/opt/homebrew/bin",
+                    "/usr/local/bin",
+                ])
+                cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
+                for b in reversed(extra_bins):
+                    if b and os.path.isdir(b) and b not in cur_parts:
+                        cur_parts.insert(0, b)
+                appium_env["PATH"] = os.pathsep.join(cur_parts)
                 subprocess.Popen(
                     [appium_bin, "server", "-p", str(port)],
+                    env=appium_env,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     start_new_session=True,
