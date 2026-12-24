@@ -30,11 +30,10 @@ class AppSplashScreen(QSplashScreen):
 
     def __init__(self):
         super().__init__()
-        # 设置无边框、置顶与半透明底衬支持
+        # 设置无边框与半透明底衬（不全局置顶，避免启动时遮挡其他桌面应用）
         self.setWindowFlags(
             Qt.WindowType.SplashScreen
             | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 

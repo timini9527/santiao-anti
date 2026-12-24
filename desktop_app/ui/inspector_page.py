@@ -14,10 +14,10 @@ import sys
 from typing import Any, Optional
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame
+    QWidget, QVBoxLayout, QLabel, QPushButton, QFrame
 )
 from PyQt6.QtCore import Qt, pyqtSignal
+from .widgets import apply_lucide_icon, create_lucide_label
 
 # 确保项目根路径在搜寻路径中
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -49,10 +49,8 @@ class UndockedPlaceholder(QFrame):
         layout.setSpacing(16)
 
         # 核心图标提示
-        icon_lbl = QLabel("🔍")
-        icon_lbl.setStyleSheet("font-size: 42px; background: transparent;")
-        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(icon_lbl)
+        icon_lbl = create_lucide_label("scan_search.svg", "#2563EB", size=40, parent=self)
+        layout.addWidget(icon_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # 主标题
         title_lbl = QLabel("UI 元素审查器当前处于独立窗口模式")
@@ -76,8 +74,9 @@ class UndockedPlaceholder(QFrame):
         layout.addWidget(desc_lbl)
 
         # 重新嵌入按钮
-        reattach_btn = QPushButton("⧈ 收回并重新嵌入主控制台")
-        reattach_btn.setFixedSize(210, 38)
+        reattach_btn = QPushButton("收回并重新嵌入主控制台")
+        apply_lucide_icon(reattach_btn, "minimize_2.svg", "#ffffff", 15)
+        reattach_btn.setFixedSize(216, 38)
         reattach_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         reattach_btn.setStyleSheet("""
             QPushButton {
@@ -119,67 +118,7 @@ class InspectorPage(QWidget):
         self.root_layout.setContentsMargins(0, 0, 0, 0)
         self.root_layout.setSpacing(0)
 
-        # 顶部轻奢操作控制条 (承载双模态切换按钮)
-        self.toolbar_bar = QFrame()
-        self.toolbar_bar.setFixedHeight(40)
-        self.toolbar_bar.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border-bottom: 1px solid #e2e8f0;
-            }
-        """)
-        tb_layout = QHBoxLayout(self.toolbar_bar)
-        tb_layout.setContentsMargins(16, 0, 16, 0)
-        tb_layout.setSpacing(12)
-
-        # 页面标题标签
-        title_lbl = QLabel("📱 移动端多平台原生 UI 审查器")
-        title_lbl.setStyleSheet("""
-            font-size: 13px;
-            font-weight: 700;
-            color: #0f172a;
-        """)
-        tb_layout.addWidget(title_lbl)
-
-        badge_lbl = QLabel("HarmonyOS / Android / iOS 三端秒级拾取")
-        badge_lbl.setStyleSheet("""
-            font-size: 11px;
-            color: #0284c7;
-            background: #e0f2fe;
-            border-radius: 4px;
-            padding: 2px 8px;
-            font-weight: 600;
-        """)
-        tb_layout.addWidget(badge_lbl)
-
-        tb_layout.addStretch()
-
-        # 双模态切换按钮
-        self.btn_undock = QPushButton("⧉ 弹出独立窗口")
-        self.btn_undock.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_undock.setFixedHeight(28)
-        self.btn_undock.setStyleSheet("""
-            QPushButton {
-                background-color: #ffffff;
-                color: #334155;
-                border: 1px solid #cbd5e1;
-                border-radius: 6px;
-                padding: 0 10px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #eff6ff;
-                color: #2563eb;
-                border-color: #bfdbfe;
-            }
-        """)
-        self.btn_undock.clicked.connect(self._toggle_undock_mode)
-        tb_layout.addWidget(self.btn_undock)
-
-        self.root_layout.addWidget(self.toolbar_bar)
-
-        # 占位层 (初始化前或独立窗口时展示)
+        # 占位层 (独立窗口模式时在主控制台展示)
         self.placeholder = UndockedPlaceholder(self)
         self.placeholder.reattach_requested.connect(self._toggle_undock_mode)
         self.placeholder.hide()
@@ -194,6 +133,9 @@ class InspectorPage(QWidget):
 
             # 实例化模块化重构后的审查器主窗体（所有渲染性能优化与三端 WebView 修复均已原生内置）
             self.inspector = HarmonyAppiumInspector()
+            if hasattr(self.inspector, "configure_undock_button"):
+                self.inspector.configure_undock_button(self._toggle_undock_mode, is_undocked=False)
+                self.btn_undock = self.inspector.btn_undock_toggle
             
             # 保存其原始 WindowFlags 供切换时还原
             self._original_flags = self.inspector.windowFlags()
@@ -265,7 +207,8 @@ class InspectorPage(QWidget):
             # 容器展示占位引导层
             self.root_layout.addWidget(self.placeholder, stretch=1)
             self.placeholder.show()
-            self.btn_undock.setText("⧈ 收回嵌入工作台")
+            if hasattr(self.inspector, "set_undocked_state"):
+                self.inspector.set_undocked_state(True)
         else:
             # 切换至：收回内嵌
             self._reattach_to_container()
@@ -283,4 +226,5 @@ class InspectorPage(QWidget):
         self.inspector.setWindowFlags(Qt.WindowType.Widget)
         self.root_layout.addWidget(self.inspector, stretch=1)
         self.inspector.show()
-        self.btn_undock.setText("⧉ 弹出独立窗口")
+        if hasattr(self.inspector, "set_undocked_state"):
+            self.inspector.set_undocked_state(False)

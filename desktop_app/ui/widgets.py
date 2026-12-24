@@ -7,8 +7,11 @@
 1. RedTrashButton: 高定纯原生矢量红色垃圾桶删除按键 (彻底杜绝系统 Emoji 灰色铁丝网问题)
 2. create_red_trash_icon: 矢量红色垃圾桶 QIcon 生成器
 """
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+import os
 import re
+import time
 import weakref
 
 from PyQt6.QtWidgets import (
@@ -16,12 +19,366 @@ from PyQt6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QListView, QMenu,
     QDialog, QMessageBox, QToolTip
 )
-from PyQt6.QtCore import Qt, QRectF, QPointF, QPoint, QObject, QEvent, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QRectF, QPoint, QObject, QEvent, QTimer, QThread, QSize, QByteArray, pyqtSignal
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont,
-    QPainterPath, QPixmap, QIcon, QMouseEvent, QGuiApplication, QFontMetrics,
+    QPixmap, QIcon, QMouseEvent, QGuiApplication, QFontMetrics,
     QSyntaxHighlighter, QTextCharFormat
 )
+try:
+    from PyQt6.QtSvg import QSvgRenderer
+except (ImportError, ModuleNotFoundError):
+    QSvgRenderer = None
+
+_WIDGETS_DIR = Path(__file__).resolve().parent
+_LUCIDE_SVG_RAW_CACHE: Dict[str, str] = {}
+_LUCIDE_PIXMAP_CACHE: Dict[Tuple[str, str, int], QPixmap] = {}
+_LUCIDE_ROT_PIXMAP_CACHE: Dict[Tuple[str, str, int, int], QPixmap] = {}
+_LUCIDE_ROT_ICON_CACHE: Dict[Tuple[str, str, int, int], QIcon] = {}
+_LUCIDE_ICON_CACHE: Dict[Tuple[str, str, str, int], QIcon] = {}
+
+_HEADER_EMOJI_TO_SVG: Dict[str, str] = {
+    "📱": "smartphone.svg",
+    "💻": "monitor.svg",
+    "🖥️": "monitor.svg",
+    "🔗": "link_2.svg",
+    "⚙️": "cpu.svg",
+    "📊": "bar_chart_3.svg",
+    "🔍": "scan_search.svg",
+}
+
+
+def _resolve_lucide_search_dirs() -> List[Path]:
+    """返回 Lucide SVG 图标检索目录列表（优先源码/热重载目录，兜底打包资源目录）"""
+    dirs: List[Path] = []
+    app_root = _WIDGETS_DIR.parent
+    for rel in (("resources", "ui_icons"), ("resources", "tree_icons"), ("assets", "icons")):
+        cand = app_root.joinpath(*rel)
+        if cand.is_dir():
+            dirs.append(cand)
+    try:
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        for rel_str in (
+            "desktop_app/resources/ui_icons",
+            "desktop_app/resources/tree_icons",
+            "desktop_app/assets/icons",
+        ):
+            resolved = SmartPathResolver.get_asset_path(rel_str)
+            if resolved and os.path.isdir(resolved):
+                p = Path(resolved)
+                if p not in dirs:
+                    dirs.append(p)
+    except Exception:
+        pass
+    return dirs
+
+
+def _load_lucide_svg(svg_name: str) -> str:
+    """读取并缓存官方 Lucide SVG 源码"""
+    key = svg_name if svg_name.endswith(".svg") else f"{svg_name}.svg"
+    cached = _LUCIDE_SVG_RAW_CACHE.get(key)
+    if cached is not None:
+        return cached
+    content = ""
+    for base_dir in _resolve_lucide_search_dirs():
+        svg_path = base_dir / key
+        if svg_path.is_file():
+            try:
+                content = svg_path.read_text(encoding="utf-8")
+                break
+            except OSError:
+                pass
+    _LUCIDE_SVG_RAW_CACHE[key] = content
+    return content
+
+
+def get_lucide_pixmap(svg_name: str, color_hex: str = "#475569", size: int = 16) -> QPixmap:
+    """按指定颜色与尺寸渲染 @2x Retina 官方 Lucide 线性矢量 QPixmap"""
+    key = (svg_name, color_hex.upper(), int(size))
+    cached = _LUCIDE_PIXMAP_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    dpr = 2.0
+    px = max(1, int(round(size * dpr)))
+    pix = QPixmap(px, px)
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+
+    svg_template = _load_lucide_svg(svg_name)
+    if QSvgRenderer is not None and svg_template:
+        colored = svg_template.replace("currentColor", color_hex)
+        renderer = QSvgRenderer(QByteArray(colored.encode("utf-8")))
+        if renderer.isValid():
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            renderer.render(p, QRectF(0.0, 0.0, float(size), float(size)))
+            p.end()
+
+    _LUCIDE_PIXMAP_CACHE[key] = pix
+    return pix
+
+
+def get_lucide_icon(
+    svg_name: str,
+    color_hex: str = "#475569",
+    size: int = 16,
+    disabled_color: str = "#94A3B8",
+) -> QIcon:
+    """生成带 Normal/Disabled 双态着色的官方 Lucide QIcon"""
+    key = (svg_name, color_hex.upper(), disabled_color.upper(), int(size))
+    cached = _LUCIDE_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    icon = QIcon()
+    icon.addPixmap(get_lucide_pixmap(svg_name, color_hex, size=size), QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(get_lucide_pixmap(svg_name, disabled_color, size=size), QIcon.Mode.Disabled, QIcon.State.Off)
+    _LUCIDE_ICON_CACHE[key] = icon
+    return icon
+
+
+def apply_lucide_icon(
+    button: QPushButton,
+    svg_name: str,
+    color_hex: str = "#475569",
+    size: int = 14,
+    disabled_color: str = "#94A3B8",
+) -> None:
+    """为按钮统一绑定官方 Lucide 线性 SVG 图标"""
+    button.setIcon(get_lucide_icon(svg_name, color_hex, size=size, disabled_color=disabled_color))
+    button.setIconSize(QSize(size, size))
+
+
+def get_lucide_rotated_pixmap(svg_name: str, color_hex: str = "#2563EB", size: int = 14, angle: int = 0) -> QPixmap:
+    """按指定旋转角度渲染 @2x Retina 官方 Lucide 线性矢量 QPixmap（带帧缓存）"""
+    rot = int(angle) % 360
+    if rot == 0:
+        return get_lucide_pixmap(svg_name, color_hex, size=size)
+
+    key = (svg_name, color_hex.upper(), int(size), rot)
+    cached = _LUCIDE_ROT_PIXMAP_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    dpr = 2.0
+    px = max(1, int(round(size * dpr)))
+    pix = QPixmap(px, px)
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+
+    svg_template = _load_lucide_svg(svg_name)
+    if QSvgRenderer is not None and svg_template:
+        colored = svg_template.replace("currentColor", color_hex)
+        renderer = QSvgRenderer(QByteArray(colored.encode("utf-8")))
+        if renderer.isValid():
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            half = float(size) / 2.0
+            p.translate(half, half)
+            p.rotate(float(rot))
+            p.translate(-half, -half)
+            renderer.render(p, QRectF(0.0, 0.0, float(size), float(size)))
+            p.end()
+
+    _LUCIDE_ROT_PIXMAP_CACHE[key] = pix
+    return pix
+
+
+def get_lucide_rotated_icon(svg_name: str, color_hex: str = "#2563EB", size: int = 14, angle: int = 0) -> QIcon:
+    """生成旋转态官方 Lucide QIcon（Normal 与 Disabled 双态均保留鲜明原色，防刷新中变死灰）"""
+    rot = int(angle) % 360
+    key = (svg_name, color_hex.upper(), int(size), rot)
+    cached = _LUCIDE_ROT_ICON_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    pix = get_lucide_rotated_pixmap(svg_name, color_hex, size=size, angle=rot)
+    icon = QIcon()
+    icon.addPixmap(pix, QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(pix, QIcon.Mode.Disabled, QIcon.State.Off)
+    _LUCIDE_ROT_ICON_CACHE[key] = icon
+    return icon
+
+
+class LucideButtonSpinner:
+    """
+    全站统一按钮刷新/加载旋转控制器：
+    1. 支持原图标（如 refresh.svg）原地顺时针平滑旋转，或切换至 loader.svg 旋转；
+    2. 刷新中禁用连点但保留鲜明活跃色（不退化为死灰）；
+    3. 支持最小展示时长（min_duration_ms），确保极快本地刷新也能清晰感知动画反馈。
+    """
+
+    def __init__(
+        self,
+        button: QPushButton,
+        orig_svg: str = "refresh.svg",
+        orig_color: str = "#2563EB",
+        icon_size: int = 14,
+        loading_svg: str = "refresh.svg",
+        loading_color: Optional[str] = None,
+        disabled_color: str = "#94A3B8",
+        active_qss: Optional[str] = None,
+    ) -> None:
+        self.button = button
+        self.orig_svg = orig_svg
+        self.orig_color = orig_color
+        self.icon_size = icon_size
+        self.loading_svg = loading_svg
+        self.loading_color = loading_color or orig_color
+        self.disabled_color = disabled_color
+        self.active_qss = active_qss
+
+        self._angle: int = 0
+        self._active: bool = False
+        self._started_at: float = 0.0
+        self._orig_text: str = button.text()
+        self._orig_tooltip: str = button.toolTip()
+        self._orig_style: Optional[str] = None
+
+        self._timer = QTimer(button)
+        self._timer.timeout.connect(self._on_tick)
+        self._stop_timer = QTimer(button)
+        self._stop_timer.setSingleShot(True)
+        self._stop_timer.timeout.connect(self._finish_stop)
+        self._pending_restore_text: bool = True
+
+    @property
+    def is_spinning(self) -> bool:
+        return self._active
+
+    def start(
+        self,
+        loading_text: Optional[str] = None,
+        loading_tooltip: Optional[str] = None,
+        disable: bool = True,
+    ) -> None:
+        self._stop_timer.stop()
+        if not self._active:
+            self._orig_text = self.button.text()
+            self._orig_tooltip = self.button.toolTip()
+            if self.active_qss is not None:
+                self._orig_style = self.button.styleSheet()
+                self.button.setStyleSheet(self.active_qss)
+            self._active = True
+        self._started_at = time.monotonic()
+        if loading_text is not None:
+            self.button.setText(loading_text)
+        if loading_tooltip is not None:
+            self.button.setToolTip(loading_tooltip)
+        if disable:
+            self.button.setEnabled(False)
+        self._angle = 0
+        self.button.setIcon(
+            get_lucide_rotated_icon(self.loading_svg, self.loading_color, size=self.icon_size, angle=0)
+        )
+        self.button.setIconSize(QSize(self.icon_size, self.icon_size))
+        self._timer.start(45)
+
+    def _on_tick(self) -> None:
+        self._angle = (self._angle + 30) % 360
+        self.button.setIcon(
+            get_lucide_rotated_icon(self.loading_svg, self.loading_color, size=self.icon_size, angle=self._angle)
+        )
+
+    def stop(self, restore_text: bool = True, min_duration_ms: int = 400) -> None:
+        if not self._active:
+            return
+        self._pending_restore_text = restore_text
+        elapsed_ms = int((time.monotonic() - self._started_at) * 1000)
+        remain_ms = max(0, int(min_duration_ms) - elapsed_ms)
+        if remain_ms > 0:
+            self._stop_timer.start(remain_ms)
+        else:
+            self._finish_stop()
+
+    def _finish_stop(self) -> None:
+        self._stop_timer.stop()
+        self._timer.stop()
+        if not self._active:
+            return
+        self._active = False
+        if self.active_qss is not None and self._orig_style is not None:
+            self.button.setStyleSheet(self._orig_style)
+            self._orig_style = None
+        if self._pending_restore_text:
+            self.button.setText(self._orig_text)
+        self.button.setToolTip(self._orig_tooltip)
+        apply_lucide_icon(
+            self.button,
+            self.orig_svg,
+            self.orig_color,
+            size=self.icon_size,
+            disabled_color=self.disabled_color,
+        )
+        self.button.setEnabled(True)
+
+
+class LucideLabelSpinner:
+    """通用 QLabel 图标旋转动画控制器（用于内联进度条等加载图标）"""
+
+    def __init__(self, label: QLabel, svg_name: str = "loader.svg", color_hex: str = "#2563EB", size: int = 12) -> None:
+        self.label = label
+        self.svg_name = svg_name
+        self.color_hex = color_hex
+        self.size = size
+        self._angle: int = 0
+        self._timer = QTimer(label)
+        self._timer.timeout.connect(self._on_tick)
+
+    def start(self) -> None:
+        self._angle = 0
+        self.label.setPixmap(get_lucide_rotated_pixmap(self.svg_name, self.color_hex, size=self.size, angle=0))
+        self._timer.start(50)
+
+    def _on_tick(self) -> None:
+        self._angle = (self._angle + 30) % 360
+        self.label.setPixmap(
+            get_lucide_rotated_pixmap(self.svg_name, self.color_hex, size=self.size, angle=self._angle)
+        )
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+
+def create_lucide_label(
+    svg_name: str,
+    color_hex: str = "#475569",
+    size: int = 16,
+    parent: Optional[QWidget] = None,
+) -> QLabel:
+    """创建透明无边框的官方 Lucide SVG 图标 QLabel"""
+    lbl = QLabel(parent)
+    lbl.setFixedSize(size, size)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lbl.setStyleSheet("background: transparent; border: none;")
+    lbl.setPixmap(get_lucide_pixmap(svg_name, color_hex, size=size))
+    return lbl
+
+
+def create_icon_heading(
+    svg_name: str,
+    color_hex: str,
+    text: str,
+    text_qss: str = "font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+    icon_size: int = 15,
+    spacing: int = 6,
+    parent: Optional[QWidget] = None,
+) -> Tuple[QWidget, QLabel]:
+    """创建【Lucide SVG 图标 + 标题文案】水平组合控件，返回 (容器, 标题QLabel)"""
+    wrap = QWidget(parent)
+    wrap.setStyleSheet("background: transparent; border: none;")
+    row = QHBoxLayout(wrap)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(spacing)
+    row.addWidget(create_lucide_label(svg_name, color_hex, size=icon_size, parent=wrap))
+    lbl = QLabel(text, wrap)
+    lbl.setStyleSheet(text_qss)
+    row.addWidget(lbl)
+    return wrap, lbl
 
 
 def scan_unified_connected_devices() -> Dict[str, Any]:
@@ -93,73 +450,13 @@ def scan_unified_connected_devices() -> Dict[str, Any]:
 
 
 def create_red_trash_icon(size: int = 16, color: str = "#ef4444") -> QIcon:
-    """
-    生成高精度抗锯齿矢量纯正红色垃圾桶 QIcon。
-    """
-    scale = 2  # 2x 超采样
-    px_size = size * scale
-    pixmap = QPixmap(px_size, px_size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-    c = QColor(color)
-    pen = QPen(c, 1.2 * scale, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-    brush = QBrush(c)
-
-    w = float(px_size)
-    h = float(px_size)
-
-    # 1. 把手
-    hw = w * 0.28
-    hh = h * 0.10
-    hx = (w - hw) / 2.0
-    hy = h * 0.12
-    h_path = QPainterPath()
-    h_path.addRoundedRect(QRectF(hx, hy, hw, hh), 1.0 * scale, 1.0 * scale)
-    painter.strokePath(h_path, pen)
-
-    # 2. 盖子
-    lw = w * 0.72
-    lh = h * 0.08
-    lx = (w - lw) / 2.0
-    ly = hy + hh + 1.0 * scale
-    l_path = QPainterPath()
-    l_path.addRoundedRect(QRectF(lx, ly, lw, lh), 1.0 * scale, 1.0 * scale)
-    painter.fillPath(l_path, brush)
-
-    # 3. 桶身
-    bw_top = w * 0.58
-    bw_bot = w * 0.46
-    by1 = ly + lh + 1.2 * scale
-    by2 = h * 0.88
-
-    b_path = QPainterPath()
-    b_path.moveTo(QPointF((w - bw_top) / 2.0, by1))
-    b_path.lineTo(QPointF((w + bw_top) / 2.0, by1))
-    b_path.lineTo(QPointF((w + bw_bot) / 2.0, by2))
-    b_path.lineTo(QPointF((w - bw_bot) / 2.0, by2))
-    b_path.closeSubpath()
-    painter.strokePath(b_path, pen)
-
-    # 4. 桶身竖条纹
-    ly1 = by1 + h * 0.12
-    ly2 = by2 - h * 0.12
-    sp = w * 0.12
-    painter.drawLine(QPointF(w / 2.0 - sp / 2.0, ly1), QPointF(w / 2.0 - sp / 2.0, ly2))
-    painter.drawLine(QPointF(w / 2.0 + sp / 2.0, ly1), QPointF(w / 2.0 + sp / 2.0, ly2))
-
-    painter.end()
-    return QIcon(pixmap)
+    """基于官方 Lucide trash_2.svg 生成红色删除图标"""
+    return get_lucide_icon("trash_2.svg", color, size=size)
 
 
 class RedTrashButton(QPushButton):
     """
-    高定纯原生矢量红色垃圾桶删除按钮：
-    1. 彻底摆脱 Windows Segoe UI Emoji 默认灰色铁丝网限制
-    2. 无论 16px、22px 还是 30px，高分屏下始终纯正鲜艳、锐利平滑
-    3. 支持 Normal/Hover/Pressed 三态柔和交互与高质感淡粉红微光圆角底槽
+    统一 Lucide 线性风格的红色垃圾桶删除按钮（Normal/Hover/Pressed 三态柔和粉底圆槽 + trash_2.svg）。
     """
 
     def __init__(self, parent: Optional[QWidget] = None, is_circle: bool = True):
@@ -195,26 +492,25 @@ class RedTrashButton(QPushButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
         w = float(self.width())
         h = float(self.height())
         rect = QRectF(1.0, 1.0, w - 2.0, h - 2.0)
 
-        # 1. 动态配色状态机
         if self.is_pressed:
-            bg_color = QColor("#fecdd3")       # 按下：深粉底
-            border_color = QColor("#f87171")   # 按下：鲜红细边
-            trash_color = QColor("#b91c1c")    # 按下：暗宝红
+            bg_color = QColor("#fecdd3")
+            border_color = QColor("#f87171")
+            trash_hex = "#b91c1c"
         elif self.is_hovered:
-            bg_color = QColor("#fee2e2")       # 悬停：柔光淡粉
-            border_color = QColor("#fca5a5")   # 悬停：珊瑚粉红边
-            trash_color = QColor("#dc2626")    # 悬停：绯红加深
+            bg_color = QColor("#fee2e2")
+            border_color = QColor("#fca5a5")
+            trash_hex = "#dc2626"
         else:
-            bg_color = QColor("#fef2f2")       # 常态：高定轻透极浅粉
-            border_color = QColor("#fecdd3")   # 常态：精致极浅边
-            trash_color = QColor("#ef4444")    # 常态：鲜明珊瑚红
+            bg_color = QColor("#fef2f2")
+            border_color = QColor("#fecdd3")
+            trash_hex = "#ef4444"
 
-        # 2. 绘制背景圆角/圆形底槽
         painter.setBrush(QBrush(bg_color))
         painter.setPen(QPen(border_color, 1.0))
         if self.is_circle:
@@ -223,55 +519,11 @@ class RedTrashButton(QPushButton):
         else:
             painter.drawRoundedRect(rect, 6.0, 6.0)
 
-        # 3. 居中绘制高保真红色垃圾桶矢量图标
-        # 图标参考尺寸约为按钮自身短边的 50%~55%
-        icon_dim = max(10.0, min(w, h) * 0.52)
-        cx = w / 2.0
-        cy = h / 2.0
-
-        pen_width = max(1.1, icon_dim * 0.08)
-        pen = QPen(trash_color, pen_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        brush = QBrush(trash_color)
-        painter.setPen(pen)
-
-        # 3.1 垃圾桶顶盖把手
-        hw = icon_dim * 0.32
-        hh = icon_dim * 0.12
-        hx = cx - hw / 2.0
-        hy = cy - icon_dim / 2.0 + 1.0
-        h_path = QPainterPath()
-        h_path.addRoundedRect(QRectF(hx, hy, hw, hh), 1.0, 1.0)
-        painter.strokePath(h_path, pen)
-
-        # 3.2 垃圾桶顶盖横板 (实心填色)
-        lw = icon_dim * 0.86
-        lh = max(1.5, icon_dim * 0.10)
-        lx = cx - lw / 2.0
-        ly = hy + hh + 0.8
-        l_path = QPainterPath()
-        l_path.addRoundedRect(QRectF(lx, ly, lw, lh), 1.0, 1.0)
-        painter.fillPath(l_path, brush)
-
-        # 3.3 桶身外轮廓 (微收梯形线框)
-        bw_top = icon_dim * 0.70
-        bw_bot = icon_dim * 0.56
-        by1 = ly + lh + 1.2
-        by2 = cy + icon_dim / 2.0 - 0.5
-
-        b_path = QPainterPath()
-        b_path.moveTo(QPointF(cx - bw_top / 2.0, by1))
-        b_path.lineTo(QPointF(cx + bw_top / 2.0, by1))
-        b_path.lineTo(QPointF(cx + bw_bot / 2.0, by2))
-        b_path.lineTo(QPointF(cx - bw_bot / 2.0, by2))
-        b_path.closeSubpath()
-        painter.strokePath(b_path, pen)
-
-        # 3.4 桶身内部 2 条垂直镂空竖肋线
-        ly1 = by1 + icon_dim * 0.10
-        ly2 = by2 - icon_dim * 0.10
-        spacing = icon_dim * 0.18
-        painter.drawLine(QPointF(cx - spacing / 2.0, ly1), QPointF(cx - spacing / 2.0, ly2))
-        painter.drawLine(QPointF(cx + spacing / 2.0, ly1), QPointF(cx + spacing / 2.0, ly2))
+        icon_dim = max(12, int(round(min(w, h) * 0.56)))
+        pix = get_lucide_pixmap("trash_2.svg", trash_hex, size=icon_dim)
+        ix = (w - icon_dim) / 2.0
+        iy = (h - icon_dim) / 2.0
+        painter.drawPixmap(QRectF(ix, iy, float(icon_dim), float(icon_dim)), pix, QRectF(pix.rect()))
 
 
 class TopStatusPillWidget(QFrame):
@@ -295,34 +547,56 @@ class TopStatusPillWidget(QFrame):
         """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 2, 6, 2)
-        layout.setSpacing(10)
+        layout.setContentsMargins(10, 2, 6, 2)
+        layout.setSpacing(8)
 
-        # 药丸 1: 设备在线状态 (支持绿/灰双态与设备数量实时展现)
-        self.lbl_device = QLabel("🟢 设备: 1 台在线")
+        # 药丸 1: 设备在线状态 (Lucide 图标 + 纯净文本)
+        dev_wrap = QWidget(self)
+        dev_wrap.setStyleSheet("background: transparent; border: none;")
+        dev_row = QHBoxLayout(dev_wrap)
+        dev_row.setContentsMargins(0, 0, 0, 0)
+        dev_row.setSpacing(5)
+        self.lbl_device_icon = create_lucide_label("status_passed.svg", "#059669", size=13, parent=dev_wrap)
+        self.lbl_device = QLabel("设备: 1 台在线", dev_wrap)
         self.lbl_device.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px; background: transparent; border: none;")
-        layout.addWidget(self.lbl_device)
+        dev_row.addWidget(self.lbl_device_icon)
+        dev_row.addWidget(self.lbl_device)
+        layout.addWidget(dev_wrap)
 
         sep1 = QLabel("|")
         sep1.setStyleSheet("color: #cbd5e1; background: transparent; border: none;")
         layout.addWidget(sep1)
 
         # 药丸 2: 用例总数
-        self.lbl_case = QLabel("✏️ 用例: 1383 条")
+        case_wrap = QWidget(self)
+        case_wrap.setStyleSheet("background: transparent; border: none;")
+        case_row = QHBoxLayout(case_wrap)
+        case_row.setContentsMargins(0, 0, 0, 0)
+        case_row.setSpacing(5)
+        case_row.addWidget(create_lucide_label("list_checks.svg", "#0284c7", size=13, parent=case_wrap))
+        self.lbl_case = QLabel("用例: 1383 条", case_wrap)
         self.lbl_case.setStyleSheet("color: #0284c7; font-weight: 700; font-size: 12px; background: transparent; border: none;")
-        layout.addWidget(self.lbl_case)
+        case_row.addWidget(self.lbl_case)
+        layout.addWidget(case_wrap)
 
         sep2 = QLabel("|")
         sep2.setStyleSheet("color: #cbd5e1; background: transparent; border: none;")
         layout.addWidget(sep2)
 
         # 药丸 3: 报告总数 (实时动态读取报告中心真实份数)
-        self.lbl_report = QLabel("📑 报告: 0 份")
+        rep_wrap = QWidget(self)
+        rep_wrap.setStyleSheet("background: transparent; border: none;")
+        rep_row = QHBoxLayout(rep_wrap)
+        rep_row.setContentsMargins(0, 0, 0, 0)
+        rep_row.setSpacing(5)
+        rep_row.addWidget(create_lucide_label("file_bar_chart.svg", "#7c3aed", size=13, parent=rep_wrap))
+        self.lbl_report = QLabel("报告: 0 份", rep_wrap)
         self.lbl_report.setStyleSheet("color: #7c3aed; font-weight: 700; font-size: 12px; background: transparent; border: none;")
-        layout.addWidget(self.lbl_report)
+        rep_row.addWidget(self.lbl_report)
+        layout.addWidget(rep_wrap)
 
-        # 药丸 4: 刷新按键 (纯净现代高定浅蓝圆角交互按钮)
-        self.btn_refresh = QPushButton("🔄")
+        # 药丸 4: 刷新按键 (Lucide refresh.svg)
+        self.btn_refresh = QPushButton("")
         self.btn_refresh.setToolTip("一键扫描在线设备、重新收集用例与统计最新报告")
         self.btn_refresh.setFixedSize(24, 24)
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -331,7 +605,7 @@ class TopStatusPillWidget(QFrame):
                 background-color: #eff6ff;
                 border: 1px solid #bfdbfe;
                 border-radius: 6px;
-                font-size: 12px;
+                padding: 0px;
             }
             QPushButton:hover {
                 background-color: #dbeafe;
@@ -341,32 +615,116 @@ class TopStatusPillWidget(QFrame):
                 background-color: #bfdbfe;
             }
         """)
+        apply_lucide_icon(self.btn_refresh, "refresh.svg", "#2563EB", 13)
+        self._refresh_spinner = LucideButtonSpinner(
+            self.btn_refresh,
+            orig_svg="refresh.svg",
+            orig_color="#2563EB",
+            icon_size=13,
+            loading_svg="refresh.svg",
+            loading_color="#2563EB",
+            active_qss="""
+                QPushButton {
+                    background-color: #dbeafe;
+                    border: 1px solid #93c5fd;
+                    border-radius: 6px;
+                    padding: 0px;
+                }
+            """,
+        )
         self.btn_refresh.clicked.connect(self._on_btn_refresh_clicked)
         layout.addWidget(self.btn_refresh)
 
         # 注册当前实例至弱引用集合，用于跨页面全局广播同步
         TopStatusPillWidget._instances.add(self)
 
+        self._refresh_thread: Optional[QThread] = None
         if TopStatusPillWidget._cached_counts is not None:
             dev_c, case_c, rep_c = TopStatusPillWidget._cached_counts
             self.update_device_count(dev_c, broadcast=False)
             self.update_case_count(case_c, broadcast=False)
             self.update_report_count(rep_c, broadcast=False)
         elif auto_refresh:
-            self.refresh_all(broadcast=False)
+            self.refresh_all_async(broadcast=False)
 
     def _on_btn_refresh_clicked(self):
-        """点击刷新时，自刷新并跨页面同步，随后发射信号触发页面特有刷新"""
-        self.refresh_all(broadcast=True)
+        """点击刷新时异步扫描并广播，绝不阻塞主 UI 线程，随后触发页面特有刷新"""
+        self.refresh_all_async(broadcast=True)
         self.refresh_clicked.emit()
+
+    def _apply_refresh_counts(self, dev_count: int, case_count: int, rep_count: int, broadcast: bool = True):
+        self.update_device_count(dev_count, broadcast=False)
+        self.update_case_count(case_count, broadcast=False)
+        self.update_report_count(rep_count, broadcast=False)
+        TopStatusPillWidget._cached_counts = (dev_count, case_count, rep_count)
+
+        if broadcast:
+            for inst in list(TopStatusPillWidget._instances):
+                if inst is not self:
+                    try:
+                        inst.update_device_count(dev_count, broadcast=False)
+                        inst.update_case_count(case_count, broadcast=False)
+                        inst.update_report_count(rep_count, broadcast=False)
+                    except Exception:
+                        pass
+
+    def refresh_all_async(self, broadcast: bool = True):
+        """在后台线程异步采集在线设备、用例总数与报告份数，彻底杜绝顶栏点击卡顿"""
+        if self._refresh_thread is not None and self._refresh_thread.isRunning():
+            return
+
+        class _PillRefreshThread(QThread):
+            done_sig = pyqtSignal(int, int, int)
+
+            def run(self):
+                dev_count = 0
+                try:
+                    details = scan_unified_connected_devices()
+                    dev_count = len(details.get("all_devices", []))
+                except Exception:
+                    dev_count = 0
+
+                case_count = 1383
+                try:
+                    from desktop_app.core.test_collector import TestCollectorService
+                    case_count = TestCollectorService.get_total_case_count("mobile")
+                except Exception:
+                    case_count = 1383
+
+                rep_count = 0
+                try:
+                    from desktop_app.core.report_scanner import get_reports_count
+                    rep_count = get_reports_count()
+                except Exception:
+                    rep_count = 0
+
+                self.done_sig.emit(dev_count, case_count, rep_count)
+
+        th = _PillRefreshThread(parent=self)
+        self._refresh_thread = th
+        if hasattr(self, "_refresh_spinner"):
+            self._refresh_spinner.start(loading_tooltip="正在刷新设备、用例与报告状态...")
+
+        def _on_done(dev_c: int, case_c: int, rep_c: int):
+            if self._refresh_thread is th:
+                self._refresh_thread = None
+            if hasattr(self, "_refresh_spinner"):
+                self._refresh_spinner.stop(restore_text=False, min_duration_ms=420)
+            self._apply_refresh_counts(dev_c, case_c, rep_c, broadcast=broadcast)
+
+        th.done_sig.connect(_on_done)
+        th.finished.connect(th.deleteLater)
+        th.start()
 
     def update_device_count(self, count: int, broadcast: bool = True):
         """更新在线设备显示状态"""
         if count > 0:
-            self.lbl_device.setText(f"🟢 设备: {count} 台在线")
+            self.lbl_device_icon.setPixmap(get_lucide_pixmap("status_passed.svg", "#059669", size=13))
+            self.lbl_device.setText(f"设备: {count} 台在线")
             self.lbl_device.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px; background: transparent; border: none;")
         else:
-            self.lbl_device.setText("⚪ 设备: 0 台在线")
+            self.lbl_device_icon.setPixmap(get_lucide_pixmap("param_idle.svg", "#94A3B8", size=13))
+            self.lbl_device.setText("设备: 0 台在线")
             self.lbl_device.setStyleSheet("color: #64748b; font-weight: 700; font-size: 12px; background: transparent; border: none;")
 
         if broadcast:
@@ -379,7 +737,7 @@ class TopStatusPillWidget(QFrame):
 
     def update_case_count(self, count: int, broadcast: bool = True):
         """更新用例条数显示"""
-        self.lbl_case.setText(f"✏️ 用例: {count} 条")
+        self.lbl_case.setText(f"用例: {count} 条")
         if broadcast:
             for inst in list(TopStatusPillWidget._instances):
                 if inst is not self:
@@ -390,7 +748,7 @@ class TopStatusPillWidget(QFrame):
 
     def update_report_count(self, count: int, broadcast: bool = True):
         """更新报告份数显示"""
-        self.lbl_report.setText(f"📑 报告: {count} 份")
+        self.lbl_report.setText(f"报告: {count} 份")
         if broadcast:
             for inst in list(TopStatusPillWidget._instances):
                 if inst is not self:
@@ -481,10 +839,10 @@ def create_console_header(
     """)
     ib_layout = QVBoxLayout(icon_box)
     ib_layout.setContentsMargins(0, 0, 0, 0)
-    lbl_icon = QLabel(icon_emoji, icon_box)
-    lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    lbl_icon.setStyleSheet("font-size: 18px; background: transparent; border: none;")
-    ib_layout.addWidget(lbl_icon)
+    ib_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    svg_name = icon_emoji if icon_emoji.endswith(".svg") else _HEADER_EMOJI_TO_SVG.get(icon_emoji, "smartphone.svg")
+    lbl_icon = create_lucide_label(svg_name, "#2563EB", size=19, parent=icon_box)
+    ib_layout.addWidget(lbl_icon, alignment=Qt.AlignmentFlag.AlignCenter)
     h_layout.addWidget(icon_box)
 
     title_box = QVBoxLayout()

@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QFrame, QScrollArea, QWidget
 )
 from PyQt6.QtCore import Qt
-from .widgets import RedTrashButton
+from .widgets import RedTrashButton, create_icon_heading, apply_lucide_icon
 
 
 class WebReceiptDialog(QDialog):
@@ -58,12 +58,19 @@ class WebReceiptDialog(QDialog):
         main_layout.setContentsMargins(24, 20, 24, 18)
         main_layout.setSpacing(12)
 
-        # 1. 顶部标题栏：带图标的粗体标题
+        # 1. 顶部标题栏：带 Lucide 图标的粗体标题
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
-        lbl_title = QLabel("📝 填写测试结果 Web 回执")
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #0f172a;")
-        title_row.addWidget(lbl_title)
+        title_wrap, _ = create_icon_heading(
+            "file_pen.svg",
+            "#2563EB",
+            "填写测试结果 Web 回执",
+            text_qss="font-size: 16px; font-weight: 800; color: #0f172a; background: transparent; border: none;",
+            icon_size=17,
+            spacing=7,
+            parent=self,
+        )
+        title_row.addWidget(title_wrap)
         title_row.addStretch()
         main_layout.addLayout(title_row)
 
@@ -119,9 +126,10 @@ class WebReceiptDialog(QDialog):
         btn_bar.setContentsMargins(0, 4, 0, 8)
         btn_bar.setSpacing(10)
 
-        # 4.1 + 添加测试设备 (浅蓝底)
-        btn_add_device = QPushButton("＋ 添加测试设备")
+        # 4.1 添加测试设备 (浅蓝底)
+        btn_add_device = QPushButton("添加测试设备")
         btn_add_device.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(btn_add_device, "plus.svg", "#2563EB", 13)
         btn_add_device.setStyleSheet("""
             QPushButton {
                 background-color: #eff6ff;
@@ -143,9 +151,10 @@ class WebReceiptDialog(QDialog):
         btn_add_device.clicked.connect(self._on_add_device)
         btn_bar.addWidget(btn_add_device)
 
-        # 4.2 + 添加测试账号 (浅绿底)
-        btn_add_user = QPushButton("＋ 添加测试账号")
+        # 4.2 添加测试账号 (浅绿底)
+        btn_add_user = QPushButton("添加测试账号")
         btn_add_user.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(btn_add_user, "plus.svg", "#16A34A", 13)
         btn_add_user.setStyleSheet("""
             QPushButton {
                 background-color: #f0fdf4;
@@ -167,9 +176,10 @@ class WebReceiptDialog(QDialog):
         btn_add_user.clicked.connect(self._on_add_user)
         btn_bar.addWidget(btn_add_user)
 
-        # 4.3 + 增加普通项 (纯白底)
-        btn_add_custom = QPushButton("＋ 增加普通项")
+        # 4.3 增加普通项 (纯白底)
+        btn_add_custom = QPushButton("增加普通项")
         btn_add_custom.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(btn_add_custom, "plus.svg", "#475569", 13)
         btn_add_custom.setStyleSheet("""
             QPushButton {
                 background-color: #ffffff;

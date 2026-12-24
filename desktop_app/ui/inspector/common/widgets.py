@@ -26,32 +26,78 @@ from desktop_app.ui.inspector.common.icons import get_tech_icon
 
 
 class ButtonSpinner:
-    """通用按钮 Loading 转圈控制器，任务结束后自动恢复原图标与原文字"""
+    """通用按钮 Loading/刷新转圈控制器：加载态保持鲜明活跃蓝风格（不褪成死灰），结束后自动恢复原状"""
 
-    def __init__(self, button: QPushButton, orig_icon_name: str = "refresh", icon_color: str = "#0284c7") -> None:
+    _DEFAULT_ACTIVE_QSS = (
+        "QPushButton { background-color: #eff6ff; color: #2563eb; border: 1px solid #93c5fd; "
+        "border-radius: 6px; font-weight: 600; font-size: 12px; padding: 0 9px; } "
+        "QPushButton:disabled { background-color: #eff6ff; color: #2563eb; border: 1px solid #93c5fd; }"
+    )
+    _ICON_ONLY_ACTIVE_QSS = (
+        "QPushButton { background-color: #eff6ff; border: 1px solid #93c5fd; "
+        "border-radius: 6px; padding: 0px; } "
+        "QPushButton:disabled { background-color: #eff6ff; border: 1px solid #93c5fd; }"
+    )
+
+    def __init__(
+        self,
+        button: QPushButton,
+        orig_icon_name: str = "refresh",
+        icon_color: str = "#2563eb",
+        loading_icon_name: str = "loader",
+        use_active_style: bool = True,
+    ) -> None:
         self.button = button
         self.orig_icon_name = orig_icon_name
         self.icon_color = icon_color
-        self.loading_icon_name = "spinner"
+        self.loading_icon_name = loading_icon_name
+        self.use_active_style = use_active_style
         self.angle = 0
         self.timer = QTimer(button)
         self.timer.timeout.connect(self._on_tick)
         self._orig_text = button.text()
+        self._saved_style: Optional[str] = None
+        self._active = False
 
     def start(self, loading_text: Optional[str] = None) -> None:
-        self._orig_text = self.button.text()
+        if not self._active:
+            self._orig_text = self.button.text()
+            if self.use_active_style:
+                self._saved_style = self.button.styleSheet()
+                has_text = bool((loading_text if loading_text is not None else self._orig_text).strip())
+                self.button.setStyleSheet(self._DEFAULT_ACTIVE_QSS if has_text else self._ICON_ONLY_ACTIVE_QSS)
+            self._active = True
         if loading_text is not None:
             self.button.setText(loading_text)
         self.angle = 0
-        self.button.setIcon(get_tech_icon(self.loading_icon_name, self.icon_color, rotation=0.0))
-        self.timer.start(35)
+        self.button.setIcon(
+            get_tech_icon(
+                self.loading_icon_name,
+                self.icon_color,
+                rotation=0.0,
+                keep_color_on_disabled=True,
+            )
+        )
+        self.timer.start(45)
 
     def _on_tick(self) -> None:
         self.angle = (self.angle + 30) % 360
-        self.button.setIcon(get_tech_icon(self.loading_icon_name, self.icon_color, rotation=self.angle))
+        self.button.setIcon(
+            get_tech_icon(
+                self.loading_icon_name,
+                self.icon_color,
+                rotation=float(self.angle),
+                keep_color_on_disabled=True,
+            )
+        )
 
     def stop(self, restore_text: bool = True) -> None:
         self.timer.stop()
+        was_active = self._active
+        self._active = False
+        if was_active and self.use_active_style and self._saved_style is not None:
+            self.button.setStyleSheet(self._saved_style)
+            self._saved_style = None
         if restore_text and self._orig_text:
             self.button.setText(self._orig_text)
         self.button.setIcon(get_tech_icon(self.orig_icon_name, self.icon_color, rotation=0.0))
@@ -320,8 +366,8 @@ class DeviceComboBox(QComboBox):
                 color: #0f172a;
             }
             QMenu::item:selected {
-                background-color: rgba(224, 242, 254, 225);
-                color: #0284c7;
+                background-color: rgba(239, 246, 255, 235);
+                color: #2563eb;
                 font-weight: 600;
             }
         """)

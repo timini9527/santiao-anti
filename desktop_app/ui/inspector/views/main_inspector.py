@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QEvent, QPoint, QSize, Qt, QThread, QTimer
 from PyQt6.QtGui import QBrush, QColor, QFont, QImage, QKeyEvent, QKeySequence, QPixmap, QShortcut
@@ -115,7 +115,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._attr_long_rows: List[int] = []
         self._attr_key_bold_font = QFont("Segoe UI", 9, QFont.Weight.Bold)
         self._attr_key_norm_font = QFont("Segoe UI", 9)
-        self._attr_key_hl_color = QColor("#0284c7")
+        self._attr_key_hl_color = QColor("#2563eb")
         self._attr_val_hl_color = QColor("#d97706")
         self._attr_key_norm_color = QColor("#64748b")
         self._attr_val_norm_color = QColor("#0f172a")
@@ -185,8 +185,8 @@ class HarmonyAppiumInspector(QMainWindow):
             }
             QLabel#topBrand { font-weight: 800; color: #0f172a; font-size: 14px; margin-right: 4px; }
             QLabel#platformBadge {
-                background-color: #e0f2fe; color: #0284c7; font-weight: 700;
-                font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #bae6fd;
+                background-color: #eff6ff; color: #2563eb; font-weight: 700;
+                font-size: 11px; padding: 2px 8px; border-radius: 5px; border: 1px solid #dbeafe;
             }
             QComboBox {
                 combobox-popup: 0;
@@ -194,43 +194,48 @@ class HarmonyAppiumInspector(QMainWindow):
                 border-radius: 6px; padding: 1px 24px 1px 8px;
                 font-weight: 500; font-size: 12px; min-height: 26px; max-height: 30px;
             }
-            QComboBox:hover { border-color: #0284c7; }
-            QComboBox:focus { border: 1px solid #0284c7; }
+            QComboBox:hover { border-color: #2563eb; }
+            QComboBox:focus { border: 1px solid #2563eb; }
             QComboBox::drop-down {
                 subcontrol-origin: padding; subcontrol-position: top right; width: 24px; border-left: none;
             }
             QComboBox QAbstractItemView {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
-                selection-background-color: #e0f2fe; selection-color: #0284c7; padding: 4px; outline: none;
+                selection-background-color: #eff6ff; selection-color: #2563eb; padding: 4px; outline: none;
             }
             QPushButton.mode-btn {
                 background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 8px; font-weight: 600; font-size: 12.5px;
+                border-radius: 6px; padding: 0 10px; font-weight: 600; font-size: 12px;
                 min-height: 30px; max-height: 30px; text-align: center;
             }
-            QPushButton.mode-btn:hover { background-color: #f1f5f9; border-color: #0284c7; color: #0284c7; }
+            QPushButton.mode-btn:hover { background-color: #eff6ff; border-color: #93c5fd; color: #2563eb; }
             QPushButton.mode-btn:checked {
-                background-color: #0284c7; color: #ffffff; border: 1px solid #0284c7; font-weight: 700;
+                background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb; font-weight: 600;
             }
+            QPushButton.mode-btn:checked:hover { background-color: #1d4ed8; border-color: #1d4ed8; }
             QPushButton.action-btn {
                 background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 8px; font-weight: 600; font-size: 12.5px;
+                border-radius: 6px; padding: 0 10px; font-weight: 600; font-size: 12px;
                 min-height: 30px; max-height: 30px; text-align: center;
             }
-            QPushButton.action-btn:hover { background-color: #f8fafc; border-color: #0284c7; color: #0284c7; }
-            QPushButton.action-btn:pressed { background-color: #f1f5f9; }
+            QPushButton.action-btn:hover { background-color: #eff6ff; border-color: #93c5fd; color: #2563eb; }
+            QPushButton.action-btn:pressed { background-color: #dbeafe; }
             QPushButton.sub-action-btn {
                 background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 8px; font-weight: 600; font-size: 11.5px;
+                border-radius: 6px; padding: 0 9px; font-weight: 600; font-size: 12px;
                 min-height: 28px; max-height: 28px; text-align: center;
             }
-            QPushButton.sub-action-btn:hover { background-color: #f1f5f9; border-color: #0284c7; color: #0284c7; }
-            QPushButton.sub-action-btn:pressed { background-color: #e2e8f0; }
+            QPushButton.sub-action-btn:hover { background-color: #eff6ff; border-color: #93c5fd; color: #2563eb; }
+            QPushButton.sub-action-btn:pressed { background-color: #dbeafe; }
             QPushButton.sub-action-btn:disabled {
-                background-color: #f1f5f9; color: #94a3b8; border: 1px solid #e2e8f0;
+                background-color: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0;
             }
-            QSplitter::handle:horizontal { background-color: #e2e8f0; width: 3px; margin: 0px; border-radius: 1px; }
-            QSplitter::handle:horizontal:hover { background-color: #0284c7; }
+            QSplitter::handle:horizontal,
+            QSplitter::handle:horizontal:hover,
+            QSplitter::handle:horizontal:pressed {
+                background-color: transparent;
+                border: none;
+            }
             QFrame.panel-card { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }
             QTreeWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
@@ -240,7 +245,7 @@ class HarmonyAppiumInspector(QMainWindow):
             QTreeWidget::item { min-height: 22px; padding: 1px 4px; border-radius: 4px; margin-bottom: 1px; }
             QTreeWidget::item:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; }
             QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active {
-                background-color: rgba(2, 132, 199, 0.08); border: 1px dashed #38bdf8; font-weight: normal;
+                background-color: rgba(37, 99, 235, 0.08); border: 1px dashed #60a5fa; font-weight: normal;
             }
             QScrollBar:horizontal { background: transparent; height: 4px; margin: 0px; border: none; }
             QScrollBar::handle:horizontal { background: #cbd5e1; min-width: 20px; border-radius: 2px; }
@@ -267,12 +272,12 @@ class HarmonyAppiumInspector(QMainWindow):
             QLineEdit {
                 background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
                 padding: 2px 10px; color: #0f172a; font-family: 'Segoe UI', -apple-system, sans-serif;
-                font-size: 12px; selection-background-color: #0284c7; selection-color: #ffffff;
+                font-size: 12px; selection-background-color: #2563eb; selection-color: #ffffff;
             }
-            QLineEdit:focus { border: 1px solid #0284c7; }
+            QLineEdit:focus { border: 1px solid #2563eb; }
             QLabel#breadcrumb {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
-                padding: 6px 12px; color: #0284c7;
+                padding: 6px 12px; color: #2563eb;
                 font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; line-height: 1.4;
             }
         """)
@@ -300,8 +305,8 @@ class HarmonyAppiumInspector(QMainWindow):
         brand_layout.setContentsMargins(0, 1, 2, 1)
         brand_layout.setSpacing(6)
 
-        lbl_logo = QLabel()
-        lbl_logo.setPixmap(create_modern_app_icon().pixmap(22, 22))
+        from desktop_app.ui.widgets import create_lucide_label
+        lbl_logo = create_lucide_label("scan_search.svg", "#2563eb", size=18, parent=brand_widget)
         lbl_logo.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         brand_layout.addWidget(lbl_logo)
 
@@ -339,8 +344,8 @@ class HarmonyAppiumInspector(QMainWindow):
         dev_layout.addWidget(self.combo_devices)
 
         self.btn_refresh_devices = QPushButton()
-        self.btn_refresh_devices.setIcon(get_tech_icon("refresh", "#0284c7"))
-        self.btn_refresh_devices.setIconSize(QSize(16, 16))
+        self.btn_refresh_devices.setIcon(get_tech_icon("refresh", "#2563eb"))
+        self.btn_refresh_devices.setIconSize(QSize(14, 14))
         self.btn_refresh_devices.setToolTip("点击获取并刷新当前已连接的设备列表")
         self.btn_refresh_devices.setProperty("class", "action-btn")
         self.btn_refresh_devices.setFixedSize(30, 30)
@@ -373,7 +378,7 @@ class HarmonyAppiumInspector(QMainWindow):
         top_layout.addWidget(self.btn_mode_tap)
 
         btn_search_modal = QPushButton("查找元素")
-        btn_search_modal.setIcon(get_tech_icon("search", "#0284c7"))
+        btn_search_modal.setIcon(get_tech_icon("search", "#2563eb"))
         btn_search_modal.setIconSize(QSize(14, 14))
         btn_search_modal.setProperty("class", "action-btn")
         btn_search_modal.setObjectName("btnSearch")
@@ -386,14 +391,20 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_ios_service = QPushButton("启动服务")
         self.btn_ios_service.setObjectName("btnIosService")
         self.btn_ios_service.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.btn_ios_service.setIcon(get_tech_icon("play", "#475569"))
+        self.btn_ios_service.setIcon(get_tech_icon("play", "#059669"))
         self.btn_ios_service.setIconSize(QSize(14, 14))
         self.btn_ios_service.setFixedSize(btn_w, btn_h)
         self.btn_ios_service.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_ios_service.clicked.connect(self.on_ios_service_btn_clicked)
         self.btn_ios_service.hide()
         top_layout.addWidget(self.btn_ios_service)
-        self.spinner_ios_service = ButtonSpinner(self.btn_ios_service, "refresh", "#0284c7")
+        self.spinner_ios_service = ButtonSpinner(
+            self.btn_ios_service,
+            "refresh",
+            "#2563eb",
+            loading_icon_name="loader",
+            use_active_style=False,
+        )
 
         right_actions = QWidget()
         right_actions.setObjectName("topRightActions")
@@ -422,11 +433,21 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_save_shot.clicked.connect(self.save_screenshot)
         right_actions_layout.addWidget(btn_save_shot)
 
+        self.btn_undock_toggle = QPushButton("弹出窗口")
+        self.btn_undock_toggle.setProperty("class", "action-btn")
+        self.btn_undock_toggle.setFixedSize(btn_w, btn_h)
+        self.btn_undock_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_undock_toggle.setToolTip("弹出为独立浮动窗口，方便副屏或并排调试")
+        self.btn_undock_toggle.hide()
+        self._undock_toggle_cb: Optional[Callable[[], None]] = None
+        right_actions_layout.addWidget(self.btn_undock_toggle)
+
         top_layout.addWidgetRight(right_actions)
         main_layout.addWidget(top_bar)
 
-        # 2. 三栏主区域
+        # 2. 三栏主区域（隐形分割条，保留 6px 可拖拽热区与 ↔ 光标）
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setHandleWidth(6)
         self.splitter.setChildrenCollapsible(False)
 
         # 左栏：真机视窗
@@ -448,8 +469,8 @@ class HarmonyAppiumInspector(QMainWindow):
         sub_btn_w = 88
 
         self.btn_screencast = QPushButton("实时投屏")
-        self.btn_screencast.setIcon(get_tech_icon("cast", "#0284c7"))
-        self.btn_screencast.setIconSize(QSize(13, 13))
+        self.btn_screencast.setIcon(get_tech_icon("cast", "#2563eb"))
+        self.btn_screencast.setIconSize(QSize(14, 14))
         self.btn_screencast.setFixedSize(sub_btn_w, 28)
         self.btn_screencast.setToolTip("切换真机低延迟实时投屏 (0 截屏广播)")
         self.btn_screencast.setProperty("class", "sub-action-btn")
@@ -458,8 +479,8 @@ class HarmonyAppiumInspector(QMainWindow):
         left_header.addWidget(self.btn_screencast)
 
         self.btn_sync_screen = QPushButton("同步画面")
-        self.btn_sync_screen.setIcon(get_tech_icon("sync", "#0284c7"))
-        self.btn_sync_screen.setIconSize(QSize(13, 13))
+        self.btn_sync_screen.setIcon(get_tech_icon("sync", "#2563eb"))
+        self.btn_sync_screen.setIconSize(QSize(14, 14))
         self.btn_sync_screen.setFixedSize(sub_btn_w, 28)
         self.btn_sync_screen.setToolTip("同步真机最新画面与 DOM 层级树")
         self.btn_sync_screen.setProperty("class", "sub-action-btn")
@@ -468,8 +489,8 @@ class HarmonyAppiumInspector(QMainWindow):
         left_header.addWidget(self.btn_sync_screen)
 
         self.btn_refresh = QPushButton("刷新界面")
-        self.btn_refresh.setIcon(get_tech_icon("refresh", "#0284c7"))
-        self.btn_refresh.setIconSize(QSize(13, 13))
+        self.btn_refresh.setIcon(get_tech_icon("refresh", "#2563eb"))
+        self.btn_refresh.setIconSize(QSize(14, 14))
         self.btn_refresh.setFixedSize(sub_btn_w, 28)
         self.btn_refresh.setToolTip("仅刷新 DOM 控件树，保留当前画面底图")
         self.btn_refresh.setProperty("class", "sub-action-btn")
@@ -477,10 +498,34 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_refresh.clicked.connect(self.refresh_screen_and_dom)
         left_header.addWidget(self.btn_refresh)
 
-        self.spinner_dev_refresh = ButtonSpinner(self.btn_refresh_devices, "refresh", "#0284c7")
-        self.spinner_screencast = ButtonSpinner(self.btn_screencast, "cast", "#0284c7")
-        self.spinner_sync = ButtonSpinner(self.btn_sync_screen, "sync", "#0284c7")
-        self.spinner_refresh = ButtonSpinner(self.btn_refresh, "refresh", "#0284c7")
+        self.spinner_dev_refresh = ButtonSpinner(
+            self.btn_refresh_devices,
+            "refresh",
+            "#2563eb",
+            loading_icon_name="refresh",
+            use_active_style=True,
+        )
+        self.spinner_screencast = ButtonSpinner(
+            self.btn_screencast,
+            "cast",
+            "#2563eb",
+            loading_icon_name="loader",
+            use_active_style=True,
+        )
+        self.spinner_sync = ButtonSpinner(
+            self.btn_sync_screen,
+            "sync",
+            "#2563eb",
+            loading_icon_name="loader",
+            use_active_style=True,
+        )
+        self.spinner_refresh = ButtonSpinner(
+            self.btn_refresh,
+            "refresh",
+            "#2563eb",
+            loading_icon_name="refresh",
+            use_active_style=True,
+        )
 
         left_layout.addLayout(left_header)
 
@@ -502,37 +547,30 @@ class HarmonyAppiumInspector(QMainWindow):
 
         tree_header = QHBoxLayout()
         tree_header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        lbl_mid_title = QLabel("ArkUI 组件层级树")
+        lbl_mid_title = QLabel("组件层级树")
         lbl_mid_title.setStyleSheet("color: #334155; font-weight: 700; font-size: 13.5px;")
         tree_header.addWidget(lbl_mid_title)
         tree_header.addStretch()
 
         btn_search_dom = QPushButton("搜索 (Ctrl+F)")
-        btn_search_dom.setIcon(get_tech_icon("search", "#0284c7"))
-        btn_search_dom.setIconSize(QSize(15, 15))
+        btn_search_dom.setIcon(get_tech_icon("search", "#2563eb"))
+        btn_search_dom.setIconSize(QSize(14, 14))
         btn_search_dom.setFixedHeight(28)
         btn_search_dom.setProperty("class", "sub-action-btn")
         btn_search_dom.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_search_dom.clicked.connect(self.toggle_dom_search)
         tree_header.addWidget(btn_search_dom)
 
-        btn_expand = QPushButton("展开全部")
-        btn_expand.setIcon(get_tech_icon("expand", "#475569"))
-        btn_expand.setIconSize(QSize(14, 14))
-        btn_expand.setFixedHeight(28)
-        btn_expand.setProperty("class", "sub-action-btn")
-        btn_expand.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_expand.clicked.connect(lambda: self.tree_widget.expandAll())
-        tree_header.addWidget(btn_expand)
-
-        btn_collapse = QPushButton("折叠全部")
-        btn_collapse.setIcon(get_tech_icon("collapse", "#475569"))
-        btn_collapse.setIconSize(QSize(14, 14))
-        btn_collapse.setFixedHeight(28)
-        btn_collapse.setProperty("class", "sub-action-btn")
-        btn_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_collapse.clicked.connect(lambda: self.tree_widget.collapseAll())
-        tree_header.addWidget(btn_collapse)
+        self._dom_tree_expanded: bool = False
+        self.btn_toggle_dom_expand = QPushButton("展开全部")
+        self.btn_toggle_dom_expand.setIcon(get_tech_icon("expand", "#475569"))
+        self.btn_toggle_dom_expand.setIconSize(QSize(14, 14))
+        self.btn_toggle_dom_expand.setFixedHeight(28)
+        self.btn_toggle_dom_expand.setProperty("class", "sub-action-btn")
+        self.btn_toggle_dom_expand.setToolTip("一键展开或折叠全部 DOM 节点")
+        self.btn_toggle_dom_expand.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_dom_expand.clicked.connect(self._toggle_dom_tree_expand_collapse)
+        tree_header.addWidget(self.btn_toggle_dom_expand)
         mid_layout.addLayout(tree_header)
 
         self.lbl_breadcrumb = QLabel("路径: Hierarchy (根节点)")
@@ -545,7 +583,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.dom_search_bar.setObjectName("domSearchBar")
         self.dom_search_bar.setStyleSheet("""
             #domSearchBar {
-                background-color: #f0fdf4; border: 1px solid #86efac;
+                background-color: #f8fafc; border: 1px solid #cbd5e1;
                 border-radius: 6px; padding: 3px 6px;
             }
         """)
@@ -553,19 +591,17 @@ class HarmonyAppiumInspector(QMainWindow):
         search_layout.setContentsMargins(4, 3, 4, 3)
         search_layout.setSpacing(6)
 
-        lbl_s_icon = QLabel()
-        lbl_s_icon.setPixmap(get_tech_icon("search", "#0284c7").pixmap(14, 14))
-        lbl_s_icon.setStyleSheet("background: transparent; border: none;")
+        lbl_s_icon = create_lucide_label("search.svg", "#64748b", size=14, parent=self.dom_search_bar)
         search_layout.addWidget(lbl_s_icon)
 
         self.edit_dom_search = QLineEdit()
         self.edit_dom_search.setPlaceholderText("搜索 DOM 标签、ID、文本、属性 (Enter 下一个 / Shift+Enter 上一个 / Esc 关闭)...")
         self.edit_dom_search.setStyleSheet("""
             QLineEdit {
-                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px;
+                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px;
                 padding: 3px 8px; font-size: 12px; color: #0f172a;
             }
-            QLineEdit:focus { border: 1px solid #0284c7; }
+            QLineEdit:focus { border: 1px solid #2563eb; }
         """)
         self.edit_dom_search.textChanged.connect(self.on_dom_search_text_changed)
 
@@ -598,11 +634,11 @@ class HarmonyAppiumInspector(QMainWindow):
             QPushButton {
                 background-color: transparent; color: #475569; border: 1px solid transparent;
                 border-radius: 4px; font-family: Consolas, "Segoe UI", monospace; font-size: 11px;
-                font-weight: 700; min-width: 22px; max-width: 22px; height: 22px; padding: 0px;
+                font-weight: 700; min-width: 24px; max-width: 24px; height: 24px; padding: 0px;
             }
-            QPushButton:hover { background-color: #dcfce7; border-color: #86efac; color: #15803d; }
-            QPushButton:checked { background-color: #16a34a; border: 1px solid #15803d; color: #ffffff; }
-            QPushButton:checked:hover { background-color: #15803d; }
+            QPushButton:hover { background-color: #eff6ff; border-color: #bfdbfe; color: #2563eb; }
+            QPushButton:checked { background-color: #2563eb; border: 1px solid #2563eb; color: #ffffff; }
+            QPushButton:checked:hover { background-color: #1d4ed8; }
         """
 
         self.btn_match_case = QPushButton("Aa")
@@ -631,16 +667,17 @@ class HarmonyAppiumInspector(QMainWindow):
 
         self.lbl_dom_search_count = QLabel("0/0")
         self.lbl_dom_search_count.setStyleSheet(
-            "color: #0284c7; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
+            "color: #2563eb; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
         )
         search_layout.addWidget(self.lbl_dom_search_count)
 
         nav_btn_qss = (
-            "QPushButton { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; "
-            "color: #0284c7; font-weight: bold; font-size: 12px; } "
-            "QPushButton:hover { background: #e0f2fe; border-color: #0284c7; }"
+            "QPushButton { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px; padding: 0px; } "
+            "QPushButton:hover { background: #eff6ff; border-color: #93c5fd; }"
         )
-        btn_prev_match = QPushButton("↑")
+        btn_prev_match = QPushButton()
+        btn_prev_match.setIcon(get_tech_icon("chevron_up", "#475569"))
+        btn_prev_match.setIconSize(QSize(14, 14))
         btn_prev_match.setToolTip("上一个匹配项 (Shift+Enter)")
         btn_prev_match.setFixedSize(24, 24)
         btn_prev_match.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -648,7 +685,9 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_prev_match.clicked.connect(self.on_dom_search_prev)
         search_layout.addWidget(btn_prev_match)
 
-        btn_next_match = QPushButton("↓")
+        btn_next_match = QPushButton()
+        btn_next_match.setIcon(get_tech_icon("chevron_down", "#475569"))
+        btn_next_match.setIconSize(QSize(14, 14))
         btn_next_match.setToolTip("下一个匹配项 (Enter)")
         btn_next_match.setFixedSize(24, 24)
         btn_next_match.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -656,13 +695,15 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_next_match.clicked.connect(self.on_dom_search_next)
         search_layout.addWidget(btn_next_match)
 
-        btn_close_search = QPushButton("✕")
+        btn_close_search = QPushButton()
+        btn_close_search.setIcon(get_tech_icon("x", "#64748b"))
+        btn_close_search.setIconSize(QSize(14, 14))
         btn_close_search.setToolTip("关闭搜索 (Esc)")
         btn_close_search.setFixedSize(24, 24)
         btn_close_search.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close_search.setStyleSheet(
-            "QPushButton { background: transparent; border: none; color: #64748b; font-weight: bold; font-size: 13px; } "
-            "QPushButton:hover { color: #ef4444; }"
+            "QPushButton { background: transparent; border: none; border-radius: 5px; padding: 0px; } "
+            "QPushButton:hover { background: #fee2e2; }"
         )
         btn_close_search.clicked.connect(self.close_dom_search)
         search_layout.addWidget(btn_close_search)
@@ -686,14 +727,10 @@ class HarmonyAppiumInspector(QMainWindow):
         header_bar_layout.setContentsMargins(10, 0, 10, 0)
         header_bar_layout.setSpacing(12)
 
-        lbl_tree_title = QLabel("ArkUI 组件层次结构")
-        lbl_tree_title.setStyleSheet("color: #475569; font-weight: 700; font-size: 13px; background: transparent;")
-        header_bar_layout.addWidget(lbl_tree_title)
-
         chk_qss = """
-            QCheckBox { color: #0369a1; font-size: 12px; font-weight: 600; background: transparent; }
+            QCheckBox { color: #334155; font-size: 12px; font-weight: 600; background: transparent; }
             QCheckBox::indicator { width: 14px; height: 14px; }
-            QCheckBox:hover { color: #0284c7; }
+            QCheckBox:hover { color: #2563eb; }
         """
         self.chk_show_occluded = QCheckBox("显示被遮挡元素")
         self.chk_show_occluded.setChecked(False)
@@ -739,7 +776,7 @@ class HarmonyAppiumInspector(QMainWindow):
         sync_layout.setSpacing(6)
 
         lbl_sync_title = QLabel("输入框实时调试与下发")
-        lbl_sync_title.setStyleSheet("color: #0284c7; font-weight: 700; font-size: 12px; border: none; background: transparent;")
+        lbl_sync_title.setStyleSheet("color: #2563eb; font-weight: 700; font-size: 12px; border: none; background: transparent;")
         sync_layout.addWidget(lbl_sync_title)
 
         row_sync = QHBoxLayout()
@@ -755,26 +792,29 @@ class HarmonyAppiumInspector(QMainWindow):
 
         self.btn_sync_send = QPushButton("实时下发")
         self.btn_sync_send.setIcon(get_tech_icon("send", "#ffffff"))
-        self.btn_sync_send.setIconSize(QSize(13, 13))
+        self.btn_sync_send.setIconSize(QSize(14, 14))
         self.btn_sync_send.setFixedHeight(30)
-        self.btn_sync_send.setFixedWidth(84)
+        self.btn_sync_send.setFixedWidth(88)
         self.btn_sync_send.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sync_send.setStyleSheet(
-            "background-color: #0284c7; color: #ffffff; font-weight: 700; border: none; "
-            "border-radius: 5px; font-size: 11px; padding: 0 4px;"
+            "QPushButton { background-color: #2563eb; color: #ffffff; font-weight: 600; border: none; "
+            "border-radius: 6px; font-size: 12px; padding: 0 8px; } "
+            "QPushButton:hover { background-color: #1d4ed8; } "
+            "QPushButton:pressed { background-color: #1e40af; }"
         )
         self.btn_sync_send.clicked.connect(self.sync_live_input)
         row_sync.addWidget(self.btn_sync_send)
 
         self.btn_sync_clear = QPushButton("清空")
         self.btn_sync_clear.setIcon(get_tech_icon("clear", "#475569"))
-        self.btn_sync_clear.setIconSize(QSize(13, 13))
+        self.btn_sync_clear.setIconSize(QSize(14, 14))
         self.btn_sync_clear.setFixedHeight(30)
-        self.btn_sync_clear.setFixedWidth(60)
+        self.btn_sync_clear.setFixedWidth(64)
         self.btn_sync_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sync_clear.setStyleSheet(
-            "background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1; "
-            "border-radius: 5px; font-weight: 600; font-size: 11px;"
+            "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1; "
+            "border-radius: 6px; font-weight: 600; font-size: 12px; } "
+            "QPushButton:hover { background-color: #fef2f2; color: #dc2626; border-color: #fca5a5; }"
         )
         self.btn_sync_clear.clicked.connect(self.action_element_clear)
         row_sync.addWidget(self.btn_sync_clear)
@@ -793,7 +833,7 @@ class HarmonyAppiumInspector(QMainWindow):
         loc_layout.setSpacing(6)
 
         lbl_loc_title = QLabel("自动化定位代码推荐 (一键复用)")
-        lbl_loc_title.setStyleSheet("color: #0284c7; font-weight: 700; font-size: 12px; border: none; background: transparent;")
+        lbl_loc_title.setStyleSheet("color: #2563eb; font-weight: 700; font-size: 12px; border: none; background: transparent;")
         loc_layout.addWidget(lbl_loc_title)
 
         grid_loc = QGridLayout()
@@ -816,15 +856,16 @@ class HarmonyAppiumInspector(QMainWindow):
             txt.setPlaceholderText(placeholder)
 
             btn = QPushButton("复制")
-            btn.setIcon(get_tech_icon("copy", "#0284c7"))
+            btn.setIcon(get_tech_icon("copy", "#2563eb"))
             btn.setIconSize(QSize(13, 13))
             btn.setFixedHeight(30)
             btn.setFixedWidth(64)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setStyleSheet(
-                "QPushButton { background-color: #ffffff; color: #0284c7; border: 1px solid #bae6fd; "
-                "border-radius: 5px; font-weight: 700; font-size: 11px; }"
-                "QPushButton:hover { background-color: #0284c7; color: #ffffff; border-color: #0284c7; }"
+                "QPushButton { background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1; "
+                "border-radius: 6px; font-weight: 600; font-size: 12px; } "
+                "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #93c5fd; } "
+                "QPushButton:pressed { background-color: #dbeafe; }"
             )
             btn.clicked.connect(lambda: self.copy_to_clip(txt.text()))
 
@@ -863,10 +904,35 @@ class HarmonyAppiumInspector(QMainWindow):
         self.splitter.splitterMoved.connect(lambda *_: self._resize_long_attr_rows())
 
         self.splitter.addWidget(right_container)
-        self.splitter.setStretchFactor(0, 28)
+        self.splitter.setStretchFactor(0, 18)
         self.splitter.setStretchFactor(1, 50)
         self.splitter.setStretchFactor(2, 30)
         main_layout.addWidget(self.splitter, 1)
+
+    def configure_undock_button(self, on_toggle: Callable[[], None], is_undocked: bool = False) -> None:
+        """供主控制台容器绑定单行顶栏右侧『弹出窗口 / 收回工作台』切换按钮"""
+        if self._undock_toggle_cb is not None:
+            try:
+                self.btn_undock_toggle.clicked.disconnect(self._undock_toggle_cb)
+            except Exception:
+                pass
+        self._undock_toggle_cb = on_toggle
+        self.btn_undock_toggle.clicked.connect(on_toggle)
+        self.set_undocked_state(is_undocked)
+        self.btn_undock_toggle.show()
+
+    def set_undocked_state(self, is_undocked: bool) -> None:
+        """同步顶栏双模态切换按钮的图标、文案与提示"""
+        from desktop_app.ui.widgets import apply_lucide_icon
+
+        if is_undocked:
+            self.btn_undock_toggle.setText("收回工作台")
+            self.btn_undock_toggle.setToolTip("收回独立窗口并重新嵌入主控制台工作区")
+            apply_lucide_icon(self.btn_undock_toggle, "minimize_2.svg", "#2563eb", 14)
+        else:
+            self.btn_undock_toggle.setText("弹出窗口")
+            self.btn_undock_toggle.setToolTip("弹出为独立浮动窗口，方便副屏或并排调试")
+            apply_lucide_icon(self.btn_undock_toggle, "external_link.svg", "#475569", 14)
 
     # ------------------------------------------------------------------
     # 后台 QThread 安全回收池（杜绝线程仍在运行时被 Python GC 销毁触发 Qt6 0xc0000409 闪退）
@@ -1091,8 +1157,8 @@ class HarmonyAppiumInspector(QMainWindow):
         if self.current_platform == "harmony":
             self.lbl_platform_badge.setText("HarmonyOS NEXT")
             self.lbl_platform_badge.setStyleSheet(
-                "background-color: #e0f2fe; color: #0284c7; font-weight: 700; "
-                "font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid #bae6fd;"
+                "background-color: #eff6ff; color: #2563eb; font-weight: 700; "
+                "font-size: 11px; padding: 2px 8px; border-radius: 5px; border: 1px solid #dbeafe;"
             )
             self.btn_ios_service.hide()
         elif self.current_platform == "android":
@@ -1160,14 +1226,14 @@ class HarmonyAppiumInspector(QMainWindow):
         else:
             self._ios_service_state = "stopped"
             self.btn_ios_service.setText("启动服务")
-            self.btn_ios_service.setIcon(get_tech_icon("play", "#475569"))
+            self.btn_ios_service.setIcon(get_tech_icon("play", "#059669"))
             self.btn_ios_service.setToolTip("点击一键启动 iOS WDA 守护进程与 8100 端口透传")
             self.btn_ios_service.setStyleSheet("""
                 QPushButton#btnIosService {
-                    background-color: rgba(255, 255, 255, 0.9); color: #334155; border: 1px solid #cbd5e1;
-                    border-radius: 6px; font-weight: 600; font-size: 12.5px; padding: 0 8px;
+                    background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;
+                    border-radius: 6px; font-weight: 600; font-size: 12px; padding: 0 10px;
                 }
-                QPushButton#btnIosService:hover { background-color: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
+                QPushButton#btnIosService:hover { background-color: #ecfdf5; border-color: #6ee7b7; color: #059669; }
                 QPushButton#btnIosService:disabled { background-color: #f8fafc; color: #94a3b8; }
             """)
 
@@ -1202,7 +1268,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._ios_service_running_action = True
         self.setFocus()
         self.btn_ios_service.setEnabled(False)
-        self.spinner_ios_service.icon_color = "#ffffff" if current_state in ("running", "abnormal") else "#0284c7"
+        self.spinner_ios_service.icon_color = "#ffffff" if current_state in ("running", "abnormal") else "#2563eb"
         self.spinner_ios_service.start(loading_text)
 
         if self._ios_service_worker is not None:
@@ -1321,6 +1387,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.tree_item_map.clear()
         self.xml_elem_map.clear()
         self.tree_widget.clear()
+        self._sync_dom_expand_btn(expanded=False)
         self.node_counter = 0
         self._last_panel_sig = None
 
@@ -1672,7 +1739,7 @@ class HarmonyAppiumInspector(QMainWindow):
             self.btn_sync_screen.setCursor(Qt.CursorShape.ForbiddenCursor)
             self.btn_sync_screen.setToolTip("实时投屏进行中已禁用同步画面，请点击【刷新界面】更新 DOM 树，或停止投屏后再使用")
         else:
-            self.btn_sync_screen.setIcon(get_tech_icon("sync", "#0284c7"))
+            self.btn_sync_screen.setIcon(get_tech_icon("sync", "#2563eb"))
             self.btn_sync_screen.setEnabled(True)
             self.btn_sync_screen.setCursor(Qt.CursorShape.PointingHandCursor)
             self.btn_sync_screen.setToolTip("同步真机最新画面与 DOM 层级树")
@@ -1687,19 +1754,19 @@ class HarmonyAppiumInspector(QMainWindow):
         self._update_sync_screen_btn_state(disabled=is_running)
         if is_running:
             self.btn_screencast.setText("停止投屏")
-            self.btn_screencast.setIcon(get_tech_icon("cast", "#ef4444"))
+            self.btn_screencast.setIcon(get_tech_icon("stop", "#dc2626"))
             self.btn_screencast.setStyleSheet(
-                "QPushButton { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 5px; "
-                "color: #dc2626; font-size: 11px; font-weight: 700; padding: 0 10px; min-height: 26px; } "
+                "QPushButton { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 6px; "
+                "color: #dc2626; font-size: 12px; font-weight: 600; padding: 0 9px; min-height: 28px; max-height: 28px; } "
                 "QPushButton:hover { background: #fee2e2; border-color: #ef4444; }"
             )
         else:
             self.btn_screencast.setText("实时投屏")
-            self.btn_screencast.setIcon(get_tech_icon("cast", "#0284c7"))
+            self.btn_screencast.setIcon(get_tech_icon("cast", "#2563eb"))
             self.btn_screencast.setStyleSheet(
-                "QPushButton { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px; "
-                "color: #334155; font-size: 11px; font-weight: 600; padding: 0 10px; min-height: 26px; } "
-                "QPushButton:hover { background: #f1f5f9; border-color: #0284c7; color: #0284c7; }"
+                "QPushButton { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
+                "color: #334155; font-size: 12px; font-weight: 600; padding: 0 9px; min-height: 28px; max-height: 28px; } "
+                "QPushButton:hover { background: #eff6ff; border-color: #93c5fd; color: #2563eb; }"
             )
 
     # ------------------------------------------------------------------
@@ -1738,6 +1805,27 @@ class HarmonyAppiumInspector(QMainWindow):
             covering_rects=covering_rects,
         )
 
+    def _sync_dom_expand_btn(self, expanded: bool) -> None:
+        """同步中栏 DOM 树『展开全部 / 折叠全部』合并按钮的图标与文案状态"""
+        self._dom_tree_expanded = bool(expanded)
+        if not hasattr(self, "btn_toggle_dom_expand"):
+            return
+        if self._dom_tree_expanded:
+            self.btn_toggle_dom_expand.setText("折叠全部")
+            self.btn_toggle_dom_expand.setIcon(get_tech_icon("collapse", "#2563eb"))
+        else:
+            self.btn_toggle_dom_expand.setText("展开全部")
+            self.btn_toggle_dom_expand.setIcon(get_tech_icon("expand", "#475569"))
+
+    def _toggle_dom_tree_expand_collapse(self) -> None:
+        """单键智能切换 DOM 层级树的全部展开与全部折叠"""
+        if self._dom_tree_expanded:
+            self.tree_widget.collapseAll()
+            self._sync_dom_expand_btn(expanded=False)
+        else:
+            self.tree_widget.expandAll()
+            self._sync_dom_expand_btn(expanded=True)
+
     def toggle_dom_search(self) -> None:
         if not self.dom_search_bar.isVisible():
             self.dom_search_bar.setVisible(True)
@@ -1748,13 +1836,13 @@ class HarmonyAppiumInspector(QMainWindow):
         self.clear_dom_search_highlights()
         self.edit_dom_search.setStyleSheet("""
             QLineEdit {
-                background: #ffffff; border: 1px solid #bbf7d0; border-radius: 4px;
-                padding: 3px 8px; font-size: 12px; color: #1e293b;
+                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px;
+                padding: 3px 8px; font-size: 12px; color: #0f172a;
             }
-            QLineEdit:focus { border: 1px solid #22c55e; }
+            QLineEdit:focus { border: 1px solid #2563eb; }
         """)
         self.lbl_dom_search_count.setStyleSheet(
-            "color: #15803d; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
+            "color: #2563eb; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
         )
         self.dom_search_bar.setVisible(False)
         self.tree_widget.setFocus()
@@ -1782,13 +1870,13 @@ class HarmonyAppiumInspector(QMainWindow):
         kw = keyword.strip()
         normal_input_qss = """
             QLineEdit {
-                background: #ffffff; border: 1px solid #bbf7d0; border-radius: 4px;
-                padding: 3px 8px; font-size: 12px; color: #1e293b;
+                background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px;
+                padding: 3px 8px; font-size: 12px; color: #0f172a;
             }
-            QLineEdit:focus { border: 1px solid #22c55e; }
+            QLineEdit:focus { border: 1px solid #2563eb; }
         """
         normal_cnt_qss = (
-            "color: #15803d; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
+            "color: #2563eb; font-weight: 700; font-size: 11px; min-width: 40px; background: transparent; border: none;"
         )
         if not kw:
             self.lbl_dom_search_count.setText("0/0")
@@ -1977,7 +2065,7 @@ class HarmonyAppiumInspector(QMainWindow):
         menu = QMenu(self.tree_widget)
         from desktop_app.ui.widgets import apply_translucent_menu_style
         apply_translucent_menu_style(menu)
-        copy_icon = get_tech_icon("copy", "#0284c7")
+        copy_icon = get_tech_icon("copy", "#2563eb")
         act_copy_self = menu.addAction(copy_icon, "复制当前节点 XML")
         act_copy_subtree = menu.addAction(copy_icon, "复制节点及子节点 XML")
 
@@ -2190,7 +2278,7 @@ class HarmonyAppiumInspector(QMainWindow):
 
         path_str = comp.get("xpath", "Hierarchy").replace("/", "  ›  ")
         scheme = get_dom_tag_color(c_type)
-        self.lbl_breadcrumb.setText(f"📍 路径: {path_str}")
+        self.lbl_breadcrumb.setText(f"路径: {path_str}")
         new_bc_style = (
             f"background-color: {scheme['bg']}; color: {scheme['text']}; "
             f"border: 1px solid {scheme['border']}; border-radius: 6px; padding: 4px 8px; font-weight: 600;"

@@ -10,10 +10,11 @@ import os
 import time
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtCore import QByteArray, QRectF, Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 
 try:
     from PyQt6.QtSvg import QSvgRenderer
@@ -31,13 +32,12 @@ logger = logging.getLogger("Inspector")
 
 def create_modern_app_icon() -> QIcon:
     """
-    动态生成高定多分辨率矢量级 Retina 审查器专属图标：
-    优先探测本地自定义图标，缺失时使用 QPainter 绘制高分辨率超椭圆矢量图标。
+    获取审查器应用窗口图标：优先使用应用内置官方图标，缺失时以官方 Lucide 矢量图标兜底。
     """
     local_custom_candidates = [
+        SmartPathResolver.get_asset_path("desktop_app/resources/app_icon.png"),
         SmartPathResolver.get_asset_path("desktop_app/assets/icons/app_logo.svg"),
         SmartPathResolver.get_asset_path("desktop_app/assets/icons/app_logo.png"),
-        SmartPathResolver.get_asset_path("desktop_app/resources/app_icon.png"),
     ]
     for cand in local_custom_candidates:
         if cand and os.path.exists(cand):
@@ -45,82 +45,7 @@ def create_modern_app_icon() -> QIcon:
             if not custom_icon.isNull():
                 return custom_icon
 
-    icon = QIcon()
-    for size in (16, 24, 28, 32, 48, 64, 128):
-        pix = QPixmap(size, size)
-        pix.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-
-        scale = size / 64.0
-
-        pad = max(0.8, 1.2 * scale)
-        rect = QRectF(pad, pad, float(size - 2 * pad), float(size - 2 * pad))
-        radius = float(size) * 0.24
-        path = QPainterPath()
-        path.addRoundedRect(rect, radius, radius)
-
-        grad = QLinearGradient(0, 0, size, size)
-        grad.setColorAt(0.0, QColor("#090d16"))
-        grad.setColorAt(0.40, QColor("#111827"))
-        grad.setColorAt(1.0, QColor("#1e3a8a"))
-        p.fillPath(path, QBrush(grad))
-
-        pen_border = QPen(QColor(255, 255, 255, 45), max(1.0, 1.0 * scale))
-        p.setPen(pen_border)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(path)
-
-        b_margin = 13.0 * scale
-        b_len = 7.0 * scale
-        pen_bracket = QPen(QColor(56, 189, 248, 225), max(1.4, 2.0 * scale))
-        pen_bracket.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen_bracket)
-
-        x1 = b_margin
-        y1 = b_margin
-        x2 = size - b_margin
-        y2 = size - b_margin
-
-        p.drawLine(QPointF(x1, y1 + b_len), QPointF(x1, y1))
-        p.drawLine(QPointF(x1, y1), QPointF(x1 + b_len, y1))
-        p.drawLine(QPointF(x2 - b_len, y1), QPointF(x2, y1))
-        p.drawLine(QPointF(x2, y1), QPointF(x2, y1 + b_len))
-        p.drawLine(QPointF(x1, y2 - b_len), QPointF(x1, y2))
-        p.drawLine(QPointF(x1, y2), QPointF(x1 + b_len, y2))
-        p.drawLine(QPointF(x2 - b_len, y2), QPointF(x2, y2))
-        p.drawLine(QPointF(x2, y2), QPointF(x2, y2 - b_len))
-
-        cx = float(size) / 2.0
-        cy = float(size) / 2.0
-
-        card_w = 16.0 * scale
-        card_h = 16.0 * scale
-        p.setPen(QPen(QColor(14, 165, 233, 120), max(1.0, 1.2 * scale)))
-        p.setBrush(QBrush(QColor(14, 165, 233, 40)))
-        p.drawRoundedRect(
-            QRectF(cx - card_w / 2.0 - 2.5 * scale, cy - card_h / 2.0 - 2.5 * scale, card_w, card_h),
-            2.5 * scale,
-            2.5 * scale,
-        )
-
-        p.setPen(QPen(QColor(255, 255, 255, 240), max(1.2, 1.6 * scale)))
-        p.setBrush(QBrush(QColor(255, 255, 255, 45)))
-        p.drawRoundedRect(
-            QRectF(cx - card_w / 2.0 + 2.0 * scale, cy - card_h / 2.0 + 2.0 * scale, card_w, card_h),
-            2.5 * scale,
-            2.5 * scale,
-        )
-
-        dot_r = max(1.8, 2.8 * scale)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(QColor("#22c55e")))
-        p.drawEllipse(QPointF(cx + 2.0 * scale, cy + 2.0 * scale), dot_r, dot_r)
-
-        p.end()
-        icon.addPixmap(pix)
-    return icon
+    return get_tech_icon("target", "#2563eb", size=32)
 
 
 def _resolve_local_icon_dir() -> str:
@@ -159,22 +84,26 @@ def _resolve_local_icon_dir() -> str:
 LOCAL_ICON_DIR: str = _resolve_local_icon_dir()
 
 _OFFICIAL_SVG_TEMPLATES: Dict[str, str] = {
-    "refresh": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>""",
-    "target": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/><circle cx="12" cy="12" r="2.5" fill="{color}"/></svg>""",
-    "tap": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z" fill="{color}" fill-opacity="0.2"/><path d="m13 13 6 6"/></svg>""",
-    "search": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>""",
-    "cast": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/><polygon points="10 7 15 10 10 13 10 7" fill="{color}" stroke="{color}"/></svg>""",
-    "sync": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>""",
-    "copy": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="13" height="13" x="9" y="9" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>""",
-    "save": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>""",
-    "expand": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>""",
-    "collapse": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>""",
-    "send": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>""",
-    "clear": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>""",
-    "play": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3" fill="{color}"/></svg>""",
-    "check": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>""",
-    "spinner": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>""",
-    "loader": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>""",
+    "refresh": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5m5 4a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></g></svg>""",
+    "target": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4M6 12H2m10-6V2m0 20v-4"/></g></svg>""",
+    "tap": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 4.1L12 6M5.1 8l-2.9-.8M6 12l-1.9 2M7.2 2.2L8 5.1m1.037 4.59a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>""",
+    "search": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m21 21l-4.34-4.34"/><circle cx="11" cy="11" r="8"/></g></svg>""",
+    "cast": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56zM12 17v4m-4 0h8"/><rect width="20" height="14" x="2" y="3" rx="2"/></g></svg>""",
+    "sync": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3L4 7l4 4M4 7h16m-4 14l4-4l-4-4m4 4H4"/></svg>""",
+    "copy": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g></svg>""",
+    "save": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/></g></svg>""",
+    "expand": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 15l5 5l5-5M7 9l5-5l5 5"/></svg>""",
+    "collapse": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 20l5-5l5 5M7 4l5 5l5-5"/></svg>""",
+    "send": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04zM20.7 3.3L9.34 14.66"/></svg>""",
+    "clear": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>""",
+    "play": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>""",
+    "stop": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" rx="2"/></svg>""",
+    "check": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 6L9 17l-5-5"/></svg>""",
+    "spinner": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2v4m4.2 1.8l2.9-2.9M18 12h4m-5.8 4.2l2.9 2.9M12 18v4m-7.1-2.9l2.9-2.9M2 12h4M4.9 4.9l2.9 2.9"/></svg>""",
+    "loader": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2v4m4.2 1.8l2.9-2.9M18 12h4m-5.8 4.2l2.9 2.9M12 18v4m-7.1-2.9l2.9-2.9M2 12h4M4.9 4.9l2.9 2.9"/></svg>""",
+    "chevron_up": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m18 15l-6-6l-6 6"/></svg>""",
+    "chevron_down": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9l6 6l6-6"/></svg>""",
+    "x": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 6L6 18M6 6l12 12"/></svg>""",
 }
 
 # 仅在本地图标缺失时补齐落盘，避免每次导入重复覆写磁盘或触发只读目录写入异常
@@ -209,175 +138,166 @@ def import_network_icon(url: str, save_name: str = "") -> Optional[str]:
 
 
 _TECH_ICON_CACHE: Dict[Tuple[str, str, int, int], QIcon] = {}
+_SVG_SOURCE_CACHE: Dict[str, str] = {}
+
+_ICON_NAME_ALIASES: Dict[str, str] = {
+    "reload": "refresh",
+    "select": "target",
+    "inspect": "target",
+    "pointer": "tap",
+    "touch": "tap",
+    "find": "search",
+    "screen": "cast",
+    "live": "cast",
+    "lightning": "sync",
+    "clone": "copy",
+    "export": "save",
+    "plus": "expand",
+    "minus": "collapse",
+    "trash": "clear",
+    "clean": "clear",
+    "loading": "spinner",
+    "spin": "spinner",
+    "loader": "spinner",
+}
 
 
-def get_tech_icon(name: str, color: str = "#0284c7", size: int = 24, rotation: float = 0.0) -> QIcon:
+def _resolve_svg_search_dirs() -> List[Path]:
+    """按热重载优先级返回图标检索目录（源码目录优先，打包内置目录兜底）"""
+    dirs: List[Path] = []
+    app_root = Path(__file__).resolve().parents[3]
+    for rel in (("assets", "icons"), ("resources", "ui_icons")):
+        cand = app_root.joinpath(*rel)
+        if cand.is_dir():
+            dirs.append(cand)
+    local_dir = Path(LOCAL_ICON_DIR)
+    if local_dir.is_dir() and local_dir not in dirs:
+        dirs.append(local_dir)
+    return dirs
+
+
+def _load_svg_source(name: str, alias: str) -> str:
+    """加载官方 Lucide SVG 源码（优先本地文件，兜底内置模板）"""
+    cache_key = f"{name}:{alias}"
+    cached = _SVG_SOURCE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    svg_content = ""
+    candidates = [name] if name == alias else [name, alias]
+    for base_dir in _resolve_svg_search_dirs():
+        for cand_name in candidates:
+            svg_path = base_dir / f"{cand_name}.svg"
+            if svg_path.is_file():
+                try:
+                    svg_content = svg_path.read_text(encoding="utf-8")
+                    break
+                except OSError:
+                    pass
+        if svg_content:
+            break
+
+    if not svg_content:
+        svg_content = _OFFICIAL_SVG_TEMPLATES.get(alias, "")
+
+    _SVG_SOURCE_CACHE[cache_key] = svg_content
+    return svg_content
+
+
+def _render_svg_pixmap(svg_content: str, color: str, logical_size: int, rot_int: int) -> QPixmap:
+    """将 Lucide SVG 以 @2x Retina 居中无畸变渲染为 QPixmap"""
+    dpr = 2.0
+    px = max(1, int(round(logical_size * dpr)))
+    pix = QPixmap(px, px)
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+
+    if not (_HAS_QTSVG and QSvgRenderer is not None and svg_content):
+        return pix
+
+    colored_svg = svg_content.replace("{color}", color).replace("currentColor", color)
+    renderer = QSvgRenderer(QByteArray(colored_svg.encode("utf-8")))
+    if not renderer.isValid():
+        return pix
+
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    half = float(logical_size) / 2.0
+    if rot_int != 0:
+        p.translate(half, half)
+        p.rotate(float(rot_int))
+        p.translate(-half, -half)
+    renderer.render(p, QRectF(0.0, 0.0, float(logical_size), float(logical_size)))
+    p.end()
+    return pix
+
+
+def get_tech_icon(
+    name: str,
+    color: str = "#2563eb",
+    size: int = 16,
+    rotation: float = 0.0,
+    keep_color_on_disabled: bool = False,
+) -> QIcon:
     """
-    全方位本地/网络矢量图标加载器（支持动态染色、旋转角度与内存缓存）。
+    官方 Lucide 线性矢量图标加载器（@2x Retina 居中渲染，支持 Normal/Disabled 双态与旋转动画缓存）。
     """
     rot_int = int(round(rotation)) % 360
-    cache_key = (name, color, size, rot_int)
-    if cache_key in _TECH_ICON_CACHE:
-        return _TECH_ICON_CACHE[cache_key]
+    keep_dis = bool(keep_color_on_disabled or rot_int != 0 or name in ("spinner", "loader", "loading"))
+    cache_key = (name, color.upper(), int(size), rot_int if not keep_dis else (rot_int + 1000))
+    cached = _TECH_ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
 
     if name.startswith(("http://", "https://")):
         cached_file = import_network_icon(name)
         if cached_file and os.path.exists(cached_file):
             name = os.path.splitext(os.path.basename(cached_file))[0]
 
-    local_svg = os.path.join(LOCAL_ICON_DIR, f"{name}.svg")
-    local_png = os.path.join(LOCAL_ICON_DIR, f"{name}.png")
-
-    svg_content = ""
-    if os.path.exists(local_svg):
-        try:
-            with open(local_svg, "r", encoding="utf-8") as f:
-                svg_content = f.read()
-        except Exception:
-            pass
-
-    name_alias = {
-        "reload": "refresh",
-        "select": "target",
-        "inspect": "target",
-        "pointer": "tap",
-        "touch": "tap",
-        "find": "search",
-        "screen": "cast",
-        "live": "cast",
-        "lightning": "sync",
-        "clone": "copy",
-        "export": "save",
-        "plus": "expand",
-        "minus": "collapse",
-        "trash": "clear",
-        "clean": "clear",
-        "loading": "spinner",
-        "spin": "spinner",
-        "loader": "spinner",
-    }.get(name, name)
-
-    if not svg_content:
-        svg_content = _OFFICIAL_SVG_TEMPLATES.get(name_alias, "")
-
-    y_offset = 2.0
+    name_alias = _ICON_NAME_ALIASES.get(name, name)
+    svg_content = _load_svg_source(name, name_alias)
 
     if _HAS_QTSVG and QSvgRenderer is not None and svg_content:
-        try:
-            colored_svg = svg_content.replace("{color}", color).replace("currentColor", color)
-            icon = QIcon()
-            renderer = QSvgRenderer(QByteArray(colored_svg.encode("utf-8")))
-            if renderer.isValid():
-                for s in (16, 20, 24, 32, 48):
-                    pix = QPixmap(s, s)
-                    pix.fill(Qt.GlobalColor.transparent)
-                    p = QPainter(pix)
-                    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-                    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                    if rot_int != 0:
-                        p.translate(s / 2.0, s / 2.0 + y_offset)
-                        p.rotate(rot_int)
-                        p.translate(-s / 2.0, -(s / 2.0 + y_offset))
-                    renderer.render(p, QRectF(0, y_offset, s, max(1.0, s - y_offset)))
-                    p.end()
-                    icon.addPixmap(pix)
-                _TECH_ICON_CACHE[cache_key] = icon
-                return icon
-        except Exception:
-            pass
+        icon = QIcon()
+        render_sizes = sorted({14, 16, 20, 24, max(12, int(size))})
+        disabled_color = color if keep_dis else ("#CBD5E1" if color.lower() == "#ffffff" else "#94A3B8")
+        for s in render_sizes:
+            normal_pix = _render_svg_pixmap(svg_content, color, s, rot_int)
+            icon.addPixmap(normal_pix, QIcon.Mode.Normal, QIcon.State.Off)
+            if disabled_color == color:
+                icon.addPixmap(normal_pix, QIcon.Mode.Disabled, QIcon.State.Off)
+            else:
+                icon.addPixmap(
+                    _render_svg_pixmap(svg_content, disabled_color, s, rot_int),
+                    QIcon.Mode.Disabled,
+                    QIcon.State.Off,
+                )
+        _TECH_ICON_CACHE[cache_key] = icon
+        return icon
 
+    local_png = os.path.join(LOCAL_ICON_DIR, f"{name}.png")
     if os.path.exists(local_png):
         src_pix = QPixmap(local_png)
         icon = QIcon()
-        for s in (16, 20, 24, 32, 48):
-            pix = QPixmap(s, s)
+        for s in (16, 20, 24, 32):
+            pix = QPixmap(s * 2, s * 2)
+            pix.setDevicePixelRatio(2.0)
             pix.fill(Qt.GlobalColor.transparent)
             p = QPainter(pix)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             if rot_int != 0:
-                p.translate(s / 2.0, s / 2.0 + y_offset)
-                p.rotate(rot_int)
-                p.translate(-s / 2.0, -(s / 2.0 + y_offset))
-            p.drawPixmap(0, int(y_offset), s, int(max(1, s - y_offset)), src_pix)
+                p.translate(s / 2.0, s / 2.0)
+                p.rotate(float(rot_int))
+                p.translate(-s / 2.0, -s / 2.0)
+            p.drawPixmap(0, 0, s, s, src_pix)
             p.end()
             icon.addPixmap(pix)
         _TECH_ICON_CACHE[cache_key] = icon
         return icon
 
     icon = QIcon()
-    for s in (16, 20, 24, 32, 48):
-        pix = QPixmap(s, s)
-        pix.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-
-        if rot_int != 0:
-            p.translate(s / 2.0, s / 2.0 + y_offset)
-            p.rotate(rot_int)
-            p.translate(-s / 2.0, -(s / 2.0 + y_offset))
-
-        pen = QPen(QColor(color), max(1.5, s / 12.0))
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-        pad = s * 0.16
-        w = s - 2 * pad
-        h = max(1.0, s - 2 * pad - y_offset)
-        cx = s / 2.0
-        cy = s / 2.0 + y_offset
-
-        if name_alias in ("spinner", "loader", "loading"):
-            r = w * 0.42
-            p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), 45 * 16, 275 * 16)
-        elif name_alias in ("refresh", "sync"):
-            r = w * 0.42
-            p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), 45 * 16, 270 * 16)
-            p.drawLine(QPointF(cx + r, cy), QPointF(cx + r + 2.5, cy - 2.5))
-            p.drawLine(QPointF(cx + r, cy), QPointF(cx + r - 2.5, cy - 2.5))
-        elif name_alias in ("target", "inspect"):
-            r = w * 0.44
-            p.drawEllipse(QPointF(cx, cy), r, r)
-            p.drawEllipse(QPointF(cx, cy), r * 0.35, r * 0.35)
-            p.drawLine(QPointF(cx - r - 1.5, cy), QPointF(cx + r + 1.5, cy))
-            p.drawLine(QPointF(cx, cy - r - 1.5), QPointF(cx, cy + r + 1.5))
-        elif name_alias in ("tap", "touch"):
-            p.drawEllipse(QPointF(cx, cy), w * 0.25, w * 0.25)
-            p.drawEllipse(QPointF(cx, cy), w * 0.44, w * 0.44)
-        elif name_alias in ("search", "find"):
-            r = w * 0.32
-            p.drawEllipse(QPointF(cx - 1.5, cy - 1.5), r, r)
-            p.drawLine(QPointF(cx - 1.5 + r * 0.7, cy - 1.5 + r * 0.7), QPointF(cx + w * 0.44, cy + h * 0.44))
-        elif name_alias in ("cast", "screen"):
-            p.drawRoundedRect(QRectF(pad, pad + y_offset, w, h * 0.72), 2, 2)
-            p.drawLine(QPointF(cx, pad + y_offset + h * 0.72), QPointF(cx, pad + y_offset + h * 0.95))
-            p.drawLine(QPointF(cx - w * 0.3, pad + y_offset + h * 0.95), QPointF(cx + w * 0.3, pad + y_offset + h * 0.95))
-        elif name_alias in ("copy", "clone"):
-            p.drawRoundedRect(QRectF(pad + w * 0.22, pad + y_offset, w * 0.68, h * 0.68), 2, 2)
-            p.drawRoundedRect(QRectF(pad, pad + y_offset + h * 0.22, w * 0.68, h * 0.68), 2, 2)
-        elif name_alias in ("save", "export"):
-            p.drawRoundedRect(QRectF(pad, pad + y_offset, w, h), 2, 2)
-            p.drawRect(QRectF(pad + w * 0.25, pad + y_offset, w * 0.5, h * 0.35))
-        elif name_alias in ("expand", "plus"):
-            p.drawLine(QPointF(cx - w * 0.35, cy), QPointF(cx + w * 0.35, cy))
-            p.drawLine(QPointF(cx, cy - h * 0.35), QPointF(cx, cy + h * 0.35))
-        elif name_alias in ("collapse", "minus"):
-            p.drawLine(QPointF(cx - w * 0.35, cy), QPointF(cx + w * 0.35, cy))
-        elif name_alias in ("clear", "trash"):
-            p.drawLine(QPointF(cx - w * 0.3, cy - h * 0.3), QPointF(cx + w * 0.3, cy + h * 0.3))
-            p.drawLine(QPointF(cx + w * 0.3, cy - h * 0.3), QPointF(cx - w * 0.3, cy + h * 0.3))
-        elif name_alias in ("phone", "device"):
-            p.drawRoundedRect(QRectF(pad + w * 0.15, pad + y_offset, w * 0.7, h), 3, 3)
-            p.drawPoint(QPointF(cx, pad + y_offset + h * 0.85))
-        else:
-            p.drawRoundedRect(QRectF(pad, pad + y_offset, w, h), 3, 3)
-
-        p.end()
-        icon.addPixmap(pix)
-
     _TECH_ICON_CACHE[cache_key] = icon
     return icon
 

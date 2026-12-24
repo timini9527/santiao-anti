@@ -21,6 +21,7 @@ import inspect
 import shutil
 import socket
 import subprocess
+import threading
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Set, Tuple, Callable
 
@@ -60,7 +61,9 @@ try:
     from .receipt_dialog import WebReceiptDialog
     from .widgets import (
         create_console_header, apply_translucent_combo_popup, show_app_message,
-        ConsoleLogHighlighter, scan_unified_connected_devices
+        ConsoleLogHighlighter, scan_unified_connected_devices,
+        get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
+        LucideButtonSpinner, LucideLabelSpinner
     )
 except (ImportError, ValueError):
     import desktop_app.config as _desktop_cfg_mod
@@ -75,7 +78,9 @@ except (ImportError, ValueError):
     from desktop_app.ui.receipt_dialog import WebReceiptDialog
     from desktop_app.ui.widgets import (
         create_console_header, apply_translucent_combo_popup, show_app_message,
-        ConsoleLogHighlighter, scan_unified_connected_devices
+        ConsoleLogHighlighter, scan_unified_connected_devices,
+        get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
+        LucideButtonSpinner, LucideLabelSpinner
     )
 
 
@@ -336,10 +341,9 @@ class MarkdownDocDialog(QDialog):
         """)
         ib_l = QVBoxLayout(icon_box)
         ib_l.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("📖")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 18px;")
-        ib_l.addWidget(lbl_icon)
+        ib_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_icon = create_lucide_label("book_open.svg", "#2563EB", size=19, parent=icon_box)
+        ib_l.addWidget(lbl_icon, alignment=Qt.AlignmentFlag.AlignCenter)
         header_bar.addWidget(icon_box)
 
         title_info = QVBoxLayout()
@@ -435,76 +439,6 @@ class MarkdownDocDialog(QDialog):
             show_app_message(self, "warning", "打开失败", f"调用系统程序打开文档失败:\n{e}")
 
 
-class SyncProgressDialog(QDialog):
-    """测试用例同步专属 Loading 进度模态弹窗 (极简科技轻奢风)"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(390, 160)
-
-        # 核心纯白卡片容器
-        card = QFrame(self)
-        card.setGeometry(0, 0, 390, 160)
-        card.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border: 1px solid #cbd5e1;
-                border-radius: 12px;
-            }
-        """)
-
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(24, 22, 24, 20)
-        layout.setSpacing(12)
-
-        # 顶部标题与百分比行
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        self.lbl_title = QLabel("🔄 正在同步测试用例...")
-        self.lbl_title.setStyleSheet("font-size: 14px; font-weight: 700; color: #0f172a; border: none;")
-        self.lbl_pct = QLabel("0%")
-        self.lbl_pct.setStyleSheet("font-size: 13px; font-weight: 700; color: #2563eb; border: none;")
-        title_row.addWidget(self.lbl_title)
-        title_row.addStretch()
-        title_row.addWidget(self.lbl_pct)
-        layout.addLayout(title_row)
-
-        # 状态描述文案
-        self.lbl_status = QLabel("🔍 检索 tests/ 目录测试文件结构...")
-        self.lbl_status.setStyleSheet("font-size: 12px; color: #64748b; font-weight: 500; border: none;")
-        layout.addWidget(self.lbl_status)
-
-        # 科技蓝双色渐变进度条
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setFixedHeight(6)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setStyleSheet("""
-            QProgressBar {
-                background-color: #f1f5f9;
-                border-radius: 3px;
-                border: none;
-            }
-            QProgressBar::chunk {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #3b82f6, stop:1 #06b6d4);
-                border-radius: 3px;
-            }
-        """)
-        layout.addWidget(self.progress_bar)
-
-    def set_progress(self, val: int, status_text: str, title_text: Optional[str] = None):
-        """实时更新弹窗状态与进度百分比"""
-        self.progress_bar.setValue(val)
-        self.lbl_pct.setText(f"{val}%")
-        self.lbl_status.setText(status_text)
-        if title_text:
-            self.lbl_title.setText(title_text)
-        QApplication.processEvents()
-
-
 class MobilePage(QWidget):
     """移动端自动化测试核心工作台 (1:1 像素级复刻 Web 端)"""
 
@@ -525,6 +459,13 @@ class MobilePage(QWidget):
         self.web_receipt_fields: List[Dict[str, str]] = []
         self._log_search_matches: List[QTextCursor] = []
         self._log_search_index: int = -1
+        self._tree_all_expanded: bool = False
+        self._sync_thread: Optional[QThread] = None
+        self._stale_sync_threads: List[QThread] = []
+        self._sync_cancel_event: Optional[threading.Event] = None
+        self._sync_generation: int = 0
+        self._sync_hide_timer: Optional[QTimer] = None
+        self._top_refresh_dev_thread: Optional[QThread] = None
         self._search_timer_pending: bool = False
         self._appium_running: bool = False
         self._svc_action_busy: bool = False
@@ -607,50 +548,18 @@ class MobilePage(QWidget):
         svc_layout.setContentsMargins(4, 3, 4, 3)
         svc_layout.setSpacing(6)
 
-        # 按钮 1: 启动服务 (支持待机/启动中/运行中三态可视化)
-        self.btn_start_svc = QPushButton("▶ 启动服务")
-        self.btn_start_svc.setFixedHeight(30)
-        self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
-        self.btn_start_svc.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
-        self.btn_start_svc.clicked.connect(self._start_appium_service)
-        svc_layout.addWidget(self.btn_start_svc)
+        # 按钮 1: 智能启停服务 (合并启动与关闭：待机 启动服务 / 运行中 关闭服务 / 执行中禁用防重入)
+        self.btn_toggle_svc = QPushButton("启动服务")
+        self.btn_toggle_svc.setFixedHeight(30)
+        self.btn_toggle_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
+        self.btn_toggle_svc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_svc.setStyleSheet(self._get_toggle_svc_stylesheet(running=False))
+        self._apply_button_icon(self.btn_toggle_svc, "play.svg", "#15803D", 14)
+        self.btn_toggle_svc.clicked.connect(self._toggle_appium_service)
+        svc_layout.addWidget(self.btn_toggle_svc)
 
-        # 按钮 2: 关闭服务 (关闭 Appium 服务与对应端口)
-        self.btn_stop_svc = QPushButton("⏹ 关闭服务")
-        self.btn_stop_svc.setFixedHeight(30)
-        self.btn_stop_svc.setToolTip("终止后台所有 Appium 服务进程并释放 4723-4731 端口")
-        self.btn_stop_svc.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_stop_svc.setStyleSheet("""
-            QPushButton {
-                background-color: #fef2f2;
-                color: #b91c1c;
-                border: 1px solid #fecdd3;
-                border-radius: 6px;
-                padding: 0 12px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #fee2e2;
-                border-color: #fda4af;
-                color: #991b1b;
-            }
-            QPushButton:pressed {
-                background-color: #fecdd3;
-                border-color: #f43f5e;
-            }
-            QPushButton:disabled {
-                background-color: #f8fafc;
-                color: #94a3b8;
-                border-color: #e2e8f0;
-            }
-        """)
-        self.btn_stop_svc.clicked.connect(self._stop_appium_service)
-        svc_layout.addWidget(self.btn_stop_svc)
-
-        # 按钮 3: 检测服务 (综合体检 Appium 端口与三端在线设备)
-        self.btn_check_svc = QPushButton("🔍 检测服务")
+        # 按钮 2: 检测服务 (综合体检 Appium 端口与三端在线设备)
+        self.btn_check_svc = QPushButton("检测服务")
         self.btn_check_svc.setFixedHeight(30)
         self.btn_check_svc.setToolTip("检测 Appium 4723 / 4724 / 4725 服务端口及 Android / 鸿蒙 / iOS 在线设备")
         self.btn_check_svc.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -679,11 +588,12 @@ class MobilePage(QWidget):
                 border-color: #e2e8f0;
             }
         """)
+        self._apply_button_icon(self.btn_check_svc, "search.svg", "#1D4ED8", 14)
         self.btn_check_svc.clicked.connect(self._check_appium_and_devices)
         svc_layout.addWidget(self.btn_check_svc)
 
-        # 按钮 4: 一键装环境 (自动安装 Node.js / Appium / 三端驱动 / ADB / libimobiledevice)
-        self.btn_install_env = QPushButton("⚙️ 一键装环境")
+        # 按钮 3: 一键装环境 (自动安装 Node.js / Appium / 三端驱动 / ADB / libimobiledevice)
+        self.btn_install_env = QPushButton("一键装环境")
         self.btn_install_env.setFixedHeight(30)
         self.btn_install_env.setToolTip("自动检测并一键安装 Node.js、Appium 2.x、三端驱动 (XCUITest/UIAutomator2/HarmonyOS) 及调试工具链")
         self.btn_install_env.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -712,11 +622,12 @@ class MobilePage(QWidget):
                 border-color: #e2e8f0;
             }
         """)
+        self._apply_button_icon(self.btn_install_env, "settings.svg", "#B45309", 14)
         self.btn_install_env.clicked.connect(self._install_mobile_environment)
         svc_layout.addWidget(self.btn_install_env)
 
-        # 按钮 5: 一键启动 iOS WDA 服务 (免 Xcode/免外部 Python 拉起真机 WDA + 8100 端口转发)
-        self.btn_start_wda = QPushButton("📱 启动 WDA")
+        # 按钮 4: 一键启动 iOS WDA 服务 (免 Xcode/免外部 Python 拉起真机 WDA + 8100 端口转发)
+        self.btn_start_wda = QPushButton("启动 WDA")
         self.btn_start_wda.setFixedHeight(30)
         self.btn_start_wda.setToolTip("一键启动 iOS 真机 WebDriverAgent 守护服务并转发 8100 端口至本机")
         self.btn_start_wda.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -740,6 +651,7 @@ class MobilePage(QWidget):
                 border-color: #8b5cf6;
             }
         """)
+        self._apply_button_icon(self.btn_start_wda, "smartphone.svg", "#6D28D9", 14)
         self.btn_start_wda.clicked.connect(self._start_ios_wda_service)
         svc_layout.addWidget(self.btn_start_wda)
 
@@ -763,44 +675,178 @@ class MobilePage(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
-        # 2.1 搜索输入框与 展开/折叠
+        # 2.1 搜索输入框与等高 30px Lucide 纯图标工具按钮组 (展开 / 折叠 / 同步)
         search_box = QHBoxLayout()
+        search_box.setContentsMargins(0, 0, 0, 0)
+        search_box.setSpacing(6)
+
+        search_wrap = QFrame()
+        search_wrap.setObjectName("caseSearchBox")
+        search_wrap.setFixedHeight(30)
+        search_wrap.setStyleSheet("""
+            QFrame#caseSearchBox {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+            }
+            QFrame#caseSearchBox:hover {
+                border-color: #93c5fd;
+            }
+        """)
+        sw_layout = QHBoxLayout(search_wrap)
+        sw_layout.setContentsMargins(8, 0, 4, 0)
+        sw_layout.setSpacing(6)
+        sw_layout.addWidget(create_lucide_label("search.svg", "#94A3B8", size=14, parent=search_wrap))
+
         self.edit_search = QLineEdit()
-        self.edit_search.setPlaceholderText("🔍 输入关键字模糊搜索用例...")
-        self.edit_search.textChanged.connect(self._filter_test_cases)
-        search_box.addWidget(self.edit_search)
+        self.edit_search.setPlaceholderText("输入关键字模糊搜索用例...")
+        self.edit_search.setStyleSheet("""
+            QLineEdit {
+                border: none;
+                background: transparent;
+                color: #0f172a;
+                font-size: 12px;
+                padding: 0px;
+            }
+        """)
+        sw_layout.addWidget(self.edit_search, stretch=1)
 
-        btn_expand = QPushButton("展开")
-        btn_expand.setProperty("class", "btn-mini")
-        btn_expand.setFixedHeight(26)
-        btn_expand.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_expand.clicked.connect(self._expand_all)
-        search_box.addWidget(btn_expand)
+        btn_clear_search = QPushButton("")
+        btn_clear_search.setFixedSize(20, 20)
+        btn_clear_search.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_clear_search.setToolTip("清空搜索关键字")
+        btn_clear_search.setVisible(False)
+        btn_clear_search.setStyleSheet("""
+            QPushButton {
+                background: transparent;
+                border: none;
+                border-radius: 4px;
+                padding: 0px;
+            }
+            QPushButton:hover {
+                background-color: #f1f5f9;
+            }
+        """)
+        self._apply_button_icon(btn_clear_search, "x.svg", "#94A3B8", 12)
+        btn_clear_search.clicked.connect(self.edit_search.clear)
+        sw_layout.addWidget(btn_clear_search)
 
-        lbl_slash = QLabel("/")
-        lbl_slash.setStyleSheet("color: #94a3b8;")
-        search_box.addWidget(lbl_slash)
+        def _on_case_search_changed(txt: str) -> None:
+            btn_clear_search.setVisible(bool(txt))
+            self._filter_test_cases(txt)
 
-        btn_collapse = QPushButton("折叠")
-        btn_collapse.setProperty("class", "btn-mini")
-        btn_collapse.setFixedHeight(26)
-        btn_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_collapse.clicked.connect(self._collapse_all)
-        search_box.addWidget(btn_collapse)
+        self.edit_search.textChanged.connect(_on_case_search_changed)
+        search_box.addWidget(search_wrap, stretch=1)
 
-        lbl_slash2 = QLabel("/")
-        lbl_slash2.setStyleSheet("color: #94a3b8;")
-        search_box.addWidget(lbl_slash2)
+        tool_icon_btn_qss = """
+            QPushButton {
+                background-color: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                padding: 0px;
+            }
+            QPushButton:hover {
+                background-color: #eff6ff;
+                border-color: #93c5fd;
+            }
+            QPushButton:pressed {
+                background-color: #dbeafe;
+                border-color: #3b82f6;
+            }
+            QPushButton:disabled {
+                background-color: #f8fafc;
+                border-color: #e2e8f0;
+            }
+        """
 
-        self.btn_sync = QPushButton("同步")
-        self.btn_sync.setProperty("class", "btn-mini")
-        self.btn_sync.setFixedHeight(26)
-        self.btn_sync.setToolTip("强制全量扫描本地 tests 目录，实时同步新增或修改的测试用例（无需重新打包编译）")
+        self.btn_toggle_expand = QPushButton("")
+        self.btn_toggle_expand.setFixedSize(30, 30)
+        self.btn_toggle_expand.setToolTip("展开全部用例节点")
+        self.btn_toggle_expand.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_expand.setStyleSheet(tool_icon_btn_qss)
+        self._apply_button_icon(self.btn_toggle_expand, "expand_all.svg", "#475569", 14)
+        self.btn_toggle_expand.clicked.connect(self._toggle_expand_collapse_all)
+        search_box.addWidget(self.btn_toggle_expand)
+
+        self.btn_sync = QPushButton("")
+        self.btn_sync.setFixedSize(30, 30)
+        self.btn_sync.setToolTip("全量同步本地 tests 目录用例（同步中再次点击可随时取消）")
         self.btn_sync.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_sync.clicked.connect(self._trigger_live_sync)
+        self.btn_sync.setStyleSheet(tool_icon_btn_qss)
+        self._apply_button_icon(self.btn_sync, "refresh.svg", "#475569", 14)
+        self.btn_sync.clicked.connect(self._on_sync_button_clicked)
         search_box.addWidget(self.btn_sync)
 
         layout.addLayout(search_box)
+
+        # 2.1.5 极简非侵入式内联同步状态条（仅同步期间显示，不弹窗、不遮挡主界面）
+        self.sync_inline_bar = QFrame()
+        self.sync_inline_bar.setObjectName("syncInlineBar")
+        self.sync_inline_bar.setVisible(False)
+        self.sync_inline_bar.setStyleSheet("""
+            QFrame#syncInlineBar {
+                background-color: #f8fafc;
+                border: 1px solid #e2e8f0;
+                border-radius: 6px;
+            }
+        """)
+        sib_layout = QVBoxLayout(self.sync_inline_bar)
+        sib_layout.setContentsMargins(8, 5, 6, 5)
+        sib_layout.setSpacing(4)
+
+        sib_top = QHBoxLayout()
+        sib_top.setContentsMargins(0, 0, 0, 0)
+        sib_top.setSpacing(6)
+        self.lbl_sync_inline_icon = create_lucide_label("loader.svg", "#2563EB", size=12, parent=self.sync_inline_bar)
+        self._sync_inline_spinner = LucideLabelSpinner(self.lbl_sync_inline_icon, "loader.svg", "#2563EB", size=12)
+        sib_top.addWidget(self.lbl_sync_inline_icon)
+
+        self.lbl_sync_inline_text = QLabel("正在后台同步测试用例...")
+        self.lbl_sync_inline_text.setStyleSheet(
+            "color: #475569; font-size: 11.5px; font-weight: 600; background: transparent; border: none;"
+        )
+        sib_top.addWidget(self.lbl_sync_inline_text, stretch=1)
+
+        self.btn_sync_inline_cancel = QPushButton("取消")
+        self.btn_sync_inline_cancel.setFixedHeight(20)
+        self.btn_sync_inline_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_sync_inline_cancel.setStyleSheet("""
+            QPushButton {
+                background: transparent;
+                color: #64748b;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                padding: 0 6px;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background-color: #fef2f2;
+                color: #dc2626;
+                border-color: #fecaca;
+            }
+        """)
+        self.btn_sync_inline_cancel.clicked.connect(self._cancel_live_sync)
+        sib_top.addWidget(self.btn_sync_inline_cancel)
+        sib_layout.addLayout(sib_top)
+
+        self.sync_inline_progress = QProgressBar()
+        self.sync_inline_progress.setFixedHeight(3)
+        self.sync_inline_progress.setTextVisible(False)
+        self.sync_inline_progress.setRange(0, 0)
+        self.sync_inline_progress.setStyleSheet("""
+            QProgressBar {
+                background-color: #e2e8f0;
+                border-radius: 1px;
+                border: none;
+            }
+            QProgressBar::chunk {
+                background-color: #2563eb;
+                border-radius: 1px;
+            }
+        """)
+        sib_layout.addWidget(self.sync_inline_progress)
+        layout.addWidget(self.sync_inline_bar)
 
         # 2.2 四级用例树 (隐藏头部，简洁纯净，极细 3px 滚动条)
         self.tree = QTreeWidget()
@@ -1112,8 +1158,7 @@ class MobilePage(QWidget):
         header_row = QHBoxLayout()
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(6)
-        lbl_icon = QLabel("🔌")
-        lbl_icon.setStyleSheet("font-size: 13px;")
+        lbl_icon = create_lucide_label("plug.svg", "#2563EB", size=14, parent=self.params_card)
         header_row.addWidget(lbl_icon)
 
         lbl_params_title = QLabel("测试环境与设备配置")
@@ -1121,12 +1166,13 @@ class MobilePage(QWidget):
         header_row.addWidget(lbl_params_title)
         header_row.addStretch()
 
-        btn_refresh_devs = QPushButton("🔄 刷新真机")
-        btn_refresh_devs.setProperty("class", "btn-mini")
-        btn_refresh_devs.setFixedHeight(26)
-        btn_refresh_devs.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_refresh_devs.setToolTip("一次性扫描当前连接的所有 iOS / Android / HarmonyOS 在线真机")
-        btn_refresh_devs.setStyleSheet("""
+        self.btn_refresh_devs = QPushButton("刷新真机")
+        self.btn_refresh_devs.setProperty("class", "btn-mini")
+        self.btn_refresh_devs.setFixedHeight(26)
+        self.btn_refresh_devs.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_refresh_devs.setToolTip("一次性扫描当前连接的所有 iOS / Android / HarmonyOS 在线真机")
+        self._apply_button_icon(self.btn_refresh_devs, "refresh.svg", "#2563EB", 13)
+        self.btn_refresh_devs.setStyleSheet("""
             QPushButton {
                 background-color: #eff6ff;
                 color: #2563eb;
@@ -1144,9 +1190,22 @@ class MobilePage(QWidget):
             QPushButton:pressed {
                 background-color: #bfdbfe;
             }
+            QPushButton:disabled {
+                background-color: #eff6ff;
+                color: #2563eb;
+                border: 1px solid #93c5fd;
+            }
         """)
-        btn_refresh_devs.clicked.connect(self._refresh_all_real_devices)
-        header_row.addWidget(btn_refresh_devs)
+        self._refresh_devs_spinner = LucideButtonSpinner(
+            self.btn_refresh_devs,
+            orig_svg="refresh.svg",
+            orig_color="#2563EB",
+            icon_size=13,
+            loading_svg="refresh.svg",
+            loading_color="#2563EB",
+        )
+        self.btn_refresh_devs.clicked.connect(self._refresh_all_real_devices)
+        header_row.addWidget(self.btn_refresh_devs)
 
         self.btn_toggle_collapse = QPushButton("收起")
         self.btn_toggle_collapse.setProperty("class", "btn-mini")
@@ -1340,7 +1399,9 @@ class MobilePage(QWidget):
         body_layout.addLayout(chat_vars_row)
 
         # 5. 调试模式
-        self.chk_debug_mode = QCheckBox("🐞 调试模式 (用例失败保持现场)")
+        self.chk_debug_mode = QCheckBox("调试模式 (用例失败保持现场)")
+        self.chk_debug_mode.setIcon(get_lucide_icon("bug.svg", "#64748B", size=13))
+        self.chk_debug_mode.setIconSize(QSize(13, 13))
         self.chk_debug_mode.toggled.connect(self._on_config_changed)
         body_layout.addWidget(self.chk_debug_mode)
 
@@ -1402,12 +1463,19 @@ class MobilePage(QWidget):
         header_row.setContentsMargins(2, 0, 2, 0)
         header_row.setSpacing(10)
 
-        lbl_title = QLabel("📊 测试报告展示 (Allure 可视化面板)")
-        lbl_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px;")
-        header_row.addWidget(lbl_title)
+        report_head_wrap, _ = create_icon_heading(
+            "bar_chart_3.svg",
+            "#2563EB",
+            "测试报告展示 (Allure 可视化面板)",
+            text_qss="font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            spacing=6,
+            parent=panel,
+        )
+        header_row.addWidget(report_head_wrap)
 
         # 状态胶囊药丸 (默认准备就绪)
-        self.lbl_status_pill = QLabel("🟢 准备就绪")
+        self.lbl_status_pill = QLabel("● 准备就绪")
         self.lbl_status_pill.setStyleSheet("""
             background-color: #ecfdf5;
             color: #059669;
@@ -1422,7 +1490,7 @@ class MobilePage(QWidget):
         header_row.addStretch()
 
         # 1. 填写 Web 回执
-        btn_receipt = QPushButton("📝 填写 Web 回执")
+        btn_receipt = QPushButton("填写 Web 回执")
         btn_receipt.setFixedHeight(30)
         btn_receipt.setStyleSheet("""
             QPushButton {
@@ -1443,6 +1511,7 @@ class MobilePage(QWidget):
                 background-color: #a7f3d0;
             }
         """)
+        self._apply_button_icon(btn_receipt, "file_pen.svg", "#059669", 14)
         btn_receipt.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_receipt.clicked.connect(self._on_click_receipt)
         header_row.addWidget(btn_receipt)
@@ -1465,7 +1534,7 @@ class MobilePage(QWidget):
         header_row.addWidget(self.combo_view_role)
 
         # 3. 刷新报告 (纯白底 / 极速科技蓝文字与边框，超高对比清晰度)
-        self.btn_refresh_report = QPushButton("🔄 刷新报告")
+        self.btn_refresh_report = QPushButton("刷新报告")
         self.btn_refresh_report.setFixedHeight(30)
         self.btn_refresh_report.setToolTip("在应用内刷新 Allure 可视化报告")
         self.btn_refresh_report.setStyleSheet("""
@@ -1486,13 +1555,27 @@ class MobilePage(QWidget):
             QPushButton:pressed {
                 background-color: #dbeafe;
             }
+            QPushButton:disabled {
+                background-color: #eff6ff;
+                border-color: #93c5fd;
+                color: #2563eb;
+            }
         """)
+        self._apply_button_icon(self.btn_refresh_report, "refresh.svg", "#2563EB", 14)
+        self._refresh_report_spinner = LucideButtonSpinner(
+            self.btn_refresh_report,
+            orig_svg="refresh.svg",
+            orig_color="#2563EB",
+            icon_size=14,
+            loading_svg="refresh.svg",
+            loading_color="#2563EB",
+        )
         self.btn_refresh_report.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_refresh_report.clicked.connect(self.open_allure_report)
         header_row.addWidget(self.btn_refresh_report)
 
         # 4. 核心运行按钮 (实心科技蓝，白字高对比度)
-        self.btn_run = QPushButton("🚀 运行选中")
+        self.btn_run = QPushButton("运行选中")
         self.btn_run.setFixedHeight(30)
         self.btn_run.setStyleSheet("""
             QPushButton {
@@ -1517,12 +1600,13 @@ class MobilePage(QWidget):
                 border-color: #bfdbfe;
             }
         """)
+        self._apply_button_icon(self.btn_run, "play.svg", "#FFFFFF", 14, disabled_color="#FFFFFF")
         self.btn_run.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_run.clicked.connect(self.run_selected_tests)
         header_row.addWidget(self.btn_run)
 
         # 5. 终止按钮 (霓虹红，启用实心红白字，禁用柔和灰字浅边框)
-        self.btn_stop = QPushButton("⏹️ 终止")
+        self.btn_stop = QPushButton("终止")
         self.btn_stop.setFixedHeight(30)
         self.btn_stop.setStyleSheet("""
             QPushButton {
@@ -1546,6 +1630,7 @@ class MobilePage(QWidget):
                 border: 1px solid #e2e8f0;
             }
         """)
+        self._apply_button_icon(self.btn_stop, "square.svg", "#FFFFFF", 13, disabled_color="#94A3B8")
         self.btn_stop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self.stop_current_test)
@@ -1574,9 +1659,16 @@ class MobilePage(QWidget):
         header_row.setContentsMargins(2, 0, 2, 0)
         header_row.setSpacing(8)
 
-        lbl_term_title = QLabel("📟 终端实时执行日志")
-        lbl_term_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 12px;")
-        header_row.addWidget(lbl_term_title)
+        term_head_wrap, _ = create_icon_heading(
+            "terminal.svg",
+            "#475569",
+            "终端实时执行日志",
+            text_qss="font-weight: 700; color: #0f172a; font-size: 12px; background: transparent; border: none;",
+            icon_size=14,
+            spacing=6,
+            parent=panel,
+        )
+        header_row.addWidget(term_head_wrap)
 
         # 正在执行状态提示
         self.lbl_running_case = QLabel("等待启动测试任务")
@@ -1605,8 +1697,10 @@ class MobilePage(QWidget):
         s_layout.setContentsMargins(6, 1, 4, 1)
         s_layout.setSpacing(2)
 
+        s_layout.addWidget(create_lucide_label("search.svg", "#94A3B8", size=12, parent=search_box))
+
         self.edit_log_search = QLineEdit()
-        self.edit_log_search.setPlaceholderText("🔍 搜索日志...")
+        self.edit_log_search.setPlaceholderText("搜索日志...")
         self.edit_log_search.setFixedWidth(115)
         self.edit_log_search.setStyleSheet("""
             QLineEdit {
@@ -1672,17 +1766,19 @@ class MobilePage(QWidget):
         header_row.addWidget(search_box)
 
         # 自动滚屏胶囊按钮 (与终端工具栏统一 26px 高)
-        self.btn_toggle_autoscroll = QPushButton("🟢 自动滚屏")
+        self.btn_toggle_autoscroll = QPushButton("自动滚屏")
         self.btn_toggle_autoscroll.setProperty("class", "btn-mini")
         self.btn_toggle_autoscroll.setFixedHeight(26)
         self.btn_toggle_autoscroll.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._apply_button_icon(self.btn_toggle_autoscroll, "status_passed.svg", "#059669", 13)
         self.btn_toggle_autoscroll.clicked.connect(self._toggle_autoscroll)
         header_row.addWidget(self.btn_toggle_autoscroll)
 
-        btn_copy = QPushButton("📋 复制日志")
+        btn_copy = QPushButton("复制日志")
         btn_copy.setProperty("class", "btn-mini")
         btn_copy.setFixedHeight(26)
         btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._apply_button_icon(btn_copy, "copy.svg", "#475569", 13)
         btn_copy.clicked.connect(self._copy_logs)
         header_row.addWidget(btn_copy)
 
@@ -1862,7 +1958,8 @@ class MobilePage(QWidget):
         """设置自动滚屏（向下滚动）状态与 UI 展现 (True: 启动向下滚动, False: 停止向下滚动)"""
         self._auto_scroll = bool(enabled)
         if self._auto_scroll:
-            self.btn_toggle_autoscroll.setText("🟢 自动滚屏")
+            self.btn_toggle_autoscroll.setText("自动滚屏")
+            self._apply_button_icon(self.btn_toggle_autoscroll, "status_passed.svg", "#059669", 13)
             self.btn_toggle_autoscroll.setStyleSheet(
                 "background-color: #ecfdf5; color: #059669; font-size: 11.5px; font-weight: 700; "
                 "border: 1px solid #a7f3d0; border-radius: 6px; padding: 0 10px;"
@@ -1870,7 +1967,8 @@ class MobilePage(QWidget):
             self.btn_toggle_autoscroll.setToolTip("当前状态: 已开启向下自动滚屏 (新日志产生时自动向下滚动至最底部)")
             self._scroll_to_bottom()
         else:
-            self.btn_toggle_autoscroll.setText("⚪ 滚屏暂停")
+            self.btn_toggle_autoscroll.setText("滚屏暂停")
+            self._apply_button_icon(self.btn_toggle_autoscroll, "param_idle.svg", "#64748B", 13)
             self.btn_toggle_autoscroll.setStyleSheet(
                 "background-color: #ffffff; color: #64748b; font-size: 11.5px; font-weight: 600; "
                 "border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px;"
@@ -1931,12 +2029,13 @@ class MobilePage(QWidget):
         layout.setSpacing(4)
         layout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        # 1. 📄 文档按钮 (点击打开 test_docs 对应文档)
-        btn_doc = QPushButton("📄 文档")
+        # 1. 文档按钮 (点击打开 test_docs 对应文档)
+        btn_doc = QPushButton("文档")
         btn_doc.setProperty("class", "tree-pill-btn-doc")
         btn_doc.setToolTip(f"查看【{display_name}】对应的测试用例文档说明")
-        btn_doc.setFixedSize(54, 22)
+        btn_doc.setFixedSize(56, 22)
         btn_doc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._apply_button_icon(btn_doc, "file.svg", "#475569", 12)
         btn_doc.clicked.connect(lambda ch, f=file_path, n=display_name: self._open_test_doc(f, n))
         layout.addWidget(btn_doc)
 
@@ -2007,55 +2106,155 @@ class MobilePage(QWidget):
         dialog = MarkdownDocDialog(str(doc_path), display_name, self)
         dialog.exec()
 
+    def _on_sync_button_clicked(self) -> None:
+        """同步按钮一体化点击：空闲时启动后台同步，同步中再次点击直接取消"""
+        if self._sync_thread is not None and self._sync_thread.isRunning():
+            self._cancel_live_sync()
+        else:
+            self._trigger_live_sync()
+
+    def _reset_sync_ui(self, hide_bar: bool = True) -> None:
+        """复位同步按钮与内联状态条到默认就绪态"""
+        if hasattr(self, "_sync_inline_spinner"):
+            self._sync_inline_spinner.stop()
+        if hasattr(self, "btn_sync"):
+            self._apply_button_icon(self.btn_sync, "refresh.svg", "#475569", 14)
+            self.btn_sync.setToolTip("全量同步本地 tests 目录用例（同步中再次点击可随时取消）")
+        if hide_bar and hasattr(self, "sync_inline_bar"):
+            self.sync_inline_bar.setVisible(False)
+
+    def _cancel_live_sync(self) -> None:
+        """立即取消进行中的后台用例同步并终止底层子进程"""
+        if self._sync_thread is None:
+            self._reset_sync_ui(hide_bar=True)
+            return
+
+        if self._sync_hide_timer is not None:
+            self._sync_hide_timer.stop()
+
+        self._sync_generation += 1
+        if self._sync_cancel_event is not None:
+            self._sync_cancel_event.set()
+            self._sync_cancel_event = None
+
+        running_worker = self._sync_thread
+        self._stale_sync_threads.append(running_worker)
+        self._sync_thread = None
+
+        self._reset_sync_ui(hide_bar=True)
+        self.append_log("⏹ [Sync] 已取消本次测试用例同步，当前用例树保持不变。")
+
     def _trigger_live_sync(self):
-        """触发用例实时同步，弹出专属 Loading 进度模态弹窗"""
-        # 1. 禁用同步按钮防抖
-        if hasattr(self, 'btn_sync'):
-            self.btn_sync.setEnabled(False)
-            self.btn_sync.setText("同步中...")
+        """后台异步同步本地测试用例（无遮挡弹窗、零 UI 卡顿、支持随时点击取消）"""
+        if self._sync_thread is not None and self._sync_thread.isRunning():
+            return
 
-        # 2. 居中展示专属 Loading 进度弹窗
-        dialog = SyncProgressDialog(self)
-        if self.window():
-            geo = self.window().geometry()
-            x = geo.x() + (geo.width() - dialog.width()) // 2
-            y = geo.y() + (geo.height() - dialog.height()) // 2
-            dialog.move(max(0, x), max(0, y))
-        dialog.show()
-        dialog.set_progress(15, "🔍 检索 tests/ 目录测试文件结构...", "🔄 正在同步测试用例...")
-        self.append_log("🚀 [Sync] 正在启动测试用例实时同步...")
+        if self._sync_hide_timer is not None:
+            self._sync_hide_timer.stop()
 
-        # 3. 阶段 2 (45%): AST 语法分析
-        def step_ast():
-            dialog.set_progress(45, "🧩 运行 AST 引擎提取用例类、方法与参数...")
-            QTimer.singleShot(70, step_collect)
+        self._sync_generation += 1
+        current_gen = self._sync_generation
+        cancel_ev = threading.Event()
+        self._sync_cancel_event = cancel_ev
 
-        # 4. 阶段 3 (80%): 写入索引并重构树视图
-        def step_collect():
-            dialog.set_progress(80, "📊 写入 tests_catalog.json 索引并重构树视图...")
-            self.refresh_test_cases(force_refresh=True)
-            QTimer.singleShot(80, step_done)
+        # 1. 同步按钮直接切换为珊瑚红取消图标，展开极简内联流动进度条（不弹窗遮挡）
+        if hasattr(self, "btn_sync"):
+            self._apply_button_icon(self.btn_sync, "x.svg", "#DC2626", 14)
+            self.btn_sync.setToolTip("正在后台同步测试用例，点击立即取消")
+        if hasattr(self, "sync_inline_bar"):
+            if hasattr(self, "_sync_inline_spinner"):
+                self._sync_inline_spinner.start()
+            else:
+                from .widgets import get_lucide_pixmap
+                self.lbl_sync_inline_icon.setPixmap(get_lucide_pixmap("loader.svg", "#2563EB", size=12))
+            self.lbl_sync_inline_text.setText("正在后台同步测试用例...")
+            self.lbl_sync_inline_text.setStyleSheet(
+                "color: #475569; font-size: 11.5px; font-weight: 600; background: transparent; border: none;"
+            )
+            self.btn_sync_inline_cancel.setVisible(True)
+            self.sync_inline_progress.setRange(0, 0)
+            self.sync_inline_bar.setVisible(True)
 
-        # 5. 阶段 4 (100%): 完成反馈与自动关闭弹窗
-        def step_done():
-            dialog.set_progress(100, f"✅ 已成功收录 {self.total_case_count} 条测试用例", "✅ 测试用例同步完成！")
-            if hasattr(self, 'btn_sync'):
-                self.btn_sync.setText("已同步")
+        self.append_log("🚀 [Sync] 正在后台同步本地测试用例...")
+
+        supports_cancel = "cancel_event" in inspect.signature(TestCollectorService.get_test_hierarchy).parameters
+
+        class _LiveSyncThread(QThread):
+            done_sig = pyqtSignal(object, str)
+
+            def run(self):
+                try:
+                    if supports_cancel:
+                        data = TestCollectorService.get_test_hierarchy(
+                            "mobile", force_refresh=True, cancel_event=cancel_ev
+                        )
+                    else:
+                        data = TestCollectorService.get_test_hierarchy("mobile", force_refresh=True)
+                    self.done_sig.emit(data, "")
+                except Exception as exc:
+                    self.done_sig.emit(None, str(exc))
+
+        worker = _LiveSyncThread(parent=self)
+        self._sync_thread = worker
+
+        def _on_worker_done(hierarchy_data, err_msg: str):
+            if self._sync_thread is worker:
+                self._sync_thread = None
+            if self._sync_cancel_event is cancel_ev:
+                self._sync_cancel_event = None
+
+            # 若用户已取消或已启动新一轮同步，安全丢弃旧结果，绝不覆盖当前树
+            if cancel_ev.is_set() or current_gen != self._sync_generation:
+                return
+
+            if err_msg or hierarchy_data is None:
+                self._reset_sync_ui(hide_bar=True)
+                self.append_log(f"❌ [Sync] 用例同步异常: {err_msg or '未知错误'}")
+                return
+
+            self.refresh_test_cases(force_refresh=False, preloaded_hierarchy=hierarchy_data)
+            if hasattr(self, "btn_sync"):
+                self._apply_button_icon(self.btn_sync, "status_passed.svg", "#059669", 14)
+                self.btn_sync.setToolTip(f"已同步 {self.total_case_count} 条测试用例")
+            if hasattr(self, "_sync_inline_spinner"):
+                self._sync_inline_spinner.stop()
+            if hasattr(self, "sync_inline_bar"):
+                from .widgets import get_lucide_pixmap
+                self.lbl_sync_inline_icon.setPixmap(get_lucide_pixmap("status_passed.svg", "#059669", size=12))
+                self.lbl_sync_inline_text.setText(f"已同步 {self.total_case_count} 条测试用例")
+                self.lbl_sync_inline_text.setStyleSheet(
+                    "color: #059669; font-size: 11.5px; font-weight: 700; background: transparent; border: none;"
+                )
+                self.btn_sync_inline_cancel.setVisible(False)
+                self.sync_inline_progress.setRange(0, 100)
+                self.sync_inline_progress.setValue(100)
+
             self.append_log(f"✨ [Sync] 用例全量同步完成！目录树已更新就绪（共收录 {self.total_case_count} 条测试用例）")
-            # 600ms 后自动关闭弹窗并复位按钮
-            QTimer.singleShot(600, step_finish)
 
-        def step_finish():
-            dialog.accept()
-            if hasattr(self, 'btn_sync'):
-                self.btn_sync.setText("同步")
-                self.btn_sync.setEnabled(True)
+            def _auto_hide_done():
+                if current_gen == self._sync_generation and self._sync_thread is None:
+                    self._reset_sync_ui(hide_bar=True)
 
-        QTimer.singleShot(60, step_ast)
+            hide_timer = QTimer(self)
+            hide_timer.setSingleShot(True)
+            hide_timer.timeout.connect(_auto_hide_done)
+            self._sync_hide_timer = hide_timer
+            hide_timer.start(1000)
 
-    def refresh_test_cases(self, force_refresh: bool = False):
-        self.tree.clear()
-        self.hierarchy_data = TestCollectorService.get_test_hierarchy("mobile", force_refresh=force_refresh)
+        def _on_worker_finished():
+            if worker in self._stale_sync_threads:
+                self._stale_sync_threads.remove(worker)
+            worker.deleteLater()
+
+        worker.done_sig.connect(_on_worker_done)
+        worker.finished.connect(_on_worker_finished)
+        worker.start()
+
+    def refresh_test_cases(self, force_refresh: bool = False, preloaded_hierarchy: Optional[List[Dict[str, Any]]] = None):
+        if preloaded_hierarchy is not None:
+            self.hierarchy_data = preloaded_hierarchy
+        else:
+            self.hierarchy_data = TestCollectorService.get_test_hierarchy("mobile", force_refresh=force_refresh)
 
         total_collected = 0
         if force_refresh:
@@ -2063,8 +2262,11 @@ class MobilePage(QWidget):
 
         has_memory = bool(getattr(self, "expanded_targets", None))
         self._is_batch_expanding = True
-
+        # 冻结树重绘与信号，避免 1200+ 节点逐一 setItemWidget 触发上千次布局重算导致界面无响应
+        self.tree.setUpdatesEnabled(False)
+        self.tree.blockSignals(True)
         try:
+            self.tree.clear()
             for c_idx, cat in enumerate(self.hierarchy_data):
                 # 1. 一级目录节点 - 线性文件夹图标，前缀纯净无状态点
                 cat_item = QTreeWidgetItem(self.tree)
@@ -2132,16 +2334,17 @@ class MobilePage(QWidget):
                         self._add_leaf_item(file_item, file_obj["file"], "", test)
         finally:
             self._is_batch_expanding = False
+            # 在恢复树绘制前完成所有状态图标初始化，仅触发一次整树重绘
+            self._update_tree_node_icons()
+            self.tree.blockSignals(False)
+            self.tree.setUpdatesEnabled(True)
 
         if total_collected > 0:
             self.total_case_count = total_collected
             if hasattr(self, 'top_status_pill'):
                 self.top_status_pill.update_case_count(self.total_case_count)
             else:
-                self.lbl_case_pill.setText(f"✏️ 用例: {self.total_case_count} 条")
-
-        # 初始化应用全树自底向上状态球
-        self._update_tree_node_icons()
+                self.lbl_case_pill.setText(f"用例: {self.total_case_count} 条")
 
     @staticmethod
     def _get_priority_desc(priority: str) -> str:
@@ -2157,6 +2360,40 @@ class MobilePage(QWidget):
 
     _TREE_ICON_CACHE: Dict[Tuple[str, str], QIcon] = {}
     _TREE_SVG_RAW_CACHE: Dict[str, str] = {}
+
+    @staticmethod
+    def _resolve_ui_icon_dir() -> Path:
+        """定位按钮 Lucide SVG 图标目录（优先源码/热重载目录，兜底打包资源目录）"""
+        local_dir = Path(_CURRENT_DIR).parent / "resources" / "ui_icons"
+        if local_dir.is_dir():
+            return local_dir
+        resolved = SmartPathResolver.get_asset_path("desktop_app/resources/ui_icons")
+        if resolved and os.path.isdir(resolved):
+            return Path(resolved)
+        return local_dir
+
+    @classmethod
+    def _get_ui_button_icon(
+        cls,
+        svg_name: str,
+        color_hex: str,
+        size: int = 14,
+        disabled_color: str = "#94A3B8",
+    ) -> QIcon:
+        """委托全站统一 Lucide 图标中心生成 @2x Retina 按钮图标"""
+        return get_lucide_icon(svg_name, color_hex, size=size, disabled_color=disabled_color)
+
+    @classmethod
+    def _apply_button_icon(
+        cls,
+        button: QPushButton,
+        svg_name: str,
+        color_hex: str,
+        size: int = 14,
+        disabled_color: str = "#94A3B8",
+    ) -> None:
+        """为按钮应用与全站 UI 一致的 Lucide 纯线性 SVG 图标"""
+        apply_lucide_icon(button, svg_name, color_hex, size=size, disabled_color=disabled_color)
 
     @staticmethod
     def _resolve_tree_icon_dir() -> Path:
@@ -2458,15 +2695,37 @@ class MobilePage(QWidget):
         for i in range(self.tree.topLevelItemCount()):
             filter_item(self.tree.topLevelItem(i))
 
+    def _update_expand_toggle_btn(self) -> None:
+        """同步【展开/折叠全部】一体化切换按钮图标与提示文案"""
+        if not hasattr(self, "btn_toggle_expand"):
+            return
+        if self._tree_all_expanded:
+            self._apply_button_icon(self.btn_toggle_expand, "collapse_all.svg", "#475569", 14)
+            self.btn_toggle_expand.setToolTip("折叠全部用例节点")
+        else:
+            self._apply_button_icon(self.btn_toggle_expand, "expand_all.svg", "#475569", 14)
+            self.btn_toggle_expand.setToolTip("展开全部用例节点")
+
+    def _toggle_expand_collapse_all(self) -> None:
+        """一键在【展开全部】与【折叠全部】之间切换"""
+        if self._tree_all_expanded:
+            self._collapse_all()
+        else:
+            self._expand_all()
+
     def _expand_all(self):
         self._is_batch_expanding = True
         try:
             self.tree.expandAll()
         finally:
             self._is_batch_expanding = False
+        self._tree_all_expanded = True
+        self._update_expand_toggle_btn()
 
     def _collapse_all(self):
         self.tree.collapseAll()
+        self._tree_all_expanded = False
+        self._update_expand_toggle_btn()
 
     def _toggle_params_collapse(self):
         """一键展开/收起远程测试与参数配置面板，并持久化状态记忆"""
@@ -2768,7 +3027,8 @@ class MobilePage(QWidget):
         self.append_log(f"💾 [记忆模式] 业务调试变量已保存：私聊=[{pri_desc}], 群聊=[{grp_desc}]，下次启动将自动还原！")
 
         # 按钮即时变绿高亮反馈 1.5 秒
-        self.btn_save_chat.setText("✅ 已保存")
+        self.btn_save_chat.setText("已保存")
+        self._apply_button_icon(self.btn_save_chat, "status_passed.svg", "#FFFFFF", 12, disabled_color="#FFFFFF")
         self.btn_save_chat.setStyleSheet("""
             QPushButton {
                 background-color: #059669;
@@ -2784,6 +3044,7 @@ class MobilePage(QWidget):
 
     def _restore_save_chat_btn_style(self):
         if hasattr(self, 'btn_save_chat') and self.btn_save_chat:
+            self.btn_save_chat.setIcon(QIcon())
             self.btn_save_chat.setText("保存")
             self.btn_save_chat.setStyleSheet("""
                 QPushButton {
@@ -2833,7 +3094,7 @@ class MobilePage(QWidget):
 
     def _on_top_refresh_clicked(self):
         self._trigger_live_sync()
-        self.auto_detect_devices()
+        self._refresh_devices_async()
         self._refresh_report_pill_count()
         self.allure_dashboard.load_latest_report()
         stat = getattr(self.allure_dashboard, "current_data", {})
@@ -2844,7 +3105,55 @@ class MobilePage(QWidget):
             self._save_tree_state()
             if hasattr(self, 'allure_dashboard') and self.allure_dashboard:
                 self.allure_dashboard._render_cases_detail_list()
-        self.append_log("🔄 顶栏已完成全量设备、用例集与报告指标的实时同步！")
+        self.append_log("🔄 顶栏已发起全量设备、用例集与报告指标的异步实时同步！")
+
+    def _refresh_devices_async(self, auto_assign: bool = False, log_detail: bool = False) -> None:
+        """在后台线程异步扫描三端在线设备并驱动『刷新真机』按钮旋转状态，绝不阻塞主 UI 线程"""
+        if self._top_refresh_dev_thread is not None and self._top_refresh_dev_thread.isRunning():
+            return
+
+        if hasattr(self, "_refresh_devs_spinner"):
+            self._refresh_devs_spinner.start(
+                loading_text="扫描中...",
+                loading_tooltip="正在后台扫描三端在线移动设备...",
+            )
+
+        class _AsyncDeviceScanThread(QThread):
+            done_sig = pyqtSignal(dict)
+
+            def run(self):
+                try:
+                    self.done_sig.emit(scan_unified_connected_devices())
+                except Exception:
+                    self.done_sig.emit({"all_devices": [], "real_devices": [], "emulator_devices": [], "device_items": []})
+
+        th = _AsyncDeviceScanThread(parent=self)
+        self._top_refresh_dev_thread = th
+
+        def _on_done(details: Dict[str, Any]):
+            if self._top_refresh_dev_thread is th:
+                self._top_refresh_dev_thread = None
+            if hasattr(self, "_refresh_devs_spinner"):
+                self._refresh_devs_spinner.stop(restore_text=True, min_duration_ms=420)
+            self._populate_device_combos_from_scan(details, auto_assign=auto_assign)
+            if log_detail:
+                self._on_config_changed()
+                device_items = details.get("device_items", [])
+                if not device_items:
+                    self.append_log("⚠️ [刷新真机] 未检测到任何在线真机或模拟器，槽位已保持为空（运行时回退 devices.yaml）。")
+                    return
+                for item in device_items:
+                    self.append_log(f"  • [{item.get('platform')}] {item.get('udid')} ({item.get('desc')})")
+                self.append_log(
+                    f"✅ [刷新真机] 扫描完成，共发现 {len(device_items)} 台在线设备 | "
+                    f"设备1=[{self.combo_plat1.currentText()}] {self._extract_clean_udid(self.combo_udid1.currentText()) or '未绑定'} | "
+                    f"设备2=[{self.combo_plat2.currentText()}] {self._extract_clean_udid(self.combo_udid2.currentText()) or '未绑定'} | "
+                    f"设备3=[{self.combo_plat3.currentText()}] {self._extract_clean_udid(self.combo_udid3.currentText()) or '未绑定'}"
+                )
+
+        th.done_sig.connect(_on_done)
+        th.finished.connect(th.deleteLater)
+        th.start()
 
     def _scan_all_connected_devices(self) -> Dict[str, Any]:
         """复用全局统一的三端在线真机探测（UI 审查器四级探测 + DeviceManager 合并去重）。"""
@@ -2895,28 +3204,12 @@ class MobilePage(QWidget):
         self._populate_device_combos_from_scan(details, auto_assign=False)
 
     def _refresh_all_real_devices(self):
-        """一键扫描当前连接的全部 iOS / Android / HarmonyOS 物理真机并按各槽位所选平台刷新候选"""
+        """一键异步扫描当前连接的全部 iOS / Android / HarmonyOS 物理真机并按各槽位所选平台刷新候选"""
+        if self._top_refresh_dev_thread is not None and self._top_refresh_dev_thread.isRunning():
+            return
         self.append_log("--------------------------------------------------")
         self.append_log("🔍 [刷新真机] 正在扫描当前连接的三端移动设备 (iOS / Android / HarmonyOS)...")
-        QApplication.processEvents()
-
-        details = self._scan_all_connected_devices()
-        device_items = details.get("device_items", [])
-        self._populate_device_combos_from_scan(details, auto_assign=True)
-        self._on_config_changed()
-
-        if not device_items:
-            self.append_log("⚠️ [刷新真机] 未检测到任何在线真机或模拟器，槽位已保持为空（运行时回退 devices.yaml）。")
-            return
-
-        for item in device_items:
-            self.append_log(f"  • [{item.get('platform')}] {item.get('udid')} ({item.get('desc')})")
-        self.append_log(
-            f"✅ [刷新真机] 扫描完成，共发现 {len(device_items)} 台在线设备 | "
-            f"设备1=[{self.combo_plat1.currentText()}] {self._extract_clean_udid(self.combo_udid1.currentText()) or '未绑定'} | "
-            f"设备2=[{self.combo_plat2.currentText()}] {self._extract_clean_udid(self.combo_udid2.currentText()) or '未绑定'} | "
-            f"设备3=[{self.combo_plat3.currentText()}] {self._extract_clean_udid(self.combo_udid3.currentText()) or '未绑定'}"
-        )
+        self._refresh_devices_async(auto_assign=True, log_detail=True)
 
     def _on_click_receipt(self):
         """弹出 1:1 像素级复刻的 Web 回执配置模态表单，并将数据实时同步保存与传参到底层"""
@@ -3017,10 +3310,10 @@ class MobilePage(QWidget):
 
         self.btn_run.setEnabled(False)
         self.btn_stop.setEnabled(True)
-        self.lbl_status_pill.setText("🚀 运行中...")
+        self.lbl_status_pill.setText("● 运行中...")
         self.lbl_status_pill.setStyleSheet("background-color: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
         self.lbl_running_case.setText(f"正在执行: {display_name}")
-        self.status_bar.setText(f"🚀 正在运行: {display_name}")
+        self.status_bar.setText(f"正在运行: {display_name}")
 
         self.current_target_nodeid = target_nodeid
         if target_nodeid and "[" in target_nodeid and target_nodeid.endswith("]"):
@@ -3373,17 +3666,17 @@ class MobilePage(QWidget):
 
         if total > 0:
             if bad_count == 0:
-                self.lbl_status_pill.setText(f"🎉 全部通过 ({passed}/{total})")
+                self.lbl_status_pill.setText(f"● 全部通过 ({passed}/{total})")
                 self.lbl_status_pill.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
             else:
-                self.lbl_status_pill.setText(f"🔴 测试失败 ({bad_count}/{total} 异常, 退出码:{exit_code})")
+                self.lbl_status_pill.setText(f"● 测试失败 ({bad_count}/{total} 异常, 退出码:{exit_code})")
                 self.lbl_status_pill.setStyleSheet("background-color: #fef2f2; color: #e11d48; border: 1px solid #fecdd3; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
         else:
             if exit_code == 0:
-                self.lbl_status_pill.setText("🎉 测试完成")
+                self.lbl_status_pill.setText("● 测试完成")
                 self.lbl_status_pill.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
             else:
-                self.lbl_status_pill.setText(f"🔴 测试失败 (退出码:{exit_code})")
+                self.lbl_status_pill.setText(f"● 测试失败 (退出码:{exit_code})")
                 self.lbl_status_pill.setStyleSheet("background-color: #fef2f2; color: #e11d48; border: 1px solid #fecdd3; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
 
         self.status_bar.setText(f"测试完成 (退出码: {exit_code})")
@@ -3499,10 +3792,10 @@ class MobilePage(QWidget):
 
                 if total > 0:
                     if bad_count == 0:
-                        self.lbl_status_pill.setText(f"🎉 全部通过 ({passed}/{total})")
+                        self.lbl_status_pill.setText(f"● 全部通过 ({passed}/{total})")
                         self.lbl_status_pill.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
                     else:
-                        self.lbl_status_pill.setText(f"🔴 测试失败 ({bad_count}/{total} 异常)")
+                        self.lbl_status_pill.setText(f"● 测试失败 ({bad_count}/{total} 异常)")
                         self.lbl_status_pill.setStyleSheet("background-color: #fef2f2; color: #e11d48; border: 1px solid #fecdd3; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
 
             # 刷新整棵树的状态球显示 (使上次跑通过的变绿球 🟢，失败的变红球 🔴)
@@ -3511,33 +3804,39 @@ class MobilePage(QWidget):
             pass
 
     def open_allure_report(self):
-        self.allure_dashboard.load_latest_report()
-        stat = getattr(self.allure_dashboard, "current_data", {})
-        task_id = stat.get("task_id", "就绪")
-        cases = stat.get("cases", [])
-        total = stat.get("total", 0)
-        passed = stat.get("passed", 0)
-        failed = stat.get("failed", 0)
-        broken = stat.get("broken", 0)
-        bad_count = failed + broken
+        if hasattr(self, "_refresh_report_spinner"):
+            self._refresh_report_spinner.start(loading_text="刷新中...", loading_tooltip="正在刷新最新 Allure 可视化报告...")
+        try:
+            self.allure_dashboard.load_latest_report()
+            stat = getattr(self.allure_dashboard, "current_data", {})
+            task_id = stat.get("task_id", "就绪")
+            cases = stat.get("cases", [])
+            total = stat.get("total", 0)
+            passed = stat.get("passed", 0)
+            failed = stat.get("failed", 0)
+            broken = stat.get("broken", 0)
+            bad_count = failed + broken
 
-        if cases:
-            self._sync_cases_to_tree_status(cases, scope_checker=None)
-            self._update_tree_node_icons()
-            self._save_tree_state()
-            if hasattr(self, 'allure_dashboard') and self.allure_dashboard:
-                self.allure_dashboard._render_cases_detail_list()
+            if cases:
+                self._sync_cases_to_tree_status(cases, scope_checker=None)
+                self._update_tree_node_icons()
+                self._save_tree_state()
+                if hasattr(self, 'allure_dashboard') and self.allure_dashboard:
+                    self.allure_dashboard._render_cases_detail_list()
 
-        if total > 0:
-            if bad_count == 0:
-                self.lbl_status_pill.setText(f"🎉 全部通过 ({passed}/{total})")
-                self.lbl_status_pill.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
-            else:
-                self.lbl_status_pill.setText(f"🔴 测试失败 ({bad_count}/{total} 异常)")
-                self.lbl_status_pill.setStyleSheet("background-color: #fef2f2; color: #e11d48; border: 1px solid #fecdd3; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
+            if total > 0:
+                if bad_count == 0:
+                    self.lbl_status_pill.setText(f"● 全部通过 ({passed}/{total})")
+                    self.lbl_status_pill.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
+                else:
+                    self.lbl_status_pill.setText(f"● 测试失败 ({bad_count}/{total} 异常)")
+                    self.lbl_status_pill.setStyleSheet("background-color: #fef2f2; color: #e11d48; border: 1px solid #fecdd3; border-radius: 12px; padding: 3px 10px; font-weight: 700; font-size: 11px;")
 
-        self.append_log(f"📊 已动态同步最新 Allure 测试报告: {task_id} (执行用例: {total} 条)")
-        self._refresh_report_pill_count()
+            self.append_log(f"📊 已动态同步最新 Allure 测试报告: {task_id} (执行用例: {total} 条)")
+            self._refresh_report_pill_count()
+        finally:
+            if hasattr(self, "_refresh_report_spinner"):
+                self._refresh_report_spinner.stop(restore_text=True, min_duration_ms=420)
 
     def append_log(self, text: str):
         cleaned = clean_ansi_log(text)
@@ -3669,30 +3968,32 @@ class MobilePage(QWidget):
 
     # ==================== 7. Appium 服务集群控制与设备状态深度检测 ====================
     @staticmethod
-    def _get_start_svc_stylesheet(running: bool) -> str:
-        """返回【启动服务】按钮在不同运行态下的统一样式"""
+    def _get_toggle_svc_stylesheet(running: bool) -> str:
+        """返回【启动/关闭服务】一体化切换按钮在不同运行态下的统一样式"""
         if running:
             return """
                 QPushButton {
-                    background-color: #10b981;
-                    color: #ffffff;
-                    border: 1px solid #059669;
+                    background-color: #fef2f2;
+                    color: #b91c1c;
+                    border: 1px solid #fecdd3;
                     border-radius: 6px;
                     padding: 0 12px;
                     font-size: 12px;
                     font-weight: 600;
                 }
                 QPushButton:hover {
-                    background-color: #059669;
-                    border-color: #047857;
+                    background-color: #fee2e2;
+                    border-color: #fda4af;
+                    color: #991b1b;
                 }
                 QPushButton:pressed {
-                    background-color: #047857;
+                    background-color: #fecdd3;
+                    border-color: #f43f5e;
                 }
                 QPushButton:disabled {
-                    background-color: #6ee7b7;
-                    color: #f0fdf4;
-                    border-color: #34d399;
+                    background-color: #f8fafc;
+                    color: #94a3b8;
+                    border-color: #e2e8f0;
                 }
             """
         return """
@@ -3721,40 +4022,55 @@ class MobilePage(QWidget):
             }
         """
 
+    def _toggle_appium_service(self) -> None:
+        """按当前服务存活状态一键切换启动或关闭 Appium 服务集群"""
+        if self._appium_running:
+            self._stop_appium_service()
+        else:
+            self._start_appium_service()
+
     def _update_appium_svc_buttons(self, busy_action: str = "") -> None:
-        """统一同步顶部【启动服务 / 关闭服务 / 检测服务】三按钮的执行中与运行中视觉状态"""
-        if not hasattr(self, "btn_start_svc"):
+        """统一同步顶部【启动/关闭服务】与【检测服务】按钮的执行中与运行中视觉状态"""
+        if not hasattr(self, "btn_toggle_svc"):
             return
         self._svc_action_busy = bool(busy_action)
         is_idle = not busy_action
 
-        self.btn_start_svc.setEnabled(is_idle)
-        self.btn_stop_svc.setEnabled(is_idle)
+        self.btn_toggle_svc.setEnabled(is_idle)
         self.btn_check_svc.setEnabled(is_idle)
 
         if busy_action == "start":
-            self.btn_start_svc.setText("⏳ 启动中...")
-            self.btn_stop_svc.setText("⏹ 关闭服务")
-            self.btn_check_svc.setText("🔍 检测服务")
+            self.btn_toggle_svc.setText("启动中...")
+            self._apply_button_icon(self.btn_toggle_svc, "loader.svg", "#94A3B8", 14)
+            self.btn_check_svc.setText("检测服务")
+            self._apply_button_icon(self.btn_check_svc, "search.svg", "#1D4ED8", 14)
         elif busy_action == "stop":
-            self.btn_stop_svc.setText("⏳ 关闭中...")
-            self.btn_start_svc.setText("🟢 运行中" if self._appium_running else "▶ 启动服务")
-            self.btn_check_svc.setText("🔍 检测服务")
+            self.btn_toggle_svc.setText("关闭中...")
+            self._apply_button_icon(self.btn_toggle_svc, "loader.svg", "#94A3B8", 14)
+            self.btn_check_svc.setText("检测服务")
+            self._apply_button_icon(self.btn_check_svc, "search.svg", "#1D4ED8", 14)
         elif busy_action == "check":
-            self.btn_check_svc.setText("⏳ 检测中...")
-            self.btn_start_svc.setText("🟢 运行中" if self._appium_running else "▶ 启动服务")
-            self.btn_stop_svc.setText("⏹ 关闭服务")
-        else:
-            self.btn_stop_svc.setText("⏹ 关闭服务")
-            self.btn_check_svc.setText("🔍 检测服务")
+            self.btn_check_svc.setText("检测中...")
+            self._apply_button_icon(self.btn_check_svc, "loader.svg", "#94A3B8", 14)
             if self._appium_running:
-                self.btn_start_svc.setText("🟢 运行中")
-                self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=True))
-                self.btn_start_svc.setToolTip("Appium 服务正在运行 (4723/4724/4725)，点击可补齐未启动端口")
+                self.btn_toggle_svc.setText("关闭服务")
+                self._apply_button_icon(self.btn_toggle_svc, "square.svg", "#B91C1C", 13)
             else:
-                self.btn_start_svc.setText("▶ 启动服务")
-                self.btn_start_svc.setStyleSheet(self._get_start_svc_stylesheet(running=False))
-                self.btn_start_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
+                self.btn_toggle_svc.setText("启动服务")
+                self._apply_button_icon(self.btn_toggle_svc, "play.svg", "#15803D", 14)
+        else:
+            self.btn_check_svc.setText("检测服务")
+            self._apply_button_icon(self.btn_check_svc, "search.svg", "#1D4ED8", 14)
+            if self._appium_running:
+                self.btn_toggle_svc.setText("关闭服务")
+                self.btn_toggle_svc.setStyleSheet(self._get_toggle_svc_stylesheet(running=True))
+                self._apply_button_icon(self.btn_toggle_svc, "square.svg", "#B91C1C", 13)
+                self.btn_toggle_svc.setToolTip("Appium 服务正在运行 (4723/4724/4725)，点击停止全部服务并释放 4723-4731 端口")
+            else:
+                self.btn_toggle_svc.setText("启动服务")
+                self.btn_toggle_svc.setStyleSheet(self._get_toggle_svc_stylesheet(running=False))
+                self._apply_button_icon(self.btn_toggle_svc, "play.svg", "#15803D", 14)
+                self.btn_toggle_svc.setToolTip("后台静默启动 Appium 服务集群 (4723 / 4724 / 4725 端口)")
 
     def _run_svc_background_task(
         self,
@@ -4618,7 +4934,8 @@ class MobilePage(QWidget):
             return
 
         self.btn_install_env.setEnabled(False)
-        self.btn_install_env.setText("⏳ 正在安装...")
+        self.btn_install_env.setText("正在安装...")
+        self._apply_button_icon(self.btn_install_env, "loader.svg", "#94A3B8", 14)
         self._env_installer_thread = EnvInstallerThread(steps, parent=self)
         self._env_installer_thread.log_signal.connect(self.append_log)
         self._env_installer_thread.finished_signal.connect(self._on_env_install_finished)
@@ -4627,7 +4944,8 @@ class MobilePage(QWidget):
     def _on_env_install_finished(self, ok: bool, msg: str):
         """环境安装完成回调"""
         self.btn_install_env.setEnabled(True)
-        self.btn_install_env.setText("⚙️ 一键装环境")
+        self.btn_install_env.setText("一键装环境")
+        self._apply_button_icon(self.btn_install_env, "settings.svg", "#B45309", 14)
         self.append_log("==================================================")
         if ok:
             self.append_log(f"🎉 [安装成功] {msg}")
@@ -4649,7 +4967,8 @@ class MobilePage(QWidget):
             self.append_log("⏹ [停止 WDA] 正在停止 8100 端口转发并释放资源...")
             self._wda_thread.stop()
             self._kill_port_process(8100)
-            self.btn_start_wda.setText("📱 启动 WDA")
+            self.btn_start_wda.setText("启动 WDA")
+            self._apply_button_icon(self.btn_start_wda, "smartphone.svg", "#6D28D9", 14)
             self.append_log("✅ [停止 WDA] 8100 端口转发服务已停止。")
             return
 
@@ -4665,10 +4984,12 @@ class MobilePage(QWidget):
                         buttons=["停止并释放", "保持运行"],
                     ):
                         self._kill_port_process(8100)
-                        self.btn_start_wda.setText("📱 启动 WDA")
+                        self.btn_start_wda.setText("启动 WDA")
+                        self._apply_button_icon(self.btn_start_wda, "smartphone.svg", "#6D28D9", 14)
                         self.append_log("⏹ [停止 WDA] 已终止现有 8100 端口占用进程。")
                     else:
-                        self.btn_start_wda.setText("🟢 WDA 已就绪 (点击停止)")
+                        self.btn_start_wda.setText("WDA 已就绪 (点击停止)")
+                        self._apply_button_icon(self.btn_start_wda, "status_passed.svg", "#059669", 14)
                         self.append_log("✅ [WDA 在线] http://127.0.0.1:8100/status 响应正常，可直接运行 iOS 用例！")
                     return
         except Exception:
@@ -4722,7 +5043,8 @@ class MobilePage(QWidget):
             mount_cmd = [py_bin, "-u", "-m", "pymobiledevice3", "mounter", "auto-mount", *pmd3_u_args]
             pmd3_prefix = [py_bin, "-u", "-m", "pymobiledevice3"]
 
-        self.btn_start_wda.setText("⏳ WDA 启动中 (点击停止)")
+        self.btn_start_wda.setText("WDA 启动中 (点击停止)")
+        self._apply_button_icon(self.btn_start_wda, "loader.svg", "#6D28D9", 14)
         self.append_log(f"▶ 执行转发命令: {' '.join(relay_cmd)}")
 
         class _WdaDaemonThread(QThread):
@@ -4950,13 +5272,15 @@ class MobilePage(QWidget):
     def _on_wda_ready(self):
         """WDA 8100 端口就绪回调"""
         if hasattr(self, "btn_start_wda"):
-            self.btn_start_wda.setText("🟢 WDA 已就绪 (点击停止)")
+            self.btn_start_wda.setText("WDA 已就绪 (点击停止)")
+            self._apply_button_icon(self.btn_start_wda, "status_passed.svg", "#059669", 14)
         self.append_log("🎉 [WDA 就绪] http://127.0.0.1:8100/status 已成功连通，现在可以运行 iOS 用例！")
 
     def _on_wda_daemon_stopped(self, exit_code: int):
         """WDA 守护进程退出回调"""
         if hasattr(self, "btn_start_wda"):
-            self.btn_start_wda.setText("📱 启动 WDA")
+            self.btn_start_wda.setText("启动 WDA")
+            self._apply_button_icon(self.btn_start_wda, "smartphone.svg", "#6D28D9", 14)
         self.append_log(f"ℹ️ [WDA 守护已退出] 退出码: {exit_code}")
 
     def _kill_port_process(self, port: int):

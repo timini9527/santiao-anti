@@ -24,9 +24,15 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from .widgets import create_console_header, show_app_message
+    from .widgets import (
+        create_console_header, show_app_message,
+        create_icon_heading, apply_lucide_icon
+    )
 except (ImportError, ValueError):
-    from desktop_app.ui.widgets import create_console_header, show_app_message
+    from desktop_app.ui.widgets import (
+        create_console_header, show_app_message,
+        create_icon_heading, apply_lucide_icon
+    )
 
 class MetricCard(QFrame):
     """指标展示卡片"""
@@ -102,15 +108,11 @@ class ApiPage(QWidget):
         layout.setSpacing(14)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # 2.1 顶部说明横幅卡片
-        banner = self._create_banner_card()
-        layout.addWidget(banner)
-
-        # 2.2 4 大指标看板卡片 (横排)
+        # 2.1 4 大指标看板卡片 (横排)
         metrics_row = QHBoxLayout()
         metrics_row.setSpacing(14)
 
-        self.card_ws = MetricCard("WebSocket 链路状态", "🟣 Disconnected", "心跳周期: 10s", val_color="#7c3aed")
+        self.card_ws = MetricCard("WebSocket 链路状态", "● Disconnected", "心跳周期: 10s", val_color="#7c3aed")
         self.card_qps = MetricCard("压测当前 QPS (吞吐量)", "0 msg/s", "并发用户: 500 个", val_color="#2563eb")
         self.card_p99 = MetricCard("关键路径 P99 响应延迟", "0 ms", "门禁基线: ≤ 500ms", val_color="#d97706")
         self.card_sent = MetricCard("累计消息发送总量", "0 条", "丢包率: 0.00% (正常)", val_color="#8b5cf6")
@@ -150,32 +152,7 @@ class ApiPage(QWidget):
         )
         return header_card
 
-    # ================= 2. 顶部说明横幅 =================
-    def _create_banner_card(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("apiBanner")
-        card.setStyleSheet("QFrame#apiBanner { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
-
-        top_row = QHBoxLayout()
-        icon = QLabel("🔗")
-        icon.setStyleSheet("font-size: 16px;")
-        top_row.addWidget(icon)
-
-        title = QLabel("IM 即时通讯接口与长连接性能测试平台")
-        title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0f172a;")
-        top_row.addWidget(title)
-        top_row.addStretch()
-        layout.addLayout(top_row)
-
-        desc = QLabel("针对 WebSocket 长连接协议、Protobuf/gRPC 接口、离线消息补偿及 Locust 高并发收发压力测试")
-        desc.setStyleSheet("color: #64748b; font-size: 12px;")
-        layout.addWidget(desc)
-        return card
-
-    # ================= 3. WebSocket 配置卡片 =================
+    # ================= 2. WebSocket 配置卡片 =================
     def _create_ws_config_card(self) -> QWidget:
         card = QFrame()
         card.setObjectName("apiWsCard")
@@ -184,9 +161,15 @@ class ApiPage(QWidget):
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(10)
 
-        lbl_head = QLabel("⚡ WebSocket 长连接配置")
-        lbl_head.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px;")
-        layout.addWidget(lbl_head)
+        ws_head_wrap, _ = create_icon_heading(
+            "zap.svg",
+            "#2563EB",
+            "WebSocket 长连接配置",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        layout.addWidget(ws_head_wrap)
 
         lbl_addr = QLabel("WEBSOCKET 地址")
         lbl_addr.setStyleSheet("color: #475569; font-size: 11px; font-weight: 700;")
@@ -223,13 +206,13 @@ class ApiPage(QWidget):
         if self.is_connected:
             self.btn_toggle_ws.setText("断开长连接握手")
             self.btn_toggle_ws.setStyleSheet("background: #e11d48; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
-            self.card_ws.update_value("🟢 Connected", "心跳维持在线")
+            self.card_ws.update_value("● Connected", "心跳维持在线")
             self.card_ws.lbl_val.setStyleSheet("color: #059669; font-size: 20px; font-weight: 800;")
             show_app_message(self, "info", "WebSocket 握手", "WebSocket 长连接建立握手成功！心跳维持正常。")
         else:
             self.btn_toggle_ws.setText("建立长连接握手")
             self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
-            self.card_ws.update_value("🟣 Disconnected", "心跳周期: 10s")
+            self.card_ws.update_value("● Disconnected", "心跳周期: 10s")
             self.card_ws.lbl_val.setStyleSheet("color: #7c3aed; font-size: 20px; font-weight: 800;")
 
     # ================= 4. Locust 压测卡片 =================
@@ -241,9 +224,15 @@ class ApiPage(QWidget):
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(10)
 
-        lbl_head = QLabel("🚀 Locust 并发消息压力测试")
-        lbl_head.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px;")
-        layout.addWidget(lbl_head)
+        locust_head_wrap, _ = create_icon_heading(
+            "gauge.svg",
+            "#D97706",
+            "Locust 并发消息压力测试",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        layout.addWidget(locust_head_wrap)
 
         spin_row = QHBoxLayout()
         spin_row.setSpacing(12)
@@ -279,6 +268,7 @@ class ApiPage(QWidget):
 
         self.btn_toggle_stress = QPushButton("启动 1000 并发压力测试")
         self.btn_toggle_stress.setFixedHeight(30)
+        apply_lucide_icon(self.btn_toggle_stress, "play.svg", "#FFFFFF", 13, disabled_color="#FFFFFF")
         self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
         self.btn_toggle_stress.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_stress.clicked.connect(self._toggle_stress)
@@ -290,10 +280,12 @@ class ApiPage(QWidget):
         self.is_stressing = not self.is_stressing
         if self.is_stressing:
             self.btn_toggle_stress.setText("停止并发压力测试")
+            apply_lucide_icon(self.btn_toggle_stress, "square.svg", "#FFFFFF", 12, disabled_color="#FFFFFF")
             self.btn_toggle_stress.setStyleSheet("background: #e11d48; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
             self.stress_timer.start(1000)
         else:
             self.btn_toggle_stress.setText("启动 1000 并发压力测试")
+            apply_lucide_icon(self.btn_toggle_stress, "play.svg", "#FFFFFF", 13, disabled_color="#FFFFFF")
             self.btn_toggle_stress.setStyleSheet("background: #d97706; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border-radius: 6px; border: none;")
             self.stress_timer.stop()
 
@@ -324,9 +316,15 @@ class ApiPage(QWidget):
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(10)
 
-        lbl_head = QLabel("📋 IM 专项协议测试套件")
-        lbl_head.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px;")
-        layout.addWidget(lbl_head)
+        proto_head_wrap, _ = create_icon_heading(
+            "list_checks.svg",
+            "#2563EB",
+            "IM 专项协议测试套件",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        layout.addWidget(proto_head_wrap)
 
         cases = [
             ("WebSocket 协议握手与鉴权 Token 绑定", "协议鉴权"),

@@ -32,9 +32,15 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 try:
-    from .widgets import create_console_header, ConsoleLogHighlighter
+    from .widgets import (
+        create_console_header, ConsoleLogHighlighter,
+        create_icon_heading, apply_lucide_icon
+    )
 except (ImportError, ValueError):
-    from desktop_app.ui.widgets import create_console_header, ConsoleLogHighlighter
+    from desktop_app.ui.widgets import (
+        create_console_header, ConsoleLogHighlighter,
+        create_icon_heading, apply_lucide_icon
+    )
 
 
 class ModernSwitch(QWidget):
@@ -271,11 +277,7 @@ class WebPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
-        # 2.1 顶部说明横幅卡片
-        banner = self._create_banner_card()
-        layout.addWidget(banner)
-
-        # 2.2 中层配置与终端两列布局
+        # 2.1 中层配置与终端两列布局
         mid_row = QHBoxLayout()
         mid_row.setSpacing(12)
 
@@ -304,39 +306,7 @@ class WebPage(QWidget):
         )
         return header_card
 
-    # ================= 2. 顶部说明横幅 =================
-    def _create_banner_card(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("webBannerCard")
-        card.setStyleSheet("""
-            QFrame#webBannerCard {
-                background-color: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 8px;
-                padding: 12px 18px;
-            }
-        """)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
-
-        top_row = QHBoxLayout()
-        icon = QLabel("🖥️")
-        icon.setStyleSheet("font-size: 15px; background: transparent; border: none;")
-        top_row.addWidget(icon)
-
-        title = QLabel("Web 端自动化测试 (Playwright 架构)")
-        title.setStyleSheet("font-size: 13.5px; font-weight: 800; color: #0f172a; background: transparent; border: none;")
-        top_row.addWidget(title)
-        top_row.addStretch()
-        layout.addLayout(top_row)
-
-        desc = QLabel("支持 Chrome / Firefox / Safari 跨浏览器自动化执行，覆盖 Web 端 IM 核心会话与多端同步")
-        desc.setStyleSheet("color: #64748b; font-size: 11.5px; background: transparent; border: none;")
-        layout.addWidget(desc)
-        return card
-
-    # ================= 3. 浏览器矩阵配置 =================
+    # ================= 2. 浏览器矩阵配置 =================
     def _create_browser_matrix_card(self) -> QWidget:
         card = QFrame()
         card.setObjectName("webBrowserMatrixCard")
@@ -353,9 +323,16 @@ class WebPage(QWidget):
         layout.setSpacing(12)
 
         head_row = QHBoxLayout()
-        lbl_head = QLabel("🌐 运行环境与浏览器矩阵")
-        lbl_head.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;")
-        head_row.addWidget(lbl_head)
+        head_wrap, _ = create_icon_heading(
+            "globe.svg",
+            "#2563EB",
+            "运行环境与浏览器矩阵",
+            text_qss="font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        head_row.addWidget(head_wrap)
+        head_row.addStretch()
         layout.addLayout(head_row)
 
         # 3 个浏览器芯片水平排列
@@ -452,9 +429,15 @@ class WebPage(QWidget):
         layout.setSpacing(10)
 
         head_row = QHBoxLayout()
-        lbl_head = QLabel("📟 Web 自动化实时执行输出")
-        lbl_head.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;")
-        head_row.addWidget(lbl_head)
+        head_wrap, _ = create_icon_heading(
+            "terminal.svg",
+            "#475569",
+            "Web 自动化实时执行输出",
+            text_qss="font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        head_row.addWidget(head_wrap)
         head_row.addStretch()
 
         self.lbl_console_status = QLabel("Idle")
@@ -521,13 +504,20 @@ class WebPage(QWidget):
         layout.setSpacing(10)
 
         header_row = QHBoxLayout()
-        lbl_title = QLabel("📋 Web 端专项自动化测试集")
-        lbl_title.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;")
-        header_row.addWidget(lbl_title)
+        title_wrap, _ = create_icon_heading(
+            "list_checks.svg",
+            "#2563EB",
+            "Web 端专项自动化测试集",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        header_row.addWidget(title_wrap)
         header_row.addStretch()
 
         btn_run_all = QPushButton("一键执行全量 Web 冒烟")
         btn_run_all.setFixedHeight(30)
+        apply_lucide_icon(btn_run_all, "play.svg", "#FFFFFF", 13, disabled_color="#FFFFFF")
         btn_run_all.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;

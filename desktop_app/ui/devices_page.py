@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QPushButton, QFrame, QScrollArea, QApplication
 )
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_CURRENT_DIR))
 if _PROJECT_ROOT not in sys.path:
@@ -31,11 +31,17 @@ if _PROJECT_ROOT not in sys.path:
 try:
     from ..core.path_resolver import SmartPathResolver
     from ..core.report_scanner import get_reports_count
-    from .widgets import create_console_header, scan_unified_connected_devices, show_app_message
+    from .widgets import (
+        create_console_header, scan_unified_connected_devices, show_app_message,
+        create_lucide_label, create_icon_heading, apply_lucide_icon, LucideButtonSpinner
+    )
 except (ImportError, ValueError):
     from desktop_app.core.path_resolver import SmartPathResolver
     from desktop_app.core.report_scanner import get_reports_count
-    from desktop_app.ui.widgets import create_console_header, scan_unified_connected_devices, show_app_message
+    from desktop_app.ui.widgets import (
+        create_console_header, scan_unified_connected_devices, show_app_message,
+        create_lucide_label, create_icon_heading, apply_lucide_icon, LucideButtonSpinner
+    )
 
 
 def _get_lan_ip() -> str:
@@ -87,10 +93,9 @@ class DeviceCard(QFrame):
         icon_box.setStyleSheet("QFrame#deviceIconBox { background-color: #eff6ff; border: none; border-radius: 7px; }")
         ib_layout = QVBoxLayout(icon_box)
         ib_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_icon = QLabel("📱")
-        lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon.setStyleSheet("font-size: 16px;")
-        ib_layout.addWidget(lbl_icon)
+        ib_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_icon = create_lucide_label("smartphone.svg", "#2563EB", size=17, parent=icon_box)
+        ib_layout.addWidget(lbl_icon, alignment=Qt.AlignmentFlag.AlignCenter)
         top_row.addWidget(icon_box)
 
         name_box = QVBoxLayout()
@@ -173,11 +178,10 @@ class DevicesPage(QWidget):
         super().__init__(parent)
         self.lan_ip = _get_lan_ip()
         self.appium_status_labels: Dict[int, QLabel] = {}
+        self._scan_thread: Optional[QThread] = None
         self.init_ui()
-        # 懒加载策略：推迟至首屏呈现后异步非阻塞探测设备池，绝不阻塞应用启动首屏
-        QTimer.singleShot(400, lambda: self.refresh_devices(show_toast=False))
-        # 延时自动异步检测一次两个 Appium 端口的真实连通状态
-        QTimer.singleShot(650, self._detect_all_appium_status)
+        # 懒加载策略：推迟至首屏呈现后异步非阻塞探测设备池与 Appium 端口，绝不阻塞应用启动与切页
+        QTimer.singleShot(400, lambda: self.refresh_devices_async(show_toast=False))
 
     def init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -202,11 +206,7 @@ class DevicesPage(QWidget):
         layout.setSpacing(14)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # 2.1 顶部说明横幅卡片
-        banner = self._create_banner_card()
-        layout.addWidget(banner)
-
-        # 2.2 Appium 服务状态三列横排卡片（与三端并发集群 4723 / 4724 / 4725 一致）
+        # 2.1 Appium 服务状态三列横排卡片（与三端并发集群 4723 / 4724 / 4725 一致）
         appium_row = QHBoxLayout()
         appium_row.setSpacing(14)
 
@@ -238,32 +238,7 @@ class DevicesPage(QWidget):
         self.lbl_report_pill = self.top_status_pill.lbl_report
         return header_card
 
-    # ================= 2. 顶部说明横幅 =================
-    def _create_banner_card(self) -> QWidget:
-        card = QFrame()
-        card.setObjectName("devicesBanner")
-        card.setStyleSheet("QFrame#devicesBanner { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(7)
-
-        top_row = QHBoxLayout()
-        icon = QLabel("⚙️")
-        icon.setStyleSheet("font-size: 16px; color: #7c3aed;")
-        top_row.addWidget(icon)
-
-        title = QLabel("移动端自动化设备矩阵与环境中心")
-        title.setStyleSheet("font-size: 14px; font-weight: 800; color: #0f172a;")
-        top_row.addWidget(title)
-        top_row.addStretch()
-        layout.addLayout(top_row)
-
-        desc = QLabel("集中管理 Android / iOS / 鸿蒙物理设备池，监控 Appium 服务拓扑，提供双机联调映射与自适应能力")
-        desc.setStyleSheet("color: #64748b; font-size: 12px;")
-        layout.addWidget(desc)
-        return card
-
-    # ================= 3. Appium 服务拓扑卡片 =================
+    # ================= 2. Appium 服务拓扑卡片 =================
     def _create_appium_card(self, port: int, role: str) -> QWidget:
         card = QFrame()
         card.setObjectName(f"appiumCard{port}")
@@ -464,15 +439,22 @@ class DevicesPage(QWidget):
         layout.setSpacing(14)
 
         header_row = QHBoxLayout()
-        self.lbl_pool_title = QLabel("📱 在线测试设备池")
-        self.lbl_pool_title.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 13px;")
-        header_row.addWidget(self.lbl_pool_title)
+        pool_head_wrap, self.lbl_pool_title = create_icon_heading(
+            "smartphone.svg",
+            "#2563EB",
+            "在线测试设备池",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
+            icon_size=15,
+            parent=card,
+        )
+        header_row.addWidget(pool_head_wrap)
         header_row.addStretch()
 
-        btn_scan = QPushButton("重新扫描 USB 设备")
-        btn_scan.setFixedHeight(30)
-        btn_scan.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_scan.setStyleSheet("""
+        self.btn_scan = QPushButton("重新扫描 USB 设备")
+        self.btn_scan.setFixedHeight(30)
+        apply_lucide_icon(self.btn_scan, "refresh.svg", "#FFFFFF", 13, disabled_color="#FFFFFF")
+        self.btn_scan.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_scan.setStyleSheet("""
             QPushButton {
                 background-color: #2563eb;
                 color: #ffffff;
@@ -489,9 +471,23 @@ class DevicesPage(QWidget):
             QPushButton:pressed {
                 background-color: #1e40af;
             }
+            QPushButton:disabled {
+                background-color: #3b82f6;
+                color: #ffffff;
+                border: 1px solid #2563eb;
+            }
         """)
-        btn_scan.clicked.connect(lambda checked=False: self.refresh_devices(show_toast=True))
-        header_row.addWidget(btn_scan)
+        self._scan_spinner = LucideButtonSpinner(
+            self.btn_scan,
+            orig_svg="refresh.svg",
+            orig_color="#FFFFFF",
+            icon_size=13,
+            loading_svg="refresh.svg",
+            loading_color="#FFFFFF",
+            disabled_color="#FFFFFF",
+        )
+        self.btn_scan.clicked.connect(lambda checked=False: self.refresh_devices(show_toast=True))
+        header_row.addWidget(self.btn_scan)
         layout.addLayout(header_row)
 
         # 设备网格 (Grid 排布，1:1 复刻图 4 中的真机和模拟器卡片)
@@ -546,10 +542,8 @@ class DevicesPage(QWidget):
             e_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
             e_layout.setSpacing(8)
 
-            lbl_empty_icon = QLabel("🔌")
-            lbl_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_empty_icon.setStyleSheet("font-size: 32px;")
-            e_layout.addWidget(lbl_empty_icon)
+            lbl_empty_icon = create_lucide_label("plug.svg", "#94A3B8", size=32, parent=empty_box)
+            e_layout.addWidget(lbl_empty_icon, alignment=Qt.AlignmentFlag.AlignCenter)
 
             lbl_empty_title = QLabel("当前未检测到已连接的移动设备")
             lbl_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -562,7 +556,7 @@ class DevicesPage(QWidget):
             e_layout.addWidget(lbl_empty_desc)
 
             self.grid_layout.addWidget(empty_box, 0, 0, 1, 5)
-            self.lbl_pool_title.setText("📱 在线测试设备池 (0 台在线)")
+            self.lbl_pool_title.setText("在线测试设备池 (0 台在线)")
             return
 
         cols = 5  # 宽屏每行 5 张卡片
@@ -578,74 +572,120 @@ class DevicesPage(QWidget):
             c = idx % cols
             self.grid_layout.addWidget(card, r, c)
 
-        self.lbl_pool_title.setText(f"📱 在线测试设备池 ({len(devices)} 台在线)")
+        self.lbl_pool_title.setText(f"在线测试设备池 ({len(devices)} 台在线)")
 
     def refresh_devices(self, show_toast: bool = False, *args):
-        """动态探测真实在线移动设备 (USB真机与模拟器)，杜绝写死假数据"""
-        details = scan_unified_connected_devices()
-        device_items = details.get("device_items", [])
+        """兼容入口：统一走异步后台线程探测设备矩阵，杜绝主线程卡顿"""
+        self.refresh_devices_async(show_toast=show_toast)
 
-        # 获取 ADB 工具以动态读取真实屏幕分辨率
-        tools = SmartPathResolver.discover_mobile_toolchain()
-        adb_bin = tools.get("adb") or "adb"
+    def refresh_devices_async(self, show_toast: bool = False) -> None:
+        """在后台 QThread 异步探测三端真机、分辨率、Appium 端口与报告份数，彻底消除切页卡死"""
+        if self._scan_thread is not None and self._scan_thread.isRunning():
+            return
 
-        online_devices = []
-        for idx, item in enumerate(device_items):
-            udid = item["udid"]
-            is_real = item.get("is_real", True)
-            platform = item.get("platform", "Android")
-            dev_type = "USB真机" if is_real else "模拟器"
-            if platform == "HarmonyOS":
-                driver = "HarmonyOS (ArkTS)"
-            elif platform == "iOS":
-                driver = "iOS (XCUITest)"
+        class _DeviceMatrixScanThread(QThread):
+            done_sig = pyqtSignal(list, dict, int)
+
+            def run(self):
+                online_devices: List[Dict[str, str]] = []
+                try:
+                    details = scan_unified_connected_devices()
+                    device_items = details.get("device_items", [])
+                    tools = SmartPathResolver.discover_mobile_toolchain()
+                    adb_bin = tools.get("adb") or "adb"
+
+                    for idx, item in enumerate(device_items):
+                        udid = item["udid"]
+                        is_real = item.get("is_real", True)
+                        platform = item.get("platform", "Android")
+                        dev_type = "USB真机" if is_real else "模拟器"
+                        if platform == "HarmonyOS":
+                            driver = "HarmonyOS (ArkTS)"
+                        elif platform == "iOS":
+                            driver = "iOS (XCUITest)"
+                        else:
+                            driver = "Android (UIAutomator2)"
+                        port_num = 4723 if idx == 0 else (4724 + (idx - 1))
+                        res = DevicesPage._fetch_device_resolution(adb_bin, udid, platform)
+                        online_devices.append({
+                            "type": dev_type,
+                            "udid": udid,
+                            "driver": driver,
+                            "port": f"http://127.0.0.1:{port_num}",
+                            "res": res,
+                        })
+                except Exception:
+                    online_devices = []
+
+                appium_states: Dict[int, bool] = {}
+                for port in (4723, 4724, 4725):
+                    try:
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                            s.settimeout(0.2)
+                            appium_states[port] = (s.connect_ex(("127.0.0.1", port)) == 0)
+                    except Exception:
+                        appium_states[port] = False
+
+                try:
+                    rep_count = get_reports_count()
+                except Exception:
+                    rep_count = 0
+
+                self.done_sig.emit(online_devices, appium_states, rep_count)
+
+        th = _DeviceMatrixScanThread(parent=self)
+        self._scan_thread = th
+        if hasattr(self, "_scan_spinner"):
+            self._scan_spinner.start(loading_text="正在扫描...", loading_tooltip="正在后台扫描三端 USB 真机与 Appium 端口...")
+
+        def _on_scan_done(online_devices: List[Dict[str, str]], appium_states: Dict[int, bool], rep_count: int):
+            if self._scan_thread is th:
+                self._scan_thread = None
+            if hasattr(self, "_scan_spinner"):
+                self._scan_spinner.stop(restore_text=True, min_duration_ms=420)
+
+            self._render_device_grid(online_devices)
+
+            total_online = len(online_devices)
+            if hasattr(self, "top_status_pill"):
+                self.top_status_pill.update_device_count(total_online)
+                if total_online > 0:
+                    real_count = sum(1 for d in online_devices if d["type"] == "USB真机")
+                    self.lbl_dev.setText(f"设备: {total_online} 台在线 ({real_count} 真机)")
+                self.top_status_pill.update_report_count(rep_count)
             else:
-                driver = "Android (UIAutomator2)"
-            port_num = 4723 if idx == 0 else (4724 + (idx - 1))
+                if total_online > 0:
+                    real_count = sum(1 for d in online_devices if d["type"] == "USB真机")
+                    self.lbl_dev.setText(f"设备: {total_online} 台在线 ({real_count} 真机)")
+                    self.lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px; background: transparent; border: none;")
+                else:
+                    self.lbl_dev.setText("设备: 0 台在线")
+                    self.lbl_dev.setStyleSheet("color: #64748b; font-weight: 700; font-size: 12px; background: transparent; border: none;")
+                if hasattr(self, "lbl_report_pill"):
+                    self.lbl_report_pill.setText(f"报告: {rep_count} 份")
 
-            res = self._fetch_device_resolution(adb_bin, udid, platform)
-            online_devices.append({
-                "type": dev_type,
-                "udid": udid,
-                "driver": driver,
-                "port": f"http://127.0.0.1:{port_num}",
-                "res": res
-            })
+            for port, alive in appium_states.items():
+                self._update_appium_card_status(port, alive)
 
-        # 动态渲染设备池网格
-        self._render_device_grid(online_devices)
+            if show_toast:
+                if total_online > 0:
+                    dev_lines = "\n".join(f"  • [{d['type']}] {d['udid']} ({d['res']})" for d in online_devices)
+                    show_app_message(
+                        self, "info", "设备扫描完成",
+                        f"在线设备矩阵扫描完成！\n\n"
+                        f"当前检测到 {total_online} 台物理在线设备：\n{dev_lines}\n\n"
+                        f"• Appium 拓扑与映射端口已同步就绪。"
+                    )
+                else:
+                    show_app_message(
+                        self, "warning", "未检测到在线设备",
+                        "当前未检测到任何已连接的物理真机或模拟器！\n\n"
+                        "请检查：\n"
+                        "1. USB 数据线是否稳定连接电脑；\n"
+                        "2. 手机是否已开启【开发者选项】与【USB 调试】并完成授权；\n"
+                        "3. 若使用模拟器，请确认模拟器已启动并处于运行状态。"
+                    )
 
-        # 动态同步更新顶部 Header 药丸
-        total_online = len(online_devices)
-        if total_online > 0:
-            real_count = sum(1 for d in online_devices if d["type"] == "USB真机")
-            self.lbl_dev.setText(f"🟢 设备: {total_online} 台在线 ({real_count} 真机)")
-            self.lbl_dev.setStyleSheet("color: #059669; font-weight: 700; font-size: 12px; background: transparent; border: none;")
-        else:
-            self.lbl_dev.setText("⚪ 设备: 0 台在线")
-            self.lbl_dev.setStyleSheet("color: #64748b; font-weight: 700; font-size: 12px; background: transparent; border: none;")
-
-        if hasattr(self, "lbl_report_pill"):
-            self.lbl_report_pill.setText(f"📑 报告: {get_reports_count()} 份")
-
-        # 联动刷新一次 Appium 状态
-        self._detect_all_appium_status()
-
-        if show_toast:
-            if total_online > 0:
-                dev_lines = "\n".join(f"  • [{d['type']}] {d['udid']} ({d['res']})" for d in online_devices)
-                show_app_message(
-                    self, "info", "设备扫描完成",
-                    f"🔍 在线设备矩阵扫描完成！\n\n"
-                    f"当前检测到 {total_online} 台物理在线设备：\n{dev_lines}\n\n"
-                    f"• Appium 拓扑与映射端口已同步就绪。"
-                )
-            else:
-                show_app_message(
-                    self, "warning", "未检测到在线设备",
-                    "⚠ 当前未检测到任何已连接的物理真机或模拟器！\n\n"
-                    "请检查：\n"
-                    "1. USB 数据线是否稳定连接电脑；\n"
-                    "2. 手机是否已开启【开发者选项】与【USB 调试】并完成授权；\n"
-                    "3. 若使用模拟器，请确认模拟器已启动并处于运行状态。"
-                )
+        th.done_sig.connect(_on_scan_done)
+        th.finished.connect(th.deleteLater)
+        th.start()

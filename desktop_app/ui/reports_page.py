@@ -22,10 +22,11 @@ from PyQt6.QtWidgets import (
     QPushButton, QFrame, QScrollArea, QSplitter,
     QComboBox, QMenu
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QThread
 from .widgets import (
     RedTrashButton, create_red_trash_icon, create_console_header,
-    apply_translucent_combo_popup, apply_translucent_menu_style, show_app_message
+    apply_translucent_combo_popup, apply_translucent_menu_style, show_app_message,
+    create_icon_heading, apply_lucide_icon, get_lucide_icon, LucideButtonSpinner
 )
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(_CURRENT_DIR))
@@ -178,9 +179,17 @@ class ReportsPage(QWidget):
         kpi_row.addWidget(card_count)
         root_layout.addLayout(kpi_row)
 
-        # 3. 左右分栏核心主体 (水平 QSplitter)
+        # 3. 左右分栏核心主体 (水平 QSplitter - 完全隐形无分隔条，保留 6px 可拖拽热区)
         self.h_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.h_splitter.setHandleWidth(4)
+        self.h_splitter.setHandleWidth(6)
+        self.h_splitter.setStyleSheet("""
+            QSplitter::handle:horizontal,
+            QSplitter::handle:horizontal:hover,
+            QSplitter::handle:horizontal:pressed {
+                background-color: transparent;
+                border: none;
+            }
+        """)
 
         # 3.1 左侧：历史执行任务报告列表
         left_card = self._create_history_list_card()
@@ -243,9 +252,15 @@ class ReportsPage(QWidget):
         layout.setSpacing(10)
 
         head_row = QHBoxLayout()
-        lbl_head = QLabel("📑 历史执行任务报告")
-        lbl_head.setStyleSheet("font-weight: 800; color: #0f172a; font-size: 12px;")
-        head_row.addWidget(lbl_head)
+        hist_head_wrap, _ = create_icon_heading(
+            "file_bar_chart.svg",
+            "#2563EB",
+            "历史执行任务报告",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 12px; background: transparent; border: none;",
+            icon_size=14,
+            parent=card,
+        )
+        head_row.addWidget(hist_head_wrap)
         head_row.addStretch()
 
         # 红色高亮圆形矢量垃圾桶删除操作按钮
@@ -255,16 +270,16 @@ class ReportsPage(QWidget):
         btn_del.clicked.connect(self._on_click_delete_menu)
         head_row.addWidget(btn_del)
 
-        btn_ref = QPushButton("🔄")
-        btn_ref.setFixedSize(24, 24)
-        btn_ref.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_ref.setToolTip("刷新报告列表")
-        btn_ref.setStyleSheet("""
+        self.btn_ref = QPushButton("")
+        self.btn_ref.setFixedSize(24, 24)
+        self.btn_ref.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_ref.setToolTip("刷新报告列表")
+        self.btn_ref.setStyleSheet("""
             QPushButton {
                 background: transparent;
                 border: 1px solid transparent;
                 border-radius: 6px;
-                font-size: 12px;
+                padding: 0px;
             }
             QPushButton:hover {
                 background: #eff6ff;
@@ -274,8 +289,25 @@ class ReportsPage(QWidget):
                 background: #dbeafe;
             }
         """)
-        btn_ref.clicked.connect(self.refresh_reports)
-        head_row.addWidget(btn_ref)
+        apply_lucide_icon(self.btn_ref, "refresh.svg", "#475569", 13)
+        self._ref_spinner = LucideButtonSpinner(
+            self.btn_ref,
+            orig_svg="refresh.svg",
+            orig_color="#475569",
+            icon_size=13,
+            loading_svg="refresh.svg",
+            loading_color="#2563EB",
+            active_qss="""
+                QPushButton {
+                    background: #eff6ff;
+                    border: 1px solid #93c5fd;
+                    border-radius: 6px;
+                    padding: 0px;
+                }
+            """,
+        )
+        self.btn_ref.clicked.connect(self.refresh_reports)
+        head_row.addWidget(self.btn_ref)
         layout.addLayout(head_row)
 
         scroll = QScrollArea()
@@ -398,7 +430,7 @@ class ReportsPage(QWidget):
 
         menu.addSeparator()
 
-        action_clear_all = menu.addAction("🧹 清空全部历史报告")
+        action_clear_all = menu.addAction(get_lucide_icon("trash_2.svg", "#EF4444", 13), "清空全部历史报告")
         action_clear_all.triggered.connect(self._clear_all_reports)
 
         btn_sender = self.sender()
@@ -528,23 +560,56 @@ class ReportsPage(QWidget):
                     return
         show_app_message(self, "info", "Allure 报告", "当前任务尚未生成独立 HTML 报告，可在右侧仪表盘实时预览测试数据。")
 
-    def refresh_reports(self):
-        """全自动扫描并同步本地所有测试任务报告，按时间倒序排列并渲染"""
-        new_list = scan_available_reports()
+    def refresh_reports(self, *args, force: bool = True):
+        """后台异步扫描本地历史报告，列表未变化时跳过重复重绘，消除切页卡顿"""
+        scan_th = getattr(self, "_scan_thread", None)
+        if scan_th is not None and scan_th.isRunning():
+            return
 
-        if new_list:
-            self.history_data = new_list
-            self.selected_task = new_list[0]
-            self.card_count_val.setText(f"{len(new_list)} 份")
-            self.top_status_pill.update_report_count(len(new_list))
-            self._render_history_items()
-            self._on_select_history(self.selected_task)
-        else:
-            self.history_data = []
-            self.selected_task = {}
-            self.card_count_val.setText("0 份")
-            self.top_status_pill.update_report_count(0)
-            self.lbl_curr_report.setText("当前暂无历史测试报告")
-            self._render_history_items()
-            if hasattr(self, 'allure_dashboard') and self.allure_dashboard:
-                self.allure_dashboard.reset_to_ready_state()
+        class _ReportScanThread(QThread):
+            done_sig = pyqtSignal(list)
+
+            def run(self):
+                try:
+                    self.done_sig.emit(scan_available_reports() or [])
+                except Exception:
+                    self.done_sig.emit([])
+
+        th = _ReportScanThread(parent=self)
+        self._scan_thread = th
+        if hasattr(self, "_ref_spinner"):
+            self._ref_spinner.start(loading_tooltip="正在刷新历史报告列表...")
+
+        def _on_scan_done(new_list: List[Dict[str, Any]]):
+            if getattr(self, "_scan_thread", None) is th:
+                self._scan_thread = None
+            if hasattr(self, "_ref_spinner"):
+                self._ref_spinner.stop(restore_text=False, min_duration_ms=420)
+
+            sig = tuple((r.get("task_id", ""), r.get("time", ""), r.get("path", "")) for r in new_list)
+            if not force and getattr(self, "_last_report_sig", None) == sig and (bool(new_list) == bool(self.history_data)):
+                self.card_count_val.setText(f"{len(new_list)} 份")
+                self.top_status_pill.update_report_count(len(new_list))
+                return
+            self._last_report_sig = sig
+
+            if new_list:
+                self.history_data = new_list
+                self.selected_task = new_list[0]
+                self.card_count_val.setText(f"{len(new_list)} 份")
+                self.top_status_pill.update_report_count(len(new_list))
+                self._render_history_items()
+                self._on_select_history(self.selected_task)
+            else:
+                self.history_data = []
+                self.selected_task = {}
+                self.card_count_val.setText("0 份")
+                self.top_status_pill.update_report_count(0)
+                self.lbl_curr_report.setText("当前暂无历史测试报告")
+                self._render_history_items()
+                if hasattr(self, 'allure_dashboard') and self.allure_dashboard:
+                    self.allure_dashboard.reset_to_ready_state()
+
+        th.done_sig.connect(_on_scan_done)
+        th.finished.connect(th.deleteLater)
+        th.start()

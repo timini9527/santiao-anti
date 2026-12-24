@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 UI 审查器通用弹窗与悬浮提示组件：
-1. ModernMessageBox：纯白圆角置顶消息对话框；
-2. ModernInputDialog：纯白圆角置顶输入对话框；
+1. ModernMessageBox：纯白圆角应用内居中消息对话框；
+2. ModernInputDialog：纯白圆角应用内居中输入对话框；
 3. ToastNotification：无阻塞透明居中悬浮提示条。
 """
-import sys
 from typing import List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QTimer
@@ -26,28 +25,22 @@ from PyQt6.QtWidgets import (
 )
 
 from desktop_app.ui.inspector.common.icons import create_modern_app_icon
+from desktop_app.ui.widgets import create_lucide_label, get_lucide_pixmap, apply_lucide_icon
 
 
-def _apply_win32_topmost(widget: QWidget) -> None:
-    """在 Windows 下调用 SetWindowPos 强化顶层 Z-Order，非 Windows 平台安全跳过"""
-    if sys.platform != "win32":
-        return
-    try:
-        import ctypes
-
-        hwnd = int(widget.winId())
-        hwnd_topmost = -1
-        swp_flags = 0x0002 | 0x0001 | 0x0040
-        ctypes.windll.user32.SetWindowPos(hwnd, hwnd_topmost, 0, 0, 0, 0, swp_flags)
-        ctypes.windll.user32.BringWindowToTop(hwnd)
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-    except Exception:
-        pass
+def _resolve_owner_window(parent: Optional[QWidget]) -> Optional[QWidget]:
+    """解析弹窗归属的本软件顶层主窗口，确保弹窗仅在本软件内部层级居中展示而不全局置顶"""
+    if isinstance(parent, QWidget):
+        return parent.window() or parent
+    active_w = QApplication.activeWindow()
+    if active_w is not None and active_w.isVisible():
+        return active_w.window() or active_w
+    return None
 
 
 class ModernMessageBox(QDialog):
     """
-    全中文轻奢圆角置顶消息对话框，支持自动吸附活跃窗口中央与 Windows 顶层强化。
+    全中文轻奢圆角消息对话框，严格归属本软件窗口层级并居中展示，不全局置顶遮挡其他应用。
     """
 
     IconNone = 0
@@ -65,7 +58,7 @@ class ModernMessageBox(QDialog):
         parent: Optional[QWidget] = None,
         center_align: bool = False,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(_resolve_owner_window(parent))
         self.icon_type = icon_type
         self.center_align = center_align
         self.clicked_button = ""
@@ -74,10 +67,9 @@ class ModernMessageBox(QDialog):
         self.setWindowFlags(
             Qt.WindowType.Dialog
             | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setWindowModality(Qt.WindowModality.WindowModal if self.parentWidget() else Qt.WindowModality.ApplicationModal)
         self.setWindowTitle(title)
         self.setWindowIcon(create_modern_app_icon())
 
@@ -125,15 +117,14 @@ class ModernMessageBox(QDialog):
         title_layout.setContentsMargins(16, 0, 12, 0)
         title_layout.setSpacing(8)
 
-        lbl_title_icon = QLabel()
-        title_icon_map = {
-            self.IconCritical: "❌",
-            self.IconWarning: "⚠️",
-            self.IconInformation: "ℹ️",
-            self.IconQuestion: "❓",
+        title_svg_map = {
+            self.IconCritical: ("status_failed.svg", "#dc2626"),
+            self.IconWarning: ("triangle_alert.svg", "#d97706"),
+            self.IconInformation: ("info.svg", "#2563eb"),
+            self.IconQuestion: ("help_circle.svg", "#2563eb"),
         }
-        lbl_title_icon.setText(title_icon_map.get(self.icon_type, "💡"))
-        lbl_title_icon.setStyleSheet("font-size: 14px; background: transparent; border: none;")
+        t_svg, t_col = title_svg_map.get(self.icon_type, ("info.svg", "#2563eb"))
+        lbl_title_icon = create_lucide_label(t_svg, t_col, size=15, parent=title_bar)
         title_layout.addWidget(lbl_title_icon)
 
         lbl_title = QLabel(title)
@@ -142,7 +133,7 @@ class ModernMessageBox(QDialog):
         )
         title_layout.addWidget(lbl_title, 1)
 
-        btn_close = QPushButton("✕")
+        btn_close = QPushButton("")
         btn_close.setFixedSize(24, 24)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setStyleSheet("""
@@ -150,15 +141,13 @@ class ModernMessageBox(QDialog):
                 background-color: transparent;
                 border: none;
                 border-radius: 4px;
-                color: #94a3b8;
-                font-size: 13px;
-                font-weight: bold;
+                padding: 0px;
             }
             QPushButton:hover {
                 background-color: #fee2e2;
-                color: #ef4444;
             }
         """)
+        apply_lucide_icon(btn_close, "x.svg", "#94a3b8", 13)
         btn_close.clicked.connect(self.reject)
         title_layout.addWidget(btn_close)
         card_layout.addWidget(title_bar)
@@ -176,28 +165,24 @@ class ModernMessageBox(QDialog):
         badge.setFixedSize(38, 38)
         badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if self.icon_type == self.IconCritical:
-            badge.setText("✕")
+            badge.setPixmap(get_lucide_pixmap("status_failed.svg", "#dc2626", size=20))
             badge.setStyleSheet(
-                "background-color: #fee2e2; color: #dc2626; font-size: 17px; font-weight: 900; "
-                "border-radius: 19px; border: 1px solid #fecaca;"
+                "background-color: #fee2e2; border-radius: 19px; border: 1px solid #fecaca;"
             )
         elif self.icon_type == self.IconWarning:
-            badge.setText("!")
+            badge.setPixmap(get_lucide_pixmap("triangle_alert.svg", "#d97706", size=20))
             badge.setStyleSheet(
-                "background-color: #fef3c7; color: #d97706; font-size: 18px; font-weight: 900; "
-                "border-radius: 19px; border: 1px solid #fde68a;"
+                "background-color: #fef3c7; border-radius: 19px; border: 1px solid #fde68a;"
             )
         elif self.icon_type == self.IconQuestion:
-            badge.setText("?")
+            badge.setPixmap(get_lucide_pixmap("help_circle.svg", "#2563eb", size=20))
             badge.setStyleSheet(
-                "background-color: #eff6ff; color: #2563eb; font-size: 18px; font-weight: 900; "
-                "border-radius: 19px; border: 1px solid #bfdbfe;"
+                "background-color: #eff6ff; border-radius: 19px; border: 1px solid #bfdbfe;"
             )
         else:
-            badge.setText("ℹ")
+            badge.setPixmap(get_lucide_pixmap("info.svg", "#2563eb", size=20))
             badge.setStyleSheet(
-                "background-color: #eff6ff; color: #2563eb; font-size: 17px; font-weight: 900; "
-                "border-radius: 19px; border: 1px solid #bfdbfe;"
+                "background-color: #eff6ff; border-radius: 19px; border: 1px solid #bfdbfe;"
             )
 
         content_layout = QVBoxLayout(content_widget)
@@ -359,11 +344,12 @@ class ModernMessageBox(QDialog):
         super().showEvent(event)
         self.adjustSize()
         target_rect = None
+        owner_w = self.parentWidget().window() if self.parentWidget() else None
         active_w = QApplication.activeWindow()
-        if active_w and active_w.isVisible() and active_w is not self:
+        if owner_w and owner_w.isVisible() and owner_w is not self:
+            target_rect = owner_w.frameGeometry()
+        elif active_w and active_w.isVisible() and active_w is not self:
             target_rect = active_w.frameGeometry()
-        elif self.parentWidget() and self.parentWidget().isVisible():
-            target_rect = self.parentWidget().frameGeometry()
         else:
             screen = QApplication.primaryScreen()
             if screen:
@@ -377,10 +363,6 @@ class ModernMessageBox(QDialog):
 
         self.raise_()
         self.activateWindow()
-        self._apply_native_topmost()
-
-    def _apply_native_topmost(self) -> None:
-        _apply_win32_topmost(self)
 
     @classmethod
     def critical(cls, parent: Optional[QWidget], title: str, text: str) -> None:
@@ -413,7 +395,7 @@ class ModernMessageBox(QDialog):
 
 
 class ModernInputDialog(QDialog):
-    """全中文轻奢圆角置顶输入弹窗"""
+    """全中文轻奢圆角输入弹窗（仅归属本软件内部居中展示，不全局置顶）"""
 
     def __init__(
         self,
@@ -422,15 +404,14 @@ class ModernInputDialog(QDialog):
         label: str = "请输入内容:",
         default_text: str = "",
     ) -> None:
-        super().__init__(parent)
+        super().__init__(_resolve_owner_window(parent))
         self._drag_pos = None
         self.setWindowFlags(
             Qt.WindowType.Dialog
             | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setWindowModality(Qt.WindowModality.WindowModal if self.parentWidget() else Qt.WindowModality.ApplicationModal)
         self.setWindowTitle(title)
         self.setWindowIcon(create_modern_app_icon())
 
@@ -465,17 +446,20 @@ class ModernInputDialog(QDialog):
         )
         t_layout = QHBoxLayout(title_bar)
         t_layout.setContentsMargins(16, 0, 12, 0)
-        lbl_t = QLabel(f"✏️ {title}")
+        t_layout.setSpacing(8)
+        t_layout.addWidget(create_lucide_label("pencil.svg", "#2563eb", size=14, parent=title_bar))
+        lbl_t = QLabel(title)
         lbl_t.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;")
         t_layout.addWidget(lbl_t, 1)
 
-        btn_close = QPushButton("✕")
+        btn_close = QPushButton("")
         btn_close.setFixedSize(24, 24)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setStyleSheet(
-            "QPushButton { background: transparent; border: none; color: #94a3b8; font-size: 13px; font-weight: bold; } "
-            "QPushButton:hover { background: #fee2e2; color: #ef4444; border-radius: 4px; }"
+            "QPushButton { background: transparent; border: none; padding: 0px; } "
+            "QPushButton:hover { background: #fee2e2; border-radius: 4px; }"
         )
+        apply_lucide_icon(btn_close, "x.svg", "#94a3b8", 13)
         btn_close.clicked.connect(self.reject)
         t_layout.addWidget(btn_close)
         card_layout.addWidget(title_bar)
@@ -566,11 +550,12 @@ class ModernInputDialog(QDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         target_rect = None
+        owner_w = self.parentWidget().window() if self.parentWidget() else None
         active_w = QApplication.activeWindow()
-        if active_w and active_w.isVisible() and active_w is not self:
+        if owner_w and owner_w.isVisible() and owner_w is not self:
+            target_rect = owner_w.frameGeometry()
+        elif active_w and active_w.isVisible() and active_w is not self:
             target_rect = active_w.frameGeometry()
-        elif self.parentWidget() and self.parentWidget().isVisible():
-            target_rect = self.parentWidget().frameGeometry()
         else:
             screen = QApplication.primaryScreen()
             if screen:
@@ -583,11 +568,7 @@ class ModernInputDialog(QDialog):
             )
         self.raise_()
         self.activateWindow()
-        self._apply_native_topmost()
         self.edit_input.setFocus()
-
-    def _apply_native_topmost(self) -> None:
-        _apply_win32_topmost(self)
 
     @classmethod
     def getText(

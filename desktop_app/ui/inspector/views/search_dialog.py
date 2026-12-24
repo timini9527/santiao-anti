@@ -109,27 +109,27 @@ class SearchElementDialog(QDialog):
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
                 border-radius: 6px; padding: 4px 10px; font-size: 13px; min-height: 28px;
             }
-            QComboBox:hover { border-color: #0284c7; }
+            QComboBox:hover { border-color: #2563eb; }
             QLineEdit, QTextEdit, QPlainTextEdit {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
                 border-radius: 6px; padding: 6px 10px; font-size: 13px; min-height: 28px;
                 font-family: Consolas, "Segoe UI", monospace;
             }
-            QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #0284c7; }
+            QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #2563eb; }
             QPushButton {
-                background-color: #ffffff; color: #1e293b; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 16px; font-weight: 600; font-size: 13px; min-height: 30px;
+                background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;
+                border-radius: 6px; padding: 0 14px; font-weight: 600; font-size: 13px; min-height: 30px;
                 text-align: center;
             }
-            QPushButton:hover { background-color: #f8fafc; border-color: #94a3b8; color: #0f172a; }
-            QPushButton:pressed { background-color: #f1f5f9; }
+            QPushButton:hover { background-color: #eff6ff; border-color: #93c5fd; color: #2563eb; }
+            QPushButton:pressed { background-color: #dbeafe; }
             QPushButton:disabled { background-color: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; }
             QPushButton#btnSearchExec {
-                background-color: #0284c7; color: #ffffff; border: 1px solid #0284c7;
-                font-size: 13px; font-weight: 600; padding: 0 18px; min-height: 30px; text-align: center;
+                background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb;
+                font-size: 13px; font-weight: 600; padding: 0 16px; min-height: 30px; text-align: center;
             }
-            QPushButton#btnSearchExec:hover { background-color: #0369a1; border-color: #0369a1; }
-            QPushButton#btnSearchExec:pressed { background-color: #075985; }
+            QPushButton#btnSearchExec:hover { background-color: #1d4ed8; border-color: #1d4ed8; }
+            QPushButton#btnSearchExec:pressed { background-color: #1e40af; }
             QPushButton#btnCancel {
                 background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1;
                 font-size: 13px; min-height: 30px;
@@ -141,7 +141,7 @@ class SearchElementDialog(QDialog):
             }
             QListWidget::item { padding: 9px; border-bottom: 1px solid #f1f5f9; min-height: 24px; }
             QListWidget::item:selected {
-                background-color: #e0f2fe; color: #0369a1; border-radius: 4px; font-weight: bold;
+                background-color: #eff6ff; color: #1d4ed8; border-radius: 4px; font-weight: bold;
             }
         """)
 
@@ -157,7 +157,7 @@ class SearchElementDialog(QDialog):
         self.chk_stay_on_top = QCheckBox("保持置顶 (防遮挡)")
         self.chk_stay_on_top.setChecked(True)
         self.chk_stay_on_top.setToolTip("保持查找窗口置顶防遮挡")
-        self.chk_stay_on_top.setStyleSheet("color: #0284c7; font-size: 12px; font-weight: 600;")
+        self.chk_stay_on_top.setStyleSheet("color: #2563eb; font-size: 12px; font-weight: 600;")
         self.chk_stay_on_top.toggled.connect(self._toggle_stay_on_top)
         top_ctrl_bar.addWidget(self.chk_stay_on_top)
         layout.addLayout(top_ctrl_bar)
@@ -168,10 +168,10 @@ class SearchElementDialog(QDialog):
         from desktop_app.ui.widgets import apply_translucent_combo_popup
         apply_translucent_combo_popup(
             self.combo_strategy,
-            accent_color="#0284c7",
-            selected_color="#0369a1",
-            hover_bg="rgba(224, 242, 254, 215)",
-            selected_bg="rgba(224, 242, 254, 230)",
+            accent_color="#2563eb",
+            selected_color="#1d4ed8",
+            hover_bg="rgba(239, 246, 255, 225)",
+            selected_bg="rgba(219, 234, 254, 235)",
             font_size=13,
         )
         layout.addWidget(self.combo_strategy)
@@ -189,7 +189,7 @@ class SearchElementDialog(QDialog):
         sel_row.addWidget(self.edit_selector, 1)
 
         self.btn_pick_current = QPushButton("填入主视窗选中元素")
-        self.btn_pick_current.setIcon(get_tech_icon("target", "#0284c7"))
+        self.btn_pick_current.setIcon(get_tech_icon("target", "#2563eb"))
         self.btn_pick_current.setIconSize(QSize(14, 14))
         self.btn_pick_current.setFixedHeight(32)
         self.btn_pick_current.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -205,7 +205,7 @@ class SearchElementDialog(QDialog):
 
         self.chk_only_visible = QCheckBox("仅匹配当前真实展示元素 (智能过滤被遮挡/未展开的隐藏层)")
         self.chk_only_visible.setChecked(True)
-        self.chk_only_visible.setStyleSheet("color: #0284c7; font-size: 12px; font-weight: 600;")
+        self.chk_only_visible.setStyleSheet("color: #2563eb; font-size: 12px; font-weight: 600;")
         self.chk_only_visible.stateChanged.connect(self._on_only_visible_changed)
         layout.addWidget(self.chk_only_visible)
 
@@ -215,7 +215,7 @@ class SearchElementDialog(QDialog):
         btn_layout = QHBoxLayout()
         self.btn_search = QPushButton("查找匹配元素 (Search)")
         self.btn_search.setIcon(get_tech_icon("search", "#ffffff"))
-        self.btn_search.setIconSize(QSize(15, 15))
+        self.btn_search.setIconSize(QSize(14, 14))
         self.btn_search.setObjectName("btnSearchExec")
         self.btn_search.setFixedHeight(32)
         self.btn_search.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -224,7 +224,7 @@ class SearchElementDialog(QDialog):
         btn_layout.addWidget(self.btn_search, 0, Qt.AlignmentFlag.AlignTop)
 
         self.lbl_status = AutoWrapStatusLabel("就绪，请输入表达式或点击主视窗元素后点击查找")
-        self.lbl_status.setStyleSheet("color: #0284c7; font-weight: 600;")
+        self.lbl_status.setStyleSheet("color: #2563eb; font-weight: 600;")
         btn_layout.addWidget(self.lbl_status, 1, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(btn_layout)
 
@@ -238,8 +238,8 @@ class SearchElementDialog(QDialog):
         bottom_box = QHBoxLayout()
         bottom_box.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.btn_tap = QPushButton("点击该元素 (Tap)")
-        self.btn_tap.setIcon(get_tech_icon("tap", "#0284c7"))
-        self.btn_tap.setIconSize(QSize(15, 15))
+        self.btn_tap.setIcon(get_tech_icon("tap", "#2563eb"))
+        self.btn_tap.setIconSize(QSize(14, 14))
         self.btn_tap.setFixedHeight(32)
         self.btn_tap.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_tap.setEnabled(False)
@@ -247,8 +247,8 @@ class SearchElementDialog(QDialog):
         bottom_box.addWidget(self.btn_tap)
 
         self.btn_send_keys = QPushButton("输入文本 (Send Keys)")
-        self.btn_send_keys.setIcon(get_tech_icon("send", "#0284c7"))
-        self.btn_send_keys.setIconSize(QSize(15, 15))
+        self.btn_send_keys.setIcon(get_tech_icon("send", "#2563eb"))
+        self.btn_send_keys.setIconSize(QSize(14, 14))
         self.btn_send_keys.setFixedHeight(32)
         self.btn_send_keys.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_send_keys.setEnabled(False)
@@ -328,11 +328,11 @@ class SearchElementDialog(QDialog):
             if k == active_key:
                 btn.setStyleSheet("""
                     QPushButton {
-                        background-color: #0284c7; color: #ffffff;
-                        border: 1px solid #0284c7; border-radius: 13px;
+                        background-color: #2563eb; color: #ffffff;
+                        border: 1px solid #2563eb; border-radius: 13px;
                         padding: 0 12px; font-weight: 700; font-size: 11px; min-height: 26px;
                     }
-                    QPushButton:hover { background-color: #0369a1; }
+                    QPushButton:hover { background-color: #1d4ed8; }
                 """)
             else:
                 btn.setStyleSheet("""
@@ -509,7 +509,7 @@ class SearchElementDialog(QDialog):
             self.edit_selector.setStyleSheet("")
         if hasattr(self, "lbl_status") and self.lbl_status.text().startswith("⚠️"):
             self.lbl_status.setText("就绪，点击查找或按回车开始匹配")
-            self.lbl_status.setStyleSheet("color: #0284c7; font-weight: 600;")
+            self.lbl_status.setStyleSheet("color: #2563eb; font-weight: 600;")
 
     def show_syntax_error(self, err_msg: str, example: str = "") -> None:
         if hasattr(self, "lbl_status"):
@@ -528,8 +528,8 @@ class SearchElementDialog(QDialog):
 
         if example:
             tip_item = QListWidgetItem(f"💡 正确语法示例: {example}")
-            tip_item.setForeground(QColor("#0369a1"))
-            tip_item.setBackground(QBrush(QColor("#f0f9ff")))
+            tip_item.setForeground(QColor("#1d4ed8"))
+            tip_item.setBackground(QBrush(QColor("#eff6ff")))
             tip_item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_results.addItem(tip_item)
         else:
@@ -702,7 +702,7 @@ class SearchElementDialog(QDialog):
         self.btn_send_keys.setEnabled(False)
 
         self.edit_selector.setStyleSheet("")
-        self.lbl_status.setStyleSheet("color: #0284c7; font-weight: 600;")
+        self.lbl_status.setStyleSheet("color: #2563eb; font-weight: 600;")
 
         if not val:
             self.list_results.setUpdatesEnabled(True)
@@ -1079,8 +1079,8 @@ class SearchElementDialog(QDialog):
             self.list_results.addItem(item)
 
             tip_item = QListWidgetItem(f"💡 查找建议: {tip_detail}")
-            tip_item.setForeground(QColor("#0369a1"))
-            tip_item.setBackground(QBrush(QColor("#f0f9ff")))
+            tip_item.setForeground(QColor("#1d4ed8"))
+            tip_item.setBackground(QBrush(QColor("#eff6ff")))
             tip_item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_results.addItem(tip_item)
 

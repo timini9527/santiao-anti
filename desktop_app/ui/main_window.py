@@ -12,13 +12,14 @@
 """
 import os
 import sys
-from typing import List
+import time
+from typing import Dict, List
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QStackedWidget, QFrame, QToolTip
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QTimer
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QRadialGradient,
     QFont, QPalette, QMouseEvent, QPixmap, QIcon, QKeySequence, QShortcut
@@ -31,7 +32,7 @@ from .api_page import ApiPage
 from .devices_page import DevicesPage
 from .reports_page import ReportsPage
 from .inspector_page import InspectorPage
-from .widgets import install_modern_tooltips
+from .widgets import install_modern_tooltips, get_lucide_pixmap
 
 class BrandLogoWidget(QWidget):
     """
@@ -162,33 +163,44 @@ class HighEndNavButton(QWidget):
         cy_icon = tile_y + tile_size / 2.0  # 22.0
 
         if self.is_active:
-            # 激活态：圆角正方形高饱和科技蓝底色 + 纯白高光矢量图标
+            # 激活态：圆角正方形高饱和科技蓝底色 + 纯白 Lucide 矢量图标
             painter.setBrush(QColor("#2563eb"))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
-            icon_color = QColor("#ffffff")
+            icon_hex = "#ffffff"
             text_color = QColor("#2563eb")
         elif self.is_hovered:
             # 悬停态：浅淡高级冷灰底色 + 细描边
             painter.setBrush(QColor("#f1f5f9"))
             painter.setPen(QPen(QColor("#cbd5e1"), 1.0))
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
-            icon_color = QColor("#1e293b")
+            icon_hex = "#1e293b"
             text_color = QColor("#1e293b")
         else:
             # 未激活态：纯白底色 + 精致极细浅灰边框
             painter.setBrush(QColor("#ffffff"))
             painter.setPen(QPen(QColor("#e2e8f0"), 1.0))
             painter.drawRoundedRect(tile_rect, 9.0, 9.0)
-            icon_color = QColor("#64748b")
+            icon_hex = "#64748b"
             text_color = QColor("#64748b")
 
-        # 2. 在圆角正方形容器内居中绘制高精密矢量线框图标
-        icon_pen = QPen(icon_color, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(icon_pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-
-        self._draw_vector_icon(painter, cx, cy_icon, icon_color)
+        # 2. 在圆角正方形容器内居中绘制官方 Lucide 纯线性 SVG 图标（与全站 UI 完全一致）
+        nav_svg_map = {
+            "core": "smartphone.svg",
+            "ui": "monitor.svg",
+            "im": "link_2.svg",
+            "grid": "cpu.svg",
+            "allure": "bar_chart_3.svg",
+            "tool": "scan_search.svg",
+        }
+        icon_dim = 19
+        pix = get_lucide_pixmap(nav_svg_map.get(self.icon_type, "smartphone.svg"), icon_hex, size=icon_dim)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.drawPixmap(
+            QRectF(cx - icon_dim / 2.0, cy_icon - icon_dim / 2.0, float(icon_dim), float(icon_dim)),
+            pix,
+            QRectF(pix.rect()),
+        )
 
         # 3. 绘制依附在圆角正方形右上角边缘的微型胶囊 Badge
         self._draw_badge(painter, tile_x + tile_size, tile_y)
@@ -200,88 +212,6 @@ class HighEndNavButton(QWidget):
         painter.setPen(text_color)
         text_rect = QRectF(0, 44.0, w, 16.0)
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, self.title)
-
-    def _draw_vector_icon(self, painter: QPainter, cx: float, cy: float, color: QColor):
-        """绘制 6 大高级科技线框矢量图标"""
-        t = self.icon_type
-
-        if t == "core":
-            # 移动 IM：纤细圆角手机外框 + 听筒横线 + 底部圆点
-            phone_rect = QRectF(cx - 6.5, cy - 9.5, 13.0, 19.0)
-            painter.drawRoundedRect(phone_rect, 2.2, 2.2)
-            # 听筒横线
-            painter.drawLine(QPointF(cx - 2.5, cy - 7.0), QPointF(cx + 2.5, cy - 7.0))
-            # 底部 Home 点
-            painter.setBrush(color)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawEllipse(QPointF(cx, cy + 6.5), 0.9, 0.9)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-
-        elif t == "ui":
-            # Web 测试：现代显示器外框 (激活态屏幕内部带半透明微光) + 支架底座
-            screen_rect = QRectF(cx - 9.5, cy - 9.0, 19.0, 13.0)
-            if self.is_active:
-                painter.setBrush(QColor(37, 99, 235, 24))
-            else:
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(screen_rect, 1.8, 1.8)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-
-            # 底座立柱与底板横线
-            painter.drawLine(QPointF(cx, cy + 4.0), QPointF(cx, cy + 7.5))
-            painter.drawLine(QPointF(cx - 4.5, cy + 7.5), QPointF(cx + 4.5, cy + 7.5))
-
-        elif t == "im":
-            # 接口压测：两个交错穿插扣合的圆角胶囊链条环
-            left_rect = QRectF(cx - 7.5, cy - 6.0, 9.5, 7.0)
-            painter.drawRoundedRect(left_rect, 2.5, 2.5)
-            right_rect = QRectF(cx - 1.5, cy - 2.0, 9.5, 7.0)
-            painter.drawRoundedRect(right_rect, 2.5, 2.5)
-
-        elif t == "grid":
-            # 设备矩阵：精密正方形芯片主体 + 四周 8 根微型金属引脚
-            chip_rect = QRectF(cx - 5.5, cy - 5.5, 11.0, 11.0)
-            painter.drawRoundedRect(chip_rect, 2.0, 2.0)
-
-            # 上引脚
-            painter.drawLine(QPointF(cx - 2.5, cy - 8.5), QPointF(cx - 2.5, cy - 5.5))
-            painter.drawLine(QPointF(cx + 2.5, cy - 8.5), QPointF(cx + 2.5, cy - 5.5))
-            # 下引脚
-            painter.drawLine(QPointF(cx - 2.5, cy + 5.5), QPointF(cx - 2.5, cy + 8.5))
-            painter.drawLine(QPointF(cx + 2.5, cy + 5.5), QPointF(cx + 2.5, cy + 8.5))
-            # 左引脚
-            painter.drawLine(QPointF(cx - 8.5, cy - 2.5), QPointF(cx - 5.5, cy - 2.5))
-            painter.drawLine(QPointF(cx - 8.5, cy + 2.5), QPointF(cx - 5.5, cy + 2.5))
-            # 右引脚
-            painter.drawLine(QPointF(cx + 5.5, cy - 2.5), QPointF(cx + 8.5, cy - 2.5))
-            painter.drawLine(QPointF(cx + 5.5, cy + 2.5), QPointF(cx + 8.5, cy + 2.5))
-
-        elif t == "allure":
-            # 报告中心：数据展板三脚架 (展板外框 + 内部柱状数据线 + 三脚架)
-            board_rect = QRectF(cx - 7.5, cy - 8.5, 15.0, 10.5)
-            painter.drawRoundedRect(board_rect, 1.5, 1.5)
-
-            # 内部柱状线条 (低、中、高)
-            painter.drawLine(QPointF(cx - 4.0, cy - 0.5), QPointF(cx - 4.0, cy - 3.0))
-            painter.drawLine(QPointF(cx, cy - 0.5), QPointF(cx, cy - 5.0))
-            painter.drawLine(QPointF(cx + 4.0, cy - 0.5), QPointF(cx + 4.0, cy - 7.0))
-
-            # 下方支架
-            painter.drawLine(QPointF(cx, cy + 2.0), QPointF(cx, cy + 4.0))
-            painter.drawLine(QPointF(cx, cy + 4.0), QPointF(cx - 4.5, cy + 8.5))
-            painter.drawLine(QPointF(cx, cy + 4.0), QPointF(cx + 4.5, cy + 8.5))
-
-        elif t == "tool":
-            # UI 审查：精密科技放大镜 + 中心准星瞄准十字
-            # 镜面外环 (略偏左上方)
-            glass_rect = QRectF(cx - 7.0, cy - 8.5, 11.5, 11.5)
-            painter.drawEllipse(glass_rect)
-            # 准星微型十字 (中心坐标: cx - 1.25, cy - 2.75)
-            mcx, mcy = cx - 1.25, cy - 2.75
-            painter.drawLine(QPointF(mcx - 2.0, mcy), QPointF(mcx + 2.0, mcy))
-            painter.drawLine(QPointF(mcx, mcy - 2.0), QPointF(mcx, mcy + 2.0))
-            # 倾斜镜柄
-            painter.drawLine(QPointF(cx + 2.5, cy + 1.0), QPointF(cx + 7.5, cy + 6.0))
 
     def _draw_badge(self, painter: QPainter, anchor_x: float, anchor_y: float):
         """精准贴合在圆角正方形右上角的彩色微型胶囊 Badge (白底高清晰版)"""
@@ -496,6 +426,11 @@ class MainWindow(QMainWindow):
                 pass
 
         self._start_maximized = bool(desktop_config.get("window", "maximized", False))
+        self._pending_page_index: int = 0
+        self._page_last_refresh_ts: Dict[int, float] = {}
+        self._page_refresh_timer = QTimer(self)
+        self._page_refresh_timer.setSingleShot(True)
+        self._page_refresh_timer.timeout.connect(self._dispatch_page_refresh)
         self.init_ui()
 
     def init_ui(self):
@@ -593,6 +528,10 @@ class MainWindow(QMainWindow):
             pass
 
     def _switch_page(self, index: int):
+        prev_index = self.stacked_widget.currentIndex()
+        if index == prev_index:
+            return
+
         _page_names = {
             0: "移动端自动化",
             1: "Web自动化",
@@ -603,20 +542,61 @@ class MainWindow(QMainWindow):
         }
         from desktop_app.core.operation_logger import log_user_op
         log_user_op("主控制台", "切换页面", f"{index}:{_page_names.get(index, '未知页')}")
+
+        if prev_index == 5 and hasattr(self.page_inspector, "on_page_deactivated"):
+            try:
+                self.page_inspector.on_page_deactivated()
+            except Exception:
+                pass
+
+        # 界面切换永远 0 阻塞即时完成，后台数据刷新统一由 150ms 防抖异步派发
         self.stacked_widget.setCurrentIndex(index)
+        self._pending_page_index = index
+        self._page_refresh_timer.start(150)
+
+    def _dispatch_page_refresh(self) -> None:
+        """切页防抖落地：仅对最终停留的板块异步刷新数据，3 秒冷却内不重复扫硬件与磁盘"""
+        index = self._pending_page_index
+        if index != self.stacked_widget.currentIndex():
+            return
+
+        now = time.monotonic()
+        last_ts = self._page_last_refresh_ts.get(index, 0.0)
+        # UI 审查器首次激活必须立即挂载实例，其余刷新遵循 3 秒冷却防频繁重扫
+        if index == 5:
+            if hasattr(self.page_inspector, "on_page_activated"):
+                if not getattr(self.page_inspector, "is_loaded", False) or (now - last_ts >= 3.0):
+                    self._page_last_refresh_ts[index] = now
+                    self.page_inspector.on_page_activated()
+            return
+
+        if (now - last_ts) < 3.0:
+            return
+        self._page_last_refresh_ts[index] = now
+
         if index == 0:
             if hasattr(self.page_mobile, "top_status_pill"):
-                self.page_mobile.top_status_pill.refresh_all()
+                pill = self.page_mobile.top_status_pill
+                if hasattr(pill, "refresh_all_async"):
+                    pill.refresh_all_async(broadcast=True)
+                else:
+                    pill.refresh_all()
             elif hasattr(self.page_mobile, "_refresh_report_pill_count"):
                 self.page_mobile._refresh_report_pill_count()
-        elif index == 3 and hasattr(self.page_devices, "refresh_devices"):
-            self.page_devices.refresh_devices()
-        elif index == 4 and hasattr(self.page_reports, "refresh_reports"):
+        elif index == 3:
+            if hasattr(self.page_devices, "refresh_devices_async"):
+                self.page_devices.refresh_devices_async(show_toast=False)
+            elif hasattr(self.page_devices, "refresh_devices"):
+                self.page_devices.refresh_devices(show_toast=False)
+        elif index == 4:
             if hasattr(self.page_reports, "top_status_pill"):
-                self.page_reports.top_status_pill.refresh_all()
-            self.page_reports.refresh_reports()
-        elif index == 5 and hasattr(self.page_inspector, "on_page_activated"):
-            self.page_inspector.on_page_activated()
+                pill = self.page_reports.top_status_pill
+                if hasattr(pill, "refresh_all_async"):
+                    pill.refresh_all_async(broadcast=True)
+                else:
+                    pill.refresh_all()
+            if hasattr(self.page_reports, "refresh_reports"):
+                self.page_reports.refresh_reports(force=False)
 
     def show(self) -> None:
         """上屏前一步写入最大化状态，避免先按普通尺寸弹出再二次跳变"""
@@ -690,7 +670,16 @@ class MainWindow(QMainWindow):
 
         pm = getattr(self, "page_mobile", None)
         if pm is not None:
-            for attr in ("worker", "_env_installer_thread", "_wda_thread", "_svc_action_thread", "_svc_probe_thread"):
+            if hasattr(pm, "_cancel_live_sync"):
+                try:
+                    pm._cancel_live_sync()
+                except Exception:
+                    pass
+            for attr in (
+                "worker", "_env_installer_thread", "_wda_thread",
+                "_svc_action_thread", "_svc_probe_thread",
+                "_sync_thread", "_top_refresh_dev_thread",
+            ):
                 th = getattr(pm, attr, None)
                 if th is not None:
                     try:
@@ -700,6 +689,28 @@ class MainWindow(QMainWindow):
                             else:
                                 th.quit()
                             th.wait(1500)
+                    except Exception:
+                        pass
+
+        # 回收设备页、报告页及各页顶栏异步刷新线程
+        for page_obj in (
+            getattr(self, "page_mobile", None),
+            getattr(self, "page_web", None),
+            getattr(self, "page_api", None),
+            getattr(self, "page_devices", None),
+            getattr(self, "page_reports", None),
+        ):
+            if page_obj is None:
+                continue
+            for th in (
+                getattr(page_obj, "_scan_thread", None),
+                getattr(getattr(page_obj, "top_status_pill", None), "_refresh_thread", None),
+            ):
+                if th is not None:
+                    try:
+                        if th.isRunning():
+                            th.quit()
+                            th.wait(1200)
                     except Exception:
                         pass
 

@@ -5,7 +5,9 @@ import json
 import os
 import subprocess
 import sys
-from typing import Any, Dict, List
+import threading
+import time
+from typing import Any, Dict, List, Optional
 
 from .paths import PROJECT_ROOT, TESTS_DIR
 
@@ -285,16 +287,23 @@ class TestCollector(ast.NodeVisitor):
             self.functions.append(self._process_func(node))
 
 
-def collect_all_tests(tests_dir: str = TESTS_DIR) -> List[Dict[str, Any]]:
-    """递归遍历目录，融合静态 AST 与动态 Pytest 参数解析收集全量测试用例。"""
+def collect_all_tests(
+    tests_dir: str = TESTS_DIR,
+    cancel_event: Optional[threading.Event] = None,
+) -> List[Dict[str, Any]]:
+    """递归遍历目录，融合静态 AST 与动态 Pytest 参数解析收集全量测试用例（支持 cancel_event 中断）。"""
     catalog: List[Dict[str, Any]] = []
     abs_tests_dir = tests_dir if os.path.isabs(tests_dir) else os.path.join(PROJECT_ROOT, tests_dir)
     if not os.path.exists(abs_tests_dir):
         return catalog
 
     for root, dirs, files in os.walk(abs_tests_dir):
+        if cancel_event is not None and cancel_event.is_set():
+            return []
         dirs[:] = [d for d in dirs if d not in ("__pycache__", ".pytest_cache")]
         for file in files:
+            if cancel_event is not None and cancel_event.is_set():
+                return []
             if (file.startswith("test_") or file.endswith("_test.py")) and file.endswith(".py"):
                 full_path = os.path.join(root, file)
                 # 统一为相对于项目根目录的跨平台标准 posix 路径
@@ -354,17 +363,42 @@ def collect_all_tests(tests_dir: str = TESTS_DIR) -> List[Dict[str, Any]]:
 
                 py_exec = shutil.which("python") or shutil.which("python3")
 
+        if cancel_event is not None and cancel_event.is_set():
+            return []
+
         if py_exec:
             no_window = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 [py_exec, "-c", _PYTEST_COLLECT_SNIPPET],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 cwd=PROJECT_ROOT,
                 creationflags=no_window,
-                timeout=60,
             )
-            raw_out = proc.stdout or b""
+            deadline = time.monotonic() + 60.0
+            raw_out = b""
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+                    return []
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+                    raise subprocess.TimeoutExpired(proc.args, 60)
+                try:
+                    raw_out, _ = proc.communicate(timeout=min(0.15, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            raw_out = raw_out or b""
             try:
                 out = raw_out.decode("utf-8")
             except UnicodeDecodeError:

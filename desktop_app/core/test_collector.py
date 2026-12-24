@@ -6,7 +6,8 @@
 """
 import os
 import sys
-from typing import List, Dict, Any
+import threading
+from typing import List, Dict, Any, Optional
 
 from desktop_app.config import PROJECT_ROOT
 
@@ -39,11 +40,14 @@ class TestCollectorService:
             return False
 
     @staticmethod
-    def _get_catalog_data(force_refresh: bool = False) -> List[Dict[str, Any]]:
+    def _get_catalog_data(
+        force_refresh: bool = False,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> List[Dict[str, Any]]:
         """
         自适应获取测试用例目录清单：
         1. 若处于源码环境（存在 tests/ 目录），智能检测文件变动或请求强制刷新；
-           若有变动，0.1秒内极速全量重新扫描并自动写回 tests_catalog.json，零打包、秒级同步！
+           若有变动，全量重新扫描并自动写回 tests_catalog.json，支持 cancel_event 随时中断。
         2. 若无变动或无源码环境（纯打包运行态），毫秒级优先读取 tests_catalog.json 静态索引。
         """
         cached_json = os.path.join(PROJECT_ROOT, "tests", "tests_catalog.json")
@@ -52,7 +56,9 @@ class TestCollectorService:
         # 源码存在时的热更新感知：文件变更或强制刷新时自动重扫并写回缓存
         if os.path.exists(src_tests) and (force_refresh or TestCollectorService._is_cache_stale(src_tests, cached_json)):
             try:
-                catalog = collect_all_tests(src_tests)
+                catalog = collect_all_tests(src_tests, cancel_event=cancel_event)
+                if cancel_event is not None and cancel_event.is_set():
+                    return []
                 if catalog:
                     try:
                         with open(cached_json, "w", encoding="utf-8") as f:
@@ -63,6 +69,9 @@ class TestCollectorService:
             except Exception:
                 pass
 
+        if cancel_event is not None and cancel_event.is_set():
+            return []
+
         if os.path.exists(cached_json):
             try:
                 with open(cached_json, "r", encoding="utf-8") as f:
@@ -72,15 +81,21 @@ class TestCollectorService:
             except Exception:
                 pass
 
-        return collect_all_tests(src_tests)
+        return collect_all_tests(src_tests, cancel_event=cancel_event)
 
     @staticmethod
-    def get_test_hierarchy(category: str = "mobile", force_refresh: bool = False) -> List[Dict[str, Any]]:
+    def get_test_hierarchy(
+        category: str = "mobile",
+        force_refresh: bool = False,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> List[Dict[str, Any]]:
         """
         按 一级目录(Category) -> 二级文件(File) -> 三级类(Class) -> 四级用例(Test) -> 五级参数(Param)
         组织全量多级测试用例树结构
         """
-        all_catalog = TestCollectorService._get_catalog_data(force_refresh=force_refresh)
+        all_catalog = TestCollectorService._get_catalog_data(force_refresh=force_refresh, cancel_event=cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            return []
         categories: Dict[str, List[Dict[str, Any]]] = {}
         direct_files: List[Dict[str, Any]] = []
 
