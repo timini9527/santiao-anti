@@ -17,9 +17,12 @@ _QT_DLL_HANDLES = []
 # 必须在最开头调用，防止 Windows 打包时多进程/子进程递归拉起产生进程炸弹
 multiprocessing.freeze_support()
 
-# 冻结打包环境元数据兜底补丁：防止 pymobiledevice3 及其传递依赖（如 apple_compress / pyimg4）
-# 在 PyInstaller 环境下因未完整携带 .dist-info 抛出 PackageNotFoundError 导致子进程崩溃
+# 冻结打包环境兼容性补丁：
+# 1. 开启 OpenCV 官方加载器开关，避免 macOS .app 下 Contents/Frameworks 位于 sys.path[0]
+#    导致 cv2 二次导入 symlinked __init__.py 触发 recursion is detected 报错；
+# 2. 兜底拦截 importlib.metadata.version，防止 pymobiledevice3 及其传递依赖因缺失 .dist-info 报错崩溃。
 if getattr(sys, "frozen", False):
+    setattr(sys, "OpenCV_REPLACE_SYS_PATH_0", True)
     try:
         import importlib.metadata as _ilm
         _orig_ilm_version = _ilm.version

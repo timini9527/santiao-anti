@@ -161,7 +161,13 @@ jobs:
 
       - name: 执行自动化打包生成原生 .app 与 .dmg 安装镜像 (${{ matrix.arch }})
         run: |
+          set -e
           .venv/bin/python desktop_app/build_mac_app.py
+          APP_BIN="dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/allure-cli/bin/allure"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/adb"
+          echo "执行打包产物内置自举 pytest 收集自检 (验证 cv2/rapidocr/config 零异常)..."
+          "${APP_BIN}" --internal-pytest --collect-only -q tests/smoke_test/test_smoke_chat.py::TestSmokeChatCore::test_send_text_message
 
       - name: 上传最终生成的 macOS DMG 安装包至 GitHub 页面 (${{ matrix.arch }})
         uses: actions/upload-artifact@v4

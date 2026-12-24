@@ -124,8 +124,13 @@ workflows:
           MAC_TARGET_ARCH=x86_64 arch -x86_64 .venv_x64/bin/python desktop_app/build_mac_app.py
 
           echo "校验生成的 x86_64 应用架构与 DMG 安装包..."
-          file "dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
-          file "dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台" | grep -q "x86_64"
+          APP_BIN="dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
+          file "${APP_BIN}"
+          file "${APP_BIN}" | grep -q "x86_64"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/allure-cli/bin/allure"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/adb"
+          echo "执行打包产物内置自举 pytest 收集自检 (验证 cv2/rapidocr/config 零异常)..."
+          arch -x86_64 "${APP_BIN}" --internal-pytest --collect-only -q tests/smoke_test/test_smoke_chat.py::TestSmokeChatCore::test_send_text_message
           ls -lh dist/SetupInstaller/*.dmg
 
     artifacts:
@@ -244,7 +249,12 @@ workflows:
           set -e
           .venv/bin/python desktop_app/build_mac_app.py
 
-          echo "校验生成的 DMG 安装包..."
+          echo "校验生成的 ARM64 应用与 DMG 安装包..."
+          APP_BIN="dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/allure-cli/bin/allure"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/adb"
+          echo "执行打包产物内置自举 pytest 收集自检 (验证 cv2/rapidocr/config 零异常)..."
+          "${APP_BIN}" --internal-pytest --collect-only -q tests/smoke_test/test_smoke_chat.py::TestSmokeChatCore::test_send_text_message
           ls -lh dist/SetupInstaller/*.dmg
 
     artifacts:
