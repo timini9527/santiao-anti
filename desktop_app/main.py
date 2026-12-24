@@ -140,7 +140,10 @@ def _prepare_qt_runtime() -> None:
         if os.path.isdir(d):
             try:
                 _QT_DLL_HANDLES.append(os.add_dll_directory(d))
-                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+                cur_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+                norm_d = os.path.normcase(os.path.normpath(d))
+                deduped = [p for p in cur_parts if os.path.normcase(os.path.normpath(p)) != norm_d]
+                os.environ["PATH"] = os.pathsep.join([d] + deduped)
             except Exception:
                 pass
 

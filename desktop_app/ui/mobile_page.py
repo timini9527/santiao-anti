@@ -112,85 +112,7 @@ def _fallback_read_devices_yaml_globals(yaml_path: Optional[str] = None) -> Dict
     return result
 
 
-def _fallback_sync_devices_yaml_globals(
-    current_env: Optional[str] = None,
-    app_env: Optional[str] = None,
-    current_platform: Optional[str] = None,
-    receiver_platform: Optional[str] = None,
-    device3_platform: Optional[str] = None,
-    yaml_path: Optional[str] = None,
-) -> bool:
-    path = yaml_path or _resolve_devices_yaml_path()
-    if not os.path.isfile(path):
-        return False
-    updates: Dict[str, str] = {}
-    if current_env and current_env.strip():
-        updates["current_env"] = current_env.strip().lower()
-    if app_env and app_env.strip():
-        updates["app_env"] = app_env.strip().lower()
-    if current_platform and current_platform.strip():
-        updates["current_platform"] = current_platform.strip().lower()
-    if receiver_platform and receiver_platform.strip():
-        updates["receiver_platform"] = receiver_platform.strip().lower()
-    if device3_platform and device3_platform.strip():
-        updates["device3_platform"] = device3_platform.strip().lower()
-    if not updates:
-        return False
-    insert_comments = {
-        "receiver_platform": "      # 设备 2（接收端/协同）平台，留空或注释则自动跟随 current_platform",
-        "device3_platform": "       # 设备 3（第三端/并发）平台，留空或注释则自动跟随 current_platform",
-    }
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            original = f.read()
-        updated = original
-        eol = "\r\n" if "\r\n" in original else "\n"
-        for key, val in updates.items():
-            active_pat = re.compile(
-                rf'^([ \t]*{key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
-                flags=re.MULTILINE,
-            )
-            if active_pat.search(updated):
-                updated = active_pat.sub(lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}', updated, count=1)
-            else:
-                commented_pat = re.compile(
-                    rf'^[ \t]*#[ \t]*({key}[ \t]*:[ \t]*)(["\']?)([A-Za-z0-9_\-]+)\2(.*)$',
-                    flags=re.MULTILINE,
-                )
-                if commented_pat.search(updated):
-                    updated = commented_pat.sub(lambda m, v=val: f'{m.group(1)}"{v}"{m.group(4)}', updated, count=1)
-                elif key in insert_comments:
-                    anchor_key = "receiver_platform" if key == "device3_platform" else "current_platform"
-                    anchor_pat = re.compile(rf'^([ \t]*{anchor_key}[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
-                    if not anchor_pat.search(updated):
-                        anchor_pat = re.compile(r'^([ \t]*current_platform[ \t]*:[^\r\n]*)', flags=re.MULTILINE)
-                    if anchor_pat.search(updated):
-                        line_to_add = f'{key}: "{val}"{insert_comments[key]}'
-                        updated = anchor_pat.sub(lambda m, line=line_to_add: f"{m.group(1)}{eol}{line}", updated, count=1)
-        if updated != original:
-            with open(path, "w", encoding="utf-8", newline="") as f:
-                f.write(updated)
-            return True
-    except Exception:
-        pass
-    return False
-
-
-_cfg_sync_fn = getattr(_desktop_cfg_mod, "sync_devices_yaml_globals", None)
-_cfg_supports_multi_slot = False
-if callable(_cfg_sync_fn):
-    try:
-        _sync_params = inspect.signature(_cfg_sync_fn).parameters
-        _cfg_supports_multi_slot = "receiver_platform" in _sync_params and "device3_platform" in _sync_params
-    except Exception:
-        _cfg_supports_multi_slot = False
-
-read_devices_yaml_globals = (
-    getattr(_desktop_cfg_mod, "read_devices_yaml_globals", _fallback_read_devices_yaml_globals)
-    if _cfg_supports_multi_slot
-    else _fallback_read_devices_yaml_globals
-)
-sync_devices_yaml_globals = _cfg_sync_fn if _cfg_supports_multi_slot else _fallback_sync_devices_yaml_globals
+read_devices_yaml_globals = getattr(_desktop_cfg_mod, "read_devices_yaml_globals", _fallback_read_devices_yaml_globals)
 
 def _detect_local_lan_ip() -> str:
     """获取本机真实有效局域网 IP"""
@@ -1192,7 +1114,7 @@ class MobilePage(QWidget):
         self._apply_translucent_combo_popup(self.combo_env)
         self.combo_env.addItem("dev", "dev")
         self.combo_env.addItem("test", "test")
-        self.combo_env.setToolTip("对应 devices.yaml 的 current_env（设备池配置组），控制台优先并自动同步")
+        self.combo_env.setToolTip("设备池配置组（运行时通过环境变量覆盖生效，不改写 config/devices.yaml）")
         self.combo_env.currentIndexChanged.connect(self._on_config_changed)
 
         lbl_app_env = QLabel("业务环境")
@@ -1203,7 +1125,7 @@ class MobilePage(QWidget):
         self.combo_app_env.addItem("prod", "prod")
         self.combo_app_env.addItem("gray", "gray")
         self.combo_app_env.addItem("test", "test")
-        self.combo_app_env.setToolTip("对应 devices.yaml 的 app_env（后端业务环境：prod/gray/test），控制台优先并自动同步")
+        self.combo_app_env.setToolTip("后端业务环境（prod/gray/test，运行时通过环境变量覆盖生效，不改写 config/devices.yaml）")
         self.combo_app_env.currentIndexChanged.connect(self._on_config_changed)
 
         env_row.addWidget(lbl_env)
@@ -1217,17 +1139,17 @@ class MobilePage(QWidget):
 
         # 2. 三端设备一字排开（均可独立选 iOS / Android / HarmonyOS 及对应 UDID，支持任意组合同时启动）
         dev1_row, self.combo_plat1, self.combo_udid1 = self._create_device_row(
-            1, "设备 1", "设备 1（发送端 / 主控，同步 devices.yaml current_platform）"
+            1, "设备 1", "设备 1（发送端 / 主控，运行时通过环境变量生效，不改写 devices.yaml）"
         )
         body_layout.addLayout(dev1_row)
 
         dev2_row, self.combo_plat2, self.combo_udid2 = self._create_device_row(
-            2, "设备 2", "设备 2（接收端 / 协同，同步 devices.yaml receiver_platform）"
+            2, "设备 2", "设备 2（接收端 / 协同，运行时通过环境变量生效，不改写 devices.yaml）"
         )
         body_layout.addLayout(dev2_row)
 
         dev3_row, self.combo_plat3, self.combo_udid3 = self._create_device_row(
-            3, "设备 3", "设备 3（第三端 / 三机并发，同步 devices.yaml device3_platform）"
+            3, "设备 3", "设备 3（第三端 / 三机并发，运行时通过环境变量生效，不改写 devices.yaml）"
         )
         body_layout.addLayout(dev3_row)
 
@@ -2736,14 +2658,14 @@ class MobilePage(QWidget):
         return target_u
 
     def _on_slot_platform_changed(self, slot_idx: int) -> None:
-        """某槽位切换平台下拉框时：立刻按新平台刷新该槽位在线 UDID 候选，并同步持久化与 devices.yaml"""
+        """某槽位切换平台下拉框时：立刻按新平台刷新该槽位在线 UDID 候选，并仅保存至桌面端本地记忆"""
         if getattr(self, "_is_loading_config", False):
             return
         self._rebuild_slot_udid_candidates(slot_idx, prefer_auto_pick=True)
         self._on_config_changed()
 
     def _on_udid_text_changed(self, slot_idx: int, raw_text: str):
-        """UDID 变化时：若手动贴入了属于他端的在线 UDID 则联动切平台并刷新候选，随后持久化"""
+        """UDID 变化时：若手动贴入了属于他端的在线 UDID 则联动切平台并刷新候选，随后保存至桌面端本地记忆"""
         if getattr(self, "_is_loading_config", False):
             return
         detected_plat = self._get_known_device_platform(raw_text, raw_text)
@@ -2755,27 +2677,6 @@ class MobilePage(QWidget):
                 plat_combo.blockSignals(False)
                 self._rebuild_slot_udid_candidates(slot_idx, prefer_auto_pick=False)
         self._on_config_changed()
-
-    def _sync_globals_to_devices_yaml(self, log_change: bool = False) -> None:
-        """将控制台当前生效的环境与设备 1/2/3 平台原地保注释同步到 config/devices.yaml"""
-        env_val = str(self.combo_env.currentData() or "dev")
-        app_env_val = str(self.combo_app_env.currentData() or "prod")
-        plat1_val = str(self.combo_plat1.currentData() or "android")
-        plat2_val = str(self.combo_plat2.currentData() or plat1_val)
-        plat3_val = str(self.combo_plat3.currentData() or "harmonyos")
-        changed = sync_devices_yaml_globals(
-            current_env=env_val,
-            app_env=app_env_val,
-            current_platform=plat1_val,
-            receiver_platform=plat2_val,
-            device3_platform=plat3_val,
-        )
-        if changed and log_change:
-            self.append_log(
-                f"🔄 [配置同步] 已同步至 config/devices.yaml："
-                f"current_env={env_val}, app_env={app_env_val}, "
-                f"设备1={plat1_val}, 设备2={plat2_val}, 设备3={plat3_val}"
-            )
 
     # ==================== 6. 状态持久化 ====================
     def load_persisted_config(self):
@@ -2827,9 +2728,6 @@ class MobilePage(QWidget):
             if urls_expanded
             else "▸ 远程 Appium 服务地址 (4723 / 4724 / 4725)"
         )
-
-        # 将控制台优先的全局配置同步回 devices.yaml（保注释原地更新，保持双端一致）
-        self._sync_globals_to_devices_yaml(log_change=False)
 
         self.edit_private_chat.setText(cfg.get("private_chat_name", ""))
         self.edit_group_chat.setText(cfg.get("group_chat_name", ""))
@@ -2918,9 +2816,6 @@ class MobilePage(QWidget):
         desktop_config.set("mobile", "role", role)
         if hasattr(self, "allure_dashboard") and self.allure_dashboard:
             self.allure_dashboard.set_role_view(role)
-
-        # 控制台修改全局环境与主控平台时，原地同步回 config/devices.yaml
-        self._sync_globals_to_devices_yaml(log_change=True)
 
     def _save_chat_vars(self):
         """保存私聊和群聊变量至本地配置，确保再次启动后数据完整恢复（记忆模式）"""
@@ -3184,9 +3079,6 @@ class MobilePage(QWidget):
         u1_clean = self._extract_clean_udid(self.combo_udid1.currentText())
         u2_clean = self._extract_clean_udid(self.combo_udid2.currentText())
         u3_clean = self._extract_clean_udid(self.combo_udid3.currentText())
-
-        # 执行前保底同步一次全局环境到 devices.yaml，确保控制台优先且配置文件保持一致
-        self._sync_globals_to_devices_yaml(log_change=False)
 
         # 组装回执数据字典并序列化为 JSON 字符串，供底层 DriverFactory 与 ChatStrategy 动态读取
         receipt_dict = {
@@ -4294,8 +4186,153 @@ class MobilePage(QWidget):
 
         self._run_svc_background_task("start", _worker, _on_done)
 
+    @staticmethod
+    def _find_windows_listening_pids(port_min: int = 4723, port_max: int = 4731) -> Dict[int, Set[int]]:
+        """
+        Windows 端精准扫描指定端口区间内的 TCP LISTENING 进程 PID：
+        1. 优先调用系统原生 iphlpapi.GetExtendedTcpTable（IPv4 + IPv6），零子进程、零 shell、不受 PATH 或脱离控制台句柄影响；
+        2. 兜底直调绝对路径 System32\\netstat.exe -ano -p TCP（shell=False + stdin=DEVNULL），兼容中英文系统。
+        """
+        result: Dict[int, Set[int]] = {}
+        try:
+            import ctypes
+            import struct
+            from ctypes import wintypes
+
+            tcp_table_owner_pid_listener = 3
+
+            class _MibTcpRowOwnerPid(ctypes.Structure):
+                _fields_ = [
+                    ("dwState", wintypes.DWORD),
+                    ("dwLocalAddr", wintypes.DWORD),
+                    ("dwLocalPort", wintypes.DWORD),
+                    ("dwRemoteAddr", wintypes.DWORD),
+                    ("dwRemotePort", wintypes.DWORD),
+                    ("dwOwningPid", wintypes.DWORD),
+                ]
+
+            class _MibTcp6RowOwnerPid(ctypes.Structure):
+                _fields_ = [
+                    ("ucLocalAddr", ctypes.c_ubyte * 16),
+                    ("dwLocalScopeId", wintypes.DWORD),
+                    ("dwLocalPort", wintypes.DWORD),
+                    ("ucRemoteAddr", ctypes.c_ubyte * 16),
+                    ("dwRemoteScopeId", wintypes.DWORD),
+                    ("dwRemotePort", wintypes.DWORD),
+                    ("dwState", wintypes.DWORD),
+                    ("dwOwningPid", wintypes.DWORD),
+                ]
+
+            iphlpapi = ctypes.WinDLL("iphlpapi", use_last_error=True)
+            for af_family, row_cls in ((2, _MibTcpRowOwnerPid), (23, _MibTcp6RowOwnerPid)):
+                size = wintypes.DWORD(0)
+                iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, af_family, tcp_table_owner_pid_listener, 0)
+                if size.value <= 4:
+                    continue
+                buf = ctypes.create_string_buffer(size.value)
+                ret = iphlpapi.GetExtendedTcpTable(buf, ctypes.byref(size), False, af_family, tcp_table_owner_pid_listener, 0)
+                if ret != 0:
+                    continue
+                count = struct.unpack_from("<I", buf.raw, 0)[0]
+                row_size = ctypes.sizeof(row_cls)
+                for idx in range(count):
+                    offset = 4 + idx * row_size
+                    if offset + row_size > len(buf.raw):
+                        break
+                    row = row_cls.from_buffer_copy(buf.raw, offset)
+                    port = socket.ntohs(int(row.dwLocalPort) & 0xFFFF)
+                    pid = int(row.dwOwningPid)
+                    if port_min <= port <= port_max and pid > 0:
+                        result.setdefault(port, set()).add(pid)
+        except Exception:
+            pass
+
+        if result:
+            return result
+
+        # 兜底：直调 System32\netstat.exe，禁止 shell=True 与 findstr 管道
+        try:
+            sys32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+            netstat_exe = os.path.join(sys32, "netstat.exe")
+            if not os.path.isfile(netstat_exe):
+                netstat_exe = "netstat"
+            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            proc = subprocess.run(
+                [netstat_exe, "-ano", "-p", "TCP"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=5,
+                creationflags=create_no_window,
+            )
+            raw_out = proc.stdout.decode("gbk", errors="ignore") if proc.stdout else ""
+            for line in raw_out.splitlines():
+                parts = line.split()
+                if len(parts) < 5:
+                    continue
+                state = parts[3].upper()
+                if state not in ("LISTENING", "侦听"):
+                    continue
+                local_addr = parts[1]
+                pid_str = parts[-1]
+                if ":" not in local_addr or not pid_str.isdigit():
+                    continue
+                port_part = local_addr.rsplit(":", 1)[-1]
+                if not port_part.isdigit():
+                    continue
+                port = int(port_part)
+                pid = int(pid_str)
+                if port_min <= port <= port_max and pid > 0:
+                    result.setdefault(port, set()).add(pid)
+        except Exception:
+            pass
+
+        return result
+
+    @staticmethod
+    def _terminate_windows_pid(pid: int) -> bool:
+        """
+        Windows 端可靠终止指定 PID 及其子进程树：
+        优先直调 System32\\taskkill.exe /F /T /PID，失败时回退 Win32 TerminateProcess。
+        """
+        if pid <= 0 or pid == os.getpid():
+            return False
+        create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            sys32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+            taskkill_exe = os.path.join(sys32, "taskkill.exe")
+            if not os.path.isfile(taskkill_exe):
+                taskkill_exe = "taskkill"
+            res = subprocess.run(
+                [taskkill_exe, "/F", "/T", "/PID", str(pid)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=5,
+                creationflags=create_no_window,
+            )
+            if res.returncode == 0:
+                return True
+        except Exception:
+            pass
+
+        try:
+            import ctypes
+
+            process_terminate = 0x0001
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.OpenProcess(process_terminate, False, int(pid))
+            if handle:
+                try:
+                    ok = bool(kernel32.TerminateProcess(handle, 1))
+                    return ok
+                finally:
+                    kernel32.CloseHandle(handle)
+        except Exception:
+            pass
+
+        return False
+
     def _stop_appium_service(self):
-        """关闭 Appium 批量服务 (后台异步执行，跨 Windows / macOS 精准释放 4723~4731 端口)"""
+        """关闭 Appium 批量服务 (后台异步执行，跨 Windows / macOS 精准释放 4723~4731 端口并校验彻底释放)"""
         if self._svc_action_busy:
             return
 
@@ -4305,36 +4342,29 @@ class MobilePage(QWidget):
         def _worker(emit_log: Any, _is_stopped: Any) -> Dict[str, Any]:
             killed_pids: Set[str] = set()
             ports_closed: List[int] = []
-            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
             if sys.platform == "win32":
                 try:
-                    for port in range(4723, 4732):
-                        cmd = f"netstat -ano | findstr :{port}"
-                        proc = subprocess.run(
-                            cmd,
-                            shell=True,
-                            capture_output=True,
-                            text=True,
-                            timeout=5,
-                            creationflags=create_no_window,
-                        )
-                        if proc.stdout:
-                            for line in proc.stdout.strip().splitlines():
-                                parts = line.split()
-                                if len(parts) >= 5 and "LISTENING" in parts:
-                                    pid = parts[-1]
-                                    if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
-                                        killed_pids.add(pid)
-                                        ports_closed.append(port)
-                                        subprocess.run(
-                                            f"taskkill /F /T /PID {pid}",
-                                            shell=True,
-                                            capture_output=True,
-                                            timeout=5,
-                                            creationflags=create_no_window,
-                                        )
-                                        emit_log(f"  - 已终止 Windows 进程 PID: {pid} (占用端口: {port})")
+                    # 最多执行两轮扫描清理，避免子进程短暂重绑或释放延迟
+                    for round_idx in range(2):
+                        port_pid_map = self._find_windows_listening_pids(4723, 4731)
+                        if not port_pid_map:
+                            break
+                        round_killed = False
+                        for port, pids in sorted(port_pid_map.items()):
+                            for pid_int in sorted(pids):
+                                pid_str = str(pid_int)
+                                ok = self._terminate_windows_pid(pid_int)
+                                if ok:
+                                    killed_pids.add(pid_str)
+                                    ports_closed.append(port)
+                                    round_killed = True
+                                    emit_log(f"  - 已终止 Windows 进程 PID: {pid_str} (占用端口: {port})")
+                                else:
+                                    emit_log(f"  ⚠️ 尝试终止进程 PID: {pid_str} (端口: {port}) 未返回成功，请检查权限")
+                        if not round_killed or round_idx == 1:
+                            break
+                        time.sleep(0.35)
                 except Exception as e:
                     emit_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
                     emit_log("==================================================")
@@ -4342,41 +4372,87 @@ class MobilePage(QWidget):
             else:
                 try:
                     for port in range(4723, 4732):
-                        proc = subprocess.run(["lsof", "-ti", f":{port}"], capture_output=True, text=True, timeout=5)
+                        proc = subprocess.run(
+                            ["lsof", "-ti", f":{port}"],
+                            stdin=subprocess.DEVNULL,
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                        )
                         if proc.stdout:
                             for pid_str in proc.stdout.strip().splitlines():
                                 pid = pid_str.strip()
                                 if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
                                     killed_pids.add(pid)
                                     ports_closed.append(port)
-                                    subprocess.run(["kill", "-9", pid], capture_output=True, timeout=5)
+                                    subprocess.run(["kill", "-9", pid], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
                                     emit_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
-                    subprocess.run(["pkill", "-f", "appium"], capture_output=True, timeout=5)
+                    subprocess.run(["pkill", "-f", "appium"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
                 except Exception as e:
                     emit_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
                     emit_log("==================================================")
                     return {"error": str(e)}
 
-            still_alive = any(self._probe_appium_port(p)[0] for p in (4723, 4724, 4725))
+            # 等待操作系统内核彻底回收 TCP 监听端口（最多等待 3 秒，全部释放立即提前返回）
+            deadline = time.monotonic() + 3.0
+            alive_ports: List[int] = []
+            while True:
+                alive_ports = [p for p in (4723, 4724, 4725) if self._probe_appium_port(p)[0]]
+                if not alive_ports or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.15)
+
+            still_alive = bool(alive_ports)
+            if still_alive:
+                alive_str = ", ".join(map(str, alive_ports))
+                remain_pids: List[str] = []
+                if sys.platform == "win32":
+                    rem_map = self._find_windows_listening_pids(4723, 4731)
+                    remain_pids = sorted({str(pid) for p, ps in rem_map.items() if p in alive_ports for pid in ps})
+                emit_log(f"⚠️ [关闭未完全] 仍有端口处于监听状态: {alive_str}" + (f" (PID: {', '.join(remain_pids)})" if remain_pids else ""))
+                emit_log("==================================================")
+                return {
+                    "killed_count": len(killed_pids),
+                    "pids_str": ", ".join(sorted(killed_pids)),
+                    "ports_str": ", ".join(map(str, sorted(set(ports_closed)))),
+                    "still_alive": True,
+                    "alive_ports": alive_ports,
+                    "remain_pids": remain_pids,
+                }
+
             if killed_pids:
                 ports_str = ", ".join(map(str, sorted(set(ports_closed))))
                 pids_str = ", ".join(sorted(killed_pids))
                 emit_log(f"✅ [关闭成功] 已成功终止 {len(killed_pids)} 个后台服务进程 (PID: {pids_str})，释放端口: {ports_str}")
                 emit_log("==================================================")
-                return {"killed_count": len(killed_pids), "pids_str": pids_str, "ports_str": ports_str, "still_alive": still_alive}
+                return {"killed_count": len(killed_pids), "pids_str": pids_str, "ports_str": ports_str, "still_alive": False}
 
             emit_log("ℹ [关闭完成] 4723~4731 端口均处于空闲状态，未检测到活跃的 Appium 服务进程。")
             emit_log("==================================================")
-            return {"killed_count": 0, "still_alive": still_alive}
+            return {"killed_count": 0, "still_alive": False}
 
         def _on_done(res: Dict[str, Any]) -> None:
             if res.get("error"):
                 self._update_appium_svc_buttons(busy_action="")
                 self._show_styled_msg("critical", "关闭失败", f"关闭 Appium 服务进程时发生异常：\n{res['error']}")
                 return
-            self._appium_running = bool(res.get("still_alive", False))
+
+            still_alive = bool(res.get("still_alive", False))
+            self._appium_running = still_alive
             self._update_appium_svc_buttons(busy_action="")
-            if res.get("killed_count", 0) > 0:
+
+            if still_alive:
+                alive_str = ", ".join(map(str, res.get("alive_ports", [])))
+                remain_pids = res.get("remain_pids", [])
+                pid_tip = f"\n• 仍在监听 PID: {', '.join(remain_pids)}" if remain_pids else ""
+                self._show_styled_msg(
+                    "warning",
+                    "部分服务未能关闭",
+                    f"检测到以下 Appium 端口仍在监听，未能完全释放：{alive_str}{pid_tip}\n\n"
+                    f"可能原因：该进程由更高权限（管理员）启动，或被外部终端守护。\n"
+                    f"建议以管理员权限运行控制台，或在任务管理器中手动结束对应 node.exe 进程。",
+                )
+            elif res.get("killed_count", 0) > 0:
                 self._show_styled_msg(
                     "info",
                     "关闭成功",
