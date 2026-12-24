@@ -385,7 +385,7 @@ class DevicesPage(QWidget):
                 subprocess.Popen(["appium", "server", "-p", str(port)], shell=True)
                 msg = f"已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
             else:
-                from desktop_app.core.path_resolver import SmartPathResolver, ensure_cross_platform_path
+                from desktop_app.core.path_resolver import ensure_cross_platform_path
 
                 ensure_cross_platform_path()
                 appium_bin = (

@@ -4152,8 +4152,6 @@ class MobilePage(QWidget):
                     if os.path.isabs(appium_bin):
                         extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
                     try:
-                        from desktop_app.core.path_resolver import SmartPathResolver
-
                         tc = SmartPathResolver.discover_mobile_toolchain()
                         for tk in ("adb", "hdc"):
                             tp = tc.get(tk)
@@ -4839,8 +4837,6 @@ class MobilePage(QWidget):
         steps: List[Tuple[str, List[str], bool]] = []
 
         if sys.platform == "darwin":
-            from desktop_app.core.path_resolver import SmartPathResolver
-
             local_node_bin = os.path.expanduser("~/.local/node/bin")
             local_adb_bin = os.path.expanduser("~/Library/Android/sdk/platform-tools")
             os.environ["PATH"] = f"{local_node_bin}{os.pathsep}{local_adb_bin}{os.pathsep}{os.environ.get('PATH', '')}"
@@ -5095,7 +5091,7 @@ class MobilePage(QWidget):
     def _on_env_install_finished(self, ok: bool, msg: str):
         """环境安装完成回调"""
         try:
-            from desktop_app.core.path_resolver import SmartPathResolver, ensure_cross_platform_path
+            from desktop_app.core.path_resolver import ensure_cross_platform_path
 
             ensure_cross_platform_path()
             SmartPathResolver.discover_mobile_toolchain(force_refresh=True)

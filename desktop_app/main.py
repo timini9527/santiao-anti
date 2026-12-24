@@ -41,15 +41,42 @@ if "--internal-pytest" in sys.argv:
     _idx = sys.argv.index("--internal-pytest")
     _pytest_args = sys.argv[_idx + 1:]
     try:
+        import importlib.machinery
+        import importlib.util
         from desktop_app.core.path_resolver import SmartPathResolver
+
         _root = SmartPathResolver.get_project_root()
         if _root:
             if _root not in sys.path:
                 sys.path.insert(0, _root)
             os.chdir(_root)
-        # 清理可能误缓存的 namespace package，确保优先命中根目录 config.py
-        if "config" in sys.modules and not hasattr(sys.modules["config"], "CONFIG_DIR"):
-            sys.modules.pop("config", None)
+
+            # 冻结态下将磁盘 PathFinder 置于 PyiFrozenImporter 之前，优先加载项目根目录 config.py / core/ 等测试源码，
+            # 防止命中 PyInstaller 误冻结成顶层模块的 desktop_app/config.py (仅含 CONFIG_FILE) 或 desktop_app/core/
+            if getattr(sys, "frozen", False):
+                if importlib.machinery.PathFinder in sys.meta_path:
+                    sys.meta_path.remove(importlib.machinery.PathFinder)
+                sys.meta_path.insert(0, importlib.machinery.PathFinder)
+
+            # 清理可能被预缓存的顶层 config / core 模块（保留 desktop_app.config / desktop_app.core）
+            for _mod_k in list(sys.modules.keys()):
+                if _mod_k == "config" or _mod_k == "core" or _mod_k.startswith("core."):
+                    sys.modules.pop(_mod_k, None)
+
+            # 显式按绝对路径加载项目根目录 config.py 注入 sys.modules["config"]，彻底杜绝加载到 desktop_app/config.py
+            _cfg_candidates = [os.path.join(_root, "config.py")]
+            _meipass = getattr(sys, "_MEIPASS", "")
+            if _meipass:
+                _cfg_candidates.append(os.path.join(_meipass, "config.py"))
+            for _root_cfg_py in _cfg_candidates:
+                if os.path.isfile(_root_cfg_py):
+                    _spec = importlib.util.spec_from_file_location("config", _root_cfg_py)
+                    if _spec and _spec.loader:
+                        _cfg_mod = importlib.util.module_from_spec(_spec)
+                        _spec.loader.exec_module(_cfg_mod)
+                        if hasattr(_cfg_mod, "CONFIG_DIR"):
+                            sys.modules["config"] = _cfg_mod
+                            break
     except Exception:
         pass
     sys.exit(pytest.main(_pytest_args))
