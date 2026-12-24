@@ -208,7 +208,7 @@ class ApiPage(QWidget):
             self.btn_toggle_ws.setStyleSheet("background: #e11d48; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
             self.card_ws.update_value("● Connected", "心跳维持在线")
             self.card_ws.lbl_val.setStyleSheet("color: #059669; font-size: 20px; font-weight: 800;")
-            show_app_message(self, "info", "WebSocket 握手", "WebSocket 长连接建立握手成功！心跳维持正常。")
+            show_app_message(self, "success", "WebSocket 握手", "WebSocket 长连接建立握手成功！心跳维持正常。")
         else:
             self.btn_toggle_ws.setText("建立长连接握手")
             self.btn_toggle_ws.setStyleSheet("background: #059669; color: #ffffff; font-size: 12px; font-weight: 700; padding: 0 14px; border: none; border-radius: 6px;")
@@ -370,7 +370,9 @@ class ApiPage(QWidget):
                 "QPushButton:hover { background: #eff6ff; border-color: #93c5fd; }"
             )
             btn_assert.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn_assert.clicked.connect(lambda ch, n=name: show_app_message(self, "info", "协议断言", f"✅ 协议用例 [{n}] 执行成功，状态码 200，断言通过！"))
+            btn_assert.clicked.connect(
+                lambda ch, n=name: show_app_message(self, "success", "协议断言", f"协议用例 [{n}] 执行成功，状态码 200，断言通过！")
+            )
             i_layout.addWidget(btn_assert)
 
             layout.addWidget(item_box)

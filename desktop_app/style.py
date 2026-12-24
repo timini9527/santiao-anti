@@ -318,6 +318,7 @@ QLineEdit:focus, QSpinBox:focus {
 
 /* ==================== 2.2 下拉选择框 QComboBox 深度美化 (Element Plus 原生级质感) ==================== */
 QComboBox {
+    combobox-popup: 0;
     background-color: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 6px;

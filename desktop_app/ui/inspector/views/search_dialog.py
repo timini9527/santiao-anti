@@ -106,10 +106,23 @@ class SearchElementDialog(QDialog):
             QLabel, QCheckBox { background-color: transparent; }
             QLabel { color: #334155; font-size: 13px; font-weight: 600; }
             QComboBox {
+                combobox-popup: 0;
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 4px 10px; font-size: 13px; min-height: 28px;
+                border-radius: 6px; padding: 0 28px 0 10px; font-size: 13px; min-height: 32px;
             }
-            QComboBox:hover { border-color: #2563eb; }
+            QComboBox:hover { border-color: #94a3b8; }
+            QComboBox:focus, QComboBox:on { border: 1px solid #2563eb; background-color: #ffffff; }
+            QComboBox::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 26px;
+                border-left: 1px solid #e2e8f0;
+                border-top-right-radius: 5px;
+                border-bottom-right-radius: 5px;
+                background-color: #ffffff;
+            }
+            QComboBox::drop-down:hover { background-color: #f1f5f9; }
+            QComboBox::drop-down:on { background-color: #eff6ff; }
             QLineEdit, QTextEdit, QPlainTextEdit {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
                 border-radius: 6px; padding: 6px 10px; font-size: 13px; min-height: 28px;
@@ -155,23 +168,23 @@ class SearchElementDialog(QDialog):
         top_ctrl_bar.addStretch()
 
         self.chk_stay_on_top = QCheckBox("保持置顶 (防遮挡)")
-        self.chk_stay_on_top.setChecked(True)
-        self.chk_stay_on_top.setToolTip("保持查找窗口置顶防遮挡")
+        self.chk_stay_on_top.setChecked(False)
+        self.chk_stay_on_top.setToolTip("按需勾选：使查找窗口临时置顶防遮挡")
         self.chk_stay_on_top.setStyleSheet("color: #2563eb; font-size: 12px; font-weight: 600;")
         self.chk_stay_on_top.toggled.connect(self._toggle_stay_on_top)
         top_ctrl_bar.addWidget(self.chk_stay_on_top)
         layout.addLayout(top_ctrl_bar)
 
         self.combo_strategy = QComboBox()
-        self.combo_strategy.setFixedHeight(30)
+        self.combo_strategy.setFixedHeight(34)
         self.combo_strategy.setCursor(Qt.CursorShape.PointingHandCursor)
         from desktop_app.ui.widgets import apply_translucent_combo_popup
         apply_translucent_combo_popup(
             self.combo_strategy,
             accent_color="#2563eb",
             selected_color="#1d4ed8",
-            hover_bg="rgba(239, 246, 255, 225)",
-            selected_bg="rgba(219, 234, 254, 235)",
+            hover_bg="#eff6ff",
+            selected_bg="#dbeafe",
             font_size=13,
         )
         layout.addWidget(self.combo_strategy)
@@ -232,6 +245,8 @@ class SearchElementDialog(QDialog):
         self.list_results = QListWidget()
         self.list_results.setWordWrap(True)
         self.list_results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        from desktop_app.ui.widgets import apply_compact_scrollbars
+        apply_compact_scrollbars(self.list_results, min_thumb_len=28, max_thumb_len=64, thickness=5)
         self.list_results.itemClicked.connect(self.on_item_clicked)
         layout.addWidget(self.list_results, 1)
 
@@ -485,6 +500,15 @@ class SearchElementDialog(QDialog):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        if not getattr(self, "_centered_once", False):
+            self._centered_once = True
+            owner = self.inspector.window() if isinstance(self.inspector, QDialog) or hasattr(self.inspector, "window") else None
+            if owner is not None and owner.isVisible():
+                geo = owner.frameGeometry()
+                self.move(
+                    geo.x() + (geo.width() - self.width()) // 2,
+                    geo.y() + (geo.height() - self.height()) // 2,
+                )
         self._update_stay_on_top_state()
 
     def _save_memory(self) -> None:
@@ -500,40 +524,40 @@ class SearchElementDialog(QDialog):
             "selector": self.edit_selector.text(),
             "selected_node_id": cur_node_id,
             "only_visible": self.chk_only_visible.isChecked() if hasattr(self, "chk_only_visible") else True,
-            "stay_on_top": self.chk_stay_on_top.isChecked() if hasattr(self, "chk_stay_on_top") else True,
+            "stay_on_top": self.chk_stay_on_top.isChecked() if hasattr(self, "chk_stay_on_top") else False,
         }
 
     def _on_selector_text_changed(self) -> None:
         self._save_memory()
         if hasattr(self, "edit_selector"):
             self.edit_selector.setStyleSheet("")
-        if hasattr(self, "lbl_status") and self.lbl_status.text().startswith("⚠️"):
+        if hasattr(self, "lbl_status") and self.lbl_status.text().startswith("语法错误:"):
             self.lbl_status.setText("就绪，点击查找或按回车开始匹配")
             self.lbl_status.setStyleSheet("color: #2563eb; font-weight: 600;")
 
     def show_syntax_error(self, err_msg: str, example: str = "") -> None:
         if hasattr(self, "lbl_status"):
-            self.lbl_status.setText(f"⚠️ 语法错误: {err_msg}")
+            self.lbl_status.setText(f"语法错误: {err_msg}")
             self.lbl_status.setStyleSheet("color: #dc2626; font-weight: bold; font-size: 13px;")
         if hasattr(self, "edit_selector"):
             self.edit_selector.setStyleSheet("border: 1.5px solid #ef4444; border-radius: 6px; background-color: #fef2f2;")
 
         self.list_results.clear()
 
-        err_item = QListWidgetItem(f"❌ 表达式语法错误: {err_msg}")
+        err_item = QListWidgetItem(f"[语法错误] {err_msg}")
         err_item.setForeground(QColor("#b91c1c"))
         err_item.setBackground(QBrush(QColor("#fee2e2")))
         err_item.setFlags(Qt.ItemFlag.NoItemFlags)
         self.list_results.addItem(err_item)
 
         if example:
-            tip_item = QListWidgetItem(f"💡 正确语法示例: {example}")
+            tip_item = QListWidgetItem(f"[正确示例] {example}")
             tip_item.setForeground(QColor("#1d4ed8"))
             tip_item.setBackground(QBrush(QColor("#eff6ff")))
             tip_item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_results.addItem(tip_item)
         else:
-            tip_item = QListWidgetItem("💡 提示: 请检查标签名、属性格式 [@attr='值']、方括号/引号是否配对闭合")
+            tip_item = QListWidgetItem("[提示] 请检查标签名、属性格式 [@attr='值']、方括号/引号是否配对闭合")
             tip_item.setForeground(QColor("#475569"))
             tip_item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_results.addItem(tip_item)
@@ -562,7 +586,7 @@ class SearchElementDialog(QDialog):
 
         if hasattr(self, "chk_stay_on_top"):
             self.chk_stay_on_top.blockSignals(True)
-            self.chk_stay_on_top.setChecked(saved.get("stay_on_top", True))
+            self.chk_stay_on_top.setChecked(saved.get("stay_on_top", False))
             self.chk_stay_on_top.blockSignals(False)
             self._update_stay_on_top_state()
 
@@ -1073,12 +1097,12 @@ class SearchElementDialog(QDialog):
             }
             tip_detail = strat_tips.get(strategy, "请核对选择器表达式与当前真机画面组件是否匹配")
             strat_label = self.combo_strategy.currentText().split(" (")[0]
-            item = QListWidgetItem(f"⚠️ 未找到任何符合条件的元素 (策略: {strat_label})")
+            item = QListWidgetItem(f"[未命中] 未找到任何符合条件的元素 (策略: {strat_label})")
             item.setForeground(QColor("#d97706"))
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_results.addItem(item)
 
-            tip_item = QListWidgetItem(f"💡 查找建议: {tip_detail}")
+            tip_item = QListWidgetItem(f"[查找建议] {tip_detail}")
             tip_item.setForeground(QColor("#1d4ed8"))
             tip_item.setBackground(QBrush(QColor("#eff6ff")))
             tip_item.setFlags(Qt.ItemFlag.NoItemFlags)

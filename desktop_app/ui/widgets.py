@@ -17,7 +17,7 @@ import weakref
 from PyQt6.QtWidgets import (
     QApplication, QAbstractItemView, QAbstractScrollArea, QPushButton, QWidget, QFrame,
     QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QListView, QMenu,
-    QDialog, QMessageBox, QScrollBar, QToolTip
+    QDialog, QMessageBox, QScrollBar, QStyledItemDelegate, QToolTip
 )
 from PyQt6.QtCore import Qt, QRectF, QPoint, QObject, QEvent, QTimer, QThread, QSize, QByteArray, pyqtSignal
 from PyQt6.QtGui import (
@@ -868,18 +868,33 @@ def create_console_header(
     return header_card, status_pill
 
 
+class _ComboPopupItemDelegate(QStyledItemDelegate):
+    """下拉列表稳定行高委托：防止 Qt6 在父级 QSS 重新生效后按裸字体高度排布导致选项重叠截断"""
+
+    def __init__(self, row_height: int = 32, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._row_height = max(24, int(row_height))
+
+    def sizeHint(self, option, index) -> QSize:
+        sh = super().sizeHint(option, index)
+        return QSize(sh.width(), max(sh.height(), self._row_height))
+
+
 def apply_translucent_combo_popup(
     combo: QComboBox,
     accent_color: str = "#2563eb",
     selected_color: str = "#1d4ed8",
-    hover_bg: str = "rgba(239, 246, 255, 215)",
-    selected_bg: str = "rgba(219, 234, 254, 225)",
+    hover_bg: str = "#eff6ff",
+    selected_bg: str = "#dbeafe",
     font_size: int = 12,
 ) -> None:
-    """为 QComboBox 统一应用无黑角圆角 + 白色半透明浮层样式，消除全局灰底污染"""
+    """为 QComboBox 统一应用无黑角纯白圆角卡片浮层，杜绝行高坍塌重叠与底色透出串字"""
     list_view = QListView(combo)
     list_view.setFrameShape(QListView.Shape.NoFrame)
     list_view.setMouseTracking(True)
+    list_view.setUniformItemSizes(True)
+    list_view.setItemDelegate(_ComboPopupItemDelegate(row_height=32, parent=list_view))
+    apply_compact_scrollbars(list_view, min_thumb_len=28, max_thumb_len=56, thickness=5)
     combo.setView(list_view)
 
     popup = list_view.window()
@@ -897,8 +912,8 @@ def apply_translucent_combo_popup(
 
     list_view.setStyleSheet(f"""
         QListView {{
-            background-color: rgba(255, 255, 255, 226);
-            border: 1px solid rgba(203, 213, 225, 220);
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
             border-radius: 8px;
             padding: 4px;
             outline: none;
@@ -982,7 +997,7 @@ def show_app_message(
 ) -> bool:
     """
     全应用统一圆角白金提示与确认弹窗入口（复用 ModernMessageBox，异常时安全回退 QMessageBox）。
-    kind 支持: 'info' | 'warning' | 'critical' | 'question' | 'warning_confirm'
+    kind 支持: 'info' | 'success' | 'warning' | 'critical' | 'question' | 'warning_confirm'
     """
     is_confirm = kind in ("question", "warning_confirm")
     try:
@@ -990,6 +1005,7 @@ def show_app_message(
 
         icon_map = {
             "info": ModernMessageBox.IconInformation,
+            "success": ModernMessageBox.IconSuccess,
             "warning": ModernMessageBox.IconWarning,
             "critical": ModernMessageBox.IconCritical,
             "question": ModernMessageBox.IconQuestion,

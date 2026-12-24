@@ -231,82 +231,146 @@ class EnvInstallerThread(QThread):
 
 
 class MarkdownDocDialog(QDialog):
-    """测试用例文档说明专用对话框"""
-    def __init__(self, doc_path: str, title_name: str, parent=None):
-        super().__init__(parent)
+    """测试用例文档说明专用对话框（统一无框圆角白金卡片 + 应用内居中模态）"""
+
+    def __init__(self, doc_path: str, title_name: str, parent: Optional[QWidget] = None):
+        from desktop_app.ui.inspector.common.dialogs import _resolve_owner_window
+        from desktop_app.ui.inspector.common.icons import create_modern_app_icon
+        from PyQt6.QtWidgets import QGraphicsDropShadowEffect
+
+        super().__init__(_resolve_owner_window(parent))
         self.doc_path = doc_path
+        self._drag_pos = None
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setWindowModality(Qt.WindowModality.WindowModal if self.parentWidget() else Qt.WindowModality.ApplicationModal)
         self.setWindowTitle(f"用例文档说明 - {title_name}")
-        self.resize(780, 580)
-        self.setStyleSheet("""
-            QDialog {
+        self.setWindowIcon(create_modern_app_icon())
+        self.resize(820, 620)
+        self.setMinimumSize(640, 480)
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(16, 16, 16, 16)
+        root_layout.setSpacing(0)
+
+        self.card = QFrame(self)
+        self.card.setObjectName("MarkdownDocCard")
+        self.card.setStyleSheet("""
+            QFrame#MarkdownDocCard {
                 background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
             }
         """)
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(24)
+        shadow.setColor(QColor(15, 23, 42, 46))
+        shadow.setOffset(0, 6)
+        self.card.setGraphicsEffect(shadow)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
+
+        # 1. 统一 44px 顶部标题栏
+        title_bar = QWidget(self.card)
+        title_bar.setObjectName("docTitleBar")
+        title_bar.setFixedHeight(44)
+        title_bar.setStyleSheet("""
+            QWidget#docTitleBar {
+                background-color: #ffffff;
+                border-top-left-radius: 12px;
+                border-top-right-radius: 12px;
+                border-bottom: 1px solid #f1f5f9;
+            }
+        """)
+        t_lay = QHBoxLayout(title_bar)
+        t_lay.setContentsMargins(16, 0, 12, 0)
+        t_lay.setSpacing(8)
+        t_lay.addWidget(create_lucide_label("book_open.svg", "#2563EB", size=15, parent=title_bar))
+
+        lbl_win_title = QLabel(f"用例文档说明 - {title_name}")
+        lbl_win_title.setStyleSheet(
+            "font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;"
+        )
+        t_lay.addWidget(lbl_win_title, 1)
+
+        btn_x = QPushButton("")
+        btn_x.setFixedSize(24, 24)
+        btn_x.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_x.setStyleSheet("""
+            QPushButton { background: transparent; border: none; border-radius: 4px; padding: 0px; }
+            QPushButton:hover { background: #fee2e2; }
+        """)
+        apply_lucide_icon(btn_x, "x.svg", "#94a3b8", 13)
+        btn_x.clicked.connect(self.reject)
+        t_lay.addWidget(btn_x)
+        card_layout.addWidget(title_bar)
+
+        # 2. 中间内容区
+        body = QWidget(self.card)
+        body.setStyleSheet("background-color: #ffffff; border: none;")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(20, 14, 20, 14)
         layout.setSpacing(12)
 
-        # 头部栏
         header_bar = QHBoxLayout()
-        header_bar.setSpacing(12)
+        header_bar.setSpacing(10)
 
-        icon_box = QFrame()
+        icon_box = QFrame(body)
         icon_box.setObjectName("docIconBox")
         icon_box.setFixedSize(36, 36)
         icon_box.setStyleSheet("""
             QFrame#docIconBox {
-                background-color: #f0fdf4;
-                border: 1px solid #bbf7d0;
+                background-color: #eff6ff;
+                border: 1px solid #dbeafe;
                 border-radius: 8px;
             }
         """)
         ib_l = QVBoxLayout(icon_box)
         ib_l.setContentsMargins(0, 0, 0, 0)
         ib_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_icon = create_lucide_label("book_open.svg", "#2563EB", size=19, parent=icon_box)
-        ib_l.addWidget(lbl_icon, alignment=Qt.AlignmentFlag.AlignCenter)
+        ib_l.addWidget(create_lucide_label("book_open.svg", "#2563EB", size=18, parent=icon_box))
         header_bar.addWidget(icon_box)
 
         title_info = QVBoxLayout()
         title_info.setSpacing(2)
         lbl_title = QLabel(f"用例文档: {os.path.basename(doc_path)}")
-        lbl_title.setStyleSheet("font-size: 15px; font-weight: 800; color: #0f172a;")
-        lbl_path = QLabel(f"绝对路径: {doc_path}")
-        lbl_path.setStyleSheet("font-size: 11px; color: #64748b;")
+        lbl_title.setStyleSheet("font-size: 13.5px; font-weight: 700; color: #0f172a; background: transparent; border: none;")
+        lbl_path = QLabel(doc_path)
+        lbl_path.setStyleSheet("font-size: 11px; color: #64748b; background: transparent; border: none;")
         title_info.addWidget(lbl_title)
         title_info.addWidget(lbl_path)
-        header_bar.addLayout(title_info)
+        header_bar.addLayout(title_info, 1)
 
-        header_bar.addStretch()
-
-        btn_open_external = QPushButton("在系统外部打开 ↗")
-        btn_open_external.setFixedHeight(32)
+        btn_open_external = QPushButton("在系统外部打开")
+        btn_open_external.setFixedHeight(30)
+        apply_lucide_icon(btn_open_external, "external_link.svg", "#475569", 13)
         btn_open_external.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_open_external.setStyleSheet("""
             QPushButton {
                 background-color: #ffffff;
-                color: #0f172a;
+                color: #334155;
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 0 14px;
+                padding: 0 12px;
                 font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: #f8fafc;
-                border-color: #94a3b8;
+                background-color: #eff6ff;
+                color: #2563eb;
+                border-color: #93c5fd;
             }
         """)
         btn_open_external.clicked.connect(self._open_in_system)
         header_bar.addWidget(btn_open_external)
         layout.addLayout(header_bar)
 
-        # Markdown 渲染内容展示区
-        text_view = QTextBrowser()
+        text_view = QTextBrowser(body)
         text_view.setStyleSheet("""
             QTextBrowser {
-                background-color: #ffffff;
+                background-color: #f8fafc;
                 border: 1px solid #e2e8f0;
                 border-radius: 8px;
                 padding: 14px;
@@ -316,6 +380,7 @@ class MarkdownDocDialog(QDialog):
                 color: #1e293b;
             }
         """)
+        apply_compact_scrollbars(text_view, min_thumb_len=28, max_thumb_len=72, thickness=5)
         try:
             with open(doc_path, "r", encoding="utf-8") as f:
                 content = f.read()
@@ -323,10 +388,25 @@ class MarkdownDocDialog(QDialog):
         except Exception as e:
             text_view.setPlainText(f"读取文档内容异常: {e}")
         layout.addWidget(text_view, stretch=1)
+        card_layout.addWidget(body, stretch=1)
 
-        # 底部按钮区
+        # 3. 底部统一分割线按钮栏
+        footer = QWidget(self.card)
+        footer.setObjectName("docFooter")
+        footer.setStyleSheet("""
+            QWidget#docFooter {
+                background-color: #ffffff;
+                border-bottom-left-radius: 12px;
+                border-bottom-right-radius: 12px;
+                border-top: 1px solid #f1f5f9;
+            }
+        """)
+        b_box = QHBoxLayout(footer)
+        b_box.setContentsMargins(20, 11, 20, 12)
+        b_box.addStretch()
+
         btn_close = QPushButton("关闭")
-        btn_close.setFixedSize(88, 32)
+        btn_close.setFixedSize(84, 32)
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.setStyleSheet("""
             QPushButton {
@@ -335,19 +415,41 @@ class MarkdownDocDialog(QDialog):
                 border: none;
                 border-radius: 6px;
                 padding: 0 16px;
-                font-size: 12px;
-                font-weight: 700;
+                font-size: 12.5px;
+                font-weight: 600;
             }
-            QPushButton:hover {
-                background-color: #1d4ed8;
-            }
+            QPushButton:hover { background-color: #1d4ed8; }
+            QPushButton:pressed { background-color: #1e40af; }
         """)
         btn_close.clicked.connect(self.accept)
-
-        b_box = QHBoxLayout()
-        b_box.addStretch()
         b_box.addWidget(btn_close)
-        layout.addLayout(b_box)
+        card_layout.addWidget(footer)
+
+        root_layout.addWidget(self.card)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        owner = self.parentWidget()
+        if owner is not None and owner.isVisible():
+            geo = owner.frameGeometry()
+            self.move(
+                geo.x() + (geo.width() - self.width()) // 2,
+                geo.y() + (geo.height() - self.height()) // 2,
+            )
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_pos is not None and event.buttons() == Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
+            event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_pos = None
+        super().mouseReleaseEvent(event)
 
     def _open_in_system(self):
         try:
@@ -3039,8 +3141,8 @@ class MobilePage(QWidget):
 
             self.append_log(f"💾 Web 回执配置已成功保存更新！(已同步 {len(self.web_receipt_fields)} 项表单参数，执行时自动生效)")
             show_app_message(
-                self, "info", "保存成功",
-                f"💾 验收测试 Web 回执配置已保存更新！\n\n"
+                self, "success", "保存成功",
+                f"验收测试 Web 回执配置已保存更新！\n"
                 f"• 已同步 {len(self.web_receipt_fields)} 项回执字段；\n"
                 f"• 执行测试时将自动注入环境变量 WEB_RECEIPT_DATA 并传参到底层驱动与策略。"
             )
@@ -4157,7 +4259,7 @@ class MobilePage(QWidget):
                 ports_str = ", ".join(map(str, res.get("ports", [])))
                 extra = f"• 脚本文件: {res['script_name']}\n" if res.get("script_name") else ""
                 self._show_styled_msg(
-                    "info",
+                    "success",
                     "启动成功",
                     f"Appium 服务集群已成功启动并就绪！\n"
                     f"{extra}"
@@ -4179,7 +4281,7 @@ class MobilePage(QWidget):
                     "warning",
                     "启动超时",
                     f"已派发 Appium 启动命令，但 12 秒内未检测到 4723/4724/4725 端口监听。\n"
-                    f"• 请检查 {res.get('logs_dir_name', 'logs')}/appium_4723.log 排查原因，或稍后点击【🔍 检测服务】确认。",
+                    f"• 请检查 {res.get('logs_dir_name', 'logs')}/appium_4723.log 排查原因，或稍后点击【检测服务】确认。",
                 )
             else:
                 self._show_styled_msg("critical", "启动失败", f"启动 Appium 服务时出现异常：\n{res.get('error', '未知错误')}")
@@ -4454,7 +4556,7 @@ class MobilePage(QWidget):
                 )
             elif res.get("killed_count", 0) > 0:
                 self._show_styled_msg(
-                    "info",
+                    "success",
                     "关闭成功",
                     f"Appium 服务已成功关闭并释放资源！\n"
                     f"• 终止服务进程: {res['killed_count']} 个 (PID: {res['pids_str']})\n"
@@ -4539,60 +4641,59 @@ class MobilePage(QWidget):
                 for dev in android_devs:
                     self.append_log(f"        • {dev['udid']} ({dev['desc']})")
 
-            appium_report_lines = [f"• 端口 {p}: {desc}" for p, (_, desc) in appium_status.items()]
-            appium_report_str = "\n".join(appium_report_lines)
-
-            dev_report_lines = []
-            if ios_devs:
-                dev_report_lines.append(f"【🍎 iOS 设备 ({len(ios_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in ios_devs))
-            if harmony_devs:
-                dev_report_lines.append(f"【🔴 鸿蒙设备 ({len(harmony_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in harmony_devs))
-            if android_devs:
-                dev_report_lines.append(f"【🤖 Android 设备 ({len(android_devs)} 台)】\n" + "\n".join(f"• {d['udid']} ({d['desc']})" for d in android_devs))
-
-            dev_report_str = "\n\n".join(dev_report_lines) if dev_report_lines else "• 暂无任何设备连接"
+            from desktop_app.ui.inspector.common.dialogs import ServiceCheckResultDialog
 
             if appium_any_alive and all_devices:
                 self.append_log("✅ [检测成功] Appium 服务与移动设备全部就绪，随时可启动自动化测试！")
                 self.append_log("==================================================")
-                self._show_styled_msg(
-                    "info",
-                    "检测成功",
-                    f"服务与多端设备检测全部正常！\n"
-                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                    f"{dev_report_str}",
+                dlg = ServiceCheckResultDialog(
+                    title="检测成功",
+                    headline="服务与多端设备检测全部正常！",
+                    status_kind="success",
+                    appium_status=appium_status,
+                    device_items=device_items,
+                    parent=self,
                 )
+                dlg.exec()
             elif not appium_any_alive and all_devices:
                 self.append_log("⚠️ [检测提示] 移动设备已就绪，但 Appium 服务未启动。")
                 self.append_log("==================================================")
-                self._show_styled_msg(
-                    "warning",
-                    "服务未启动",
-                    f"移动设备已就绪，但 Appium 服务未启动 (4723/4724/4725 离线)！\n"
-                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                    f"{dev_report_str}\n\n"
-                    f"💡 建议: 请点击【▶ 启动服务】按钮启动 Appium 集群。",
+                dlg = ServiceCheckResultDialog(
+                    title="服务未启动",
+                    headline="移动设备已就绪，但 Appium 服务未启动",
+                    status_kind="warning",
+                    appium_status=appium_status,
+                    device_items=device_items,
+                    suggestion="建议：点击顶部【启动服务】按钮拉起 Appium 集群 (4723 / 4724 / 4725)。",
+                    parent=self,
                 )
+                dlg.exec()
             elif appium_any_alive and not all_devices:
                 self.append_log("⚠️ [检测提示] Appium 服务已就绪，但未检测到连接的移动设备。")
                 self.append_log("==================================================")
-                self._show_styled_msg(
-                    "warning",
-                    "未检测到移动设备",
-                    f"Appium 服务正常，但当前没有检测到已连接的移动设备！\n"
-                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                    f"💡 建议: 请确认设备数据线已连接，并开启对应调试权限。",
+                dlg = ServiceCheckResultDialog(
+                    title="未检测到移动设备",
+                    headline="Appium 服务正常，但暂未检测到在线设备",
+                    status_kind="warning",
+                    appium_status=appium_status,
+                    device_items=device_items,
+                    suggestion="建议：确认手机数据线已稳定连接电脑，并开启对应平台的开发者调试权限。",
+                    parent=self,
                 )
+                dlg.exec()
             else:
                 self.append_log("❌ [检测失败] Appium 服务与移动设备均未就绪。")
                 self.append_log("==================================================")
-                self._show_styled_msg(
-                    "critical",
-                    "服务与设备均未就绪",
-                    f"Appium 服务离线，且未检测到移动设备！\n"
-                    f"【Appium 服务状态】\n{appium_report_str}\n\n"
-                    f"💡 建议: 请先连接真机并点击【▶ 启动服务】启动 Appium 集群。",
+                dlg = ServiceCheckResultDialog(
+                    title="服务与设备均未就绪",
+                    headline="Appium 服务离线，且未检测到在线移动设备",
+                    status_kind="critical",
+                    appium_status=appium_status,
+                    device_items=device_items,
+                    suggestion="建议：先连接真机并授权调试，再点击顶部【启动服务】拉起 Appium 集群。",
+                    parent=self,
                 )
+                dlg.exec()
 
         self._run_svc_background_task("check", _worker, _on_done)
 
@@ -4898,7 +4999,7 @@ class MobilePage(QWidget):
             self.append_log("🎉 [一键装环境] 当前电脑所有移动端自动化环境均已安装就绪，无需重复下载！")
             ready_detail = "\n".join(f"✅ {item}" for item in ready_items)
             self._show_styled_msg(
-                "info",
+                "success",
                 "环境已全部就绪",
                 f"当前电脑已安装所有移动端自动化运行环境，无需重复下载！\n{ready_detail}",
             )
@@ -4934,13 +5035,13 @@ class MobilePage(QWidget):
         if ok:
             self.append_log(f"🎉 [安装成功] {msg}")
             self._show_styled_msg(
-                "info",
+                "success",
                 "环境安装成功",
-                f"✅ {msg}\n\n现在可以直接点击顶部【▶ 启动服务】与【🔍 检测服务】开始测试！",
+                f"{msg}\n\n现在可以直接点击顶部【启动服务】与【检测服务】开始测试！",
             )
         else:
             self.append_log(f"❌ [安装失败] {msg}")
-            self._show_styled_msg("warning", "环境安装提示", f"⚠️ {msg}")
+            self._show_styled_msg("warning", "环境安装提示", msg)
 
     def _start_ios_wda_service(self):
         """一键启动/停止 iOS 8100 端口转发服务 (自动探测运行路径，直接执行 tidevice relay 8100 8100)"""

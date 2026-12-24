@@ -13,23 +13,31 @@
    - ＋ 增加普通项 (浅灰胶囊)
 4. 底部操作栏：取消 + 保存配置 (高定科技蓝)
 """
-from typing import List, Dict, Tuple
+from typing import List, Dict, Optional, Tuple
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QFrame, QScrollArea, QWidget
+    QPushButton, QFrame, QScrollArea, QWidget, QGraphicsDropShadowEffect
 )
 from PyQt6.QtCore import Qt
-from .widgets import RedTrashButton, create_icon_heading, apply_lucide_icon
+from PyQt6.QtGui import QColor
+from .widgets import RedTrashButton, create_lucide_label, apply_lucide_icon, apply_compact_scrollbars
+from .inspector.common.dialogs import _resolve_owner_window
+from .inspector.common.icons import create_modern_app_icon
 
 
 class WebReceiptDialog(QDialog):
-    """填写测试结果 Web 回执模态对话框"""
+    """填写测试结果 Web 回执模态对话框（统一无框圆角白金卡片 + 应用内居中模态）"""
 
-    def __init__(self, current_fields: List[Dict[str, str]], parent=None):
-        super().__init__(parent)
+    def __init__(self, current_fields: List[Dict[str, str]], parent: Optional[QWidget] = None):
+        super().__init__(_resolve_owner_window(parent))
+        self._drag_pos = None
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setWindowModality(Qt.WindowModality.WindowModal if self.parentWidget() else Qt.WindowModality.ApplicationModal)
         self.setWindowTitle("填写测试结果 Web 回执")
-        self.resize(540, 500)
-        self.setMinimumSize(480, 420)
+        self.setWindowIcon(create_modern_app_icon())
+        self.resize(580, 520)
+        self.setMinimumSize(520, 440)
 
         # 深度复制一份原始数据，防止用户点击取消时污染原数据
         self.fields_data = [dict(f) for f in current_fields] if current_fields else [
@@ -44,67 +52,85 @@ class WebReceiptDialog(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        # 对话框全局高阶极简白金样式
-        self.setStyleSheet("""
-            QDialog {
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(16, 16, 16, 16)
+        root_layout.setSpacing(0)
+
+        self.card = QFrame(self)
+        self.card.setObjectName("WebReceiptCard")
+        self.card.setStyleSheet("""
+            QFrame#WebReceiptCard {
                 background-color: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
             }
             QLabel {
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
             }
         """)
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(24)
+        shadow.setColor(QColor(15, 23, 42, 46))
+        shadow.setOffset(0, 6)
+        self.card.setGraphicsEffect(shadow)
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 20, 24, 18)
-        main_layout.setSpacing(12)
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
 
-        # 1. 顶部标题栏：带 Lucide 图标的粗体标题
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        title_wrap, _ = create_icon_heading(
-            "file_pen.svg",
-            "#2563EB",
-            "填写测试结果 Web 回执",
-            text_qss="font-size: 16px; font-weight: 800; color: #0f172a; background: transparent; border: none;",
-            icon_size=17,
-            spacing=7,
-            parent=self,
-        )
-        title_row.addWidget(title_wrap)
-        title_row.addStretch()
-        main_layout.addLayout(title_row)
-
-        # 2. 副标题说明文案
-        lbl_desc = QLabel("配置其他测试的数据列表回执内容：")
-        lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet("font-size: 12px; color: #64748b; line-height: 1.4;")
-        main_layout.addWidget(lbl_desc)
-
-        main_layout.addSpacing(2)
-
-        # 3. 动态表单项列表区 (外层包裹平滑滚动条)
-        self.scroll_area = QScrollArea(self)
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll_area.setStyleSheet("""
-            QScrollArea {
-                background: transparent;
-                border: none;
-            }
-            QScrollBar:vertical {
-                border: none;
-                background: transparent;
-                width: 6px;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:vertical {
-                background: #cbd5e1;
-                border-radius: 3px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #94a3b8;
+        # 1. 统一 44px 顶部标题栏
+        title_bar = QWidget(self.card)
+        title_bar.setObjectName("receiptTitleBar")
+        title_bar.setFixedHeight(44)
+        title_bar.setStyleSheet("""
+            QWidget#receiptTitleBar {
+                background-color: #ffffff;
+                border-top-left-radius: 12px;
+                border-top-right-radius: 12px;
+                border-bottom: 1px solid #f1f5f9;
             }
         """)
+        title_layout = QHBoxLayout(title_bar)
+        title_layout.setContentsMargins(16, 0, 12, 0)
+        title_layout.setSpacing(8)
+        title_layout.addWidget(create_lucide_label("file_pen.svg", "#2563EB", size=15, parent=title_bar))
+
+        lbl_title = QLabel("填写测试结果 Web 回执")
+        lbl_title.setStyleSheet(
+            "font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;"
+        )
+        title_layout.addWidget(lbl_title, 1)
+
+        btn_close = QPushButton("")
+        btn_close.setFixedSize(24, 24)
+        btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_close.setStyleSheet("""
+            QPushButton { background: transparent; border: none; border-radius: 4px; padding: 0px; }
+            QPushButton:hover { background: #fee2e2; }
+        """)
+        apply_lucide_icon(btn_close, "x.svg", "#94a3b8", 13)
+        btn_close.clicked.connect(self.reject)
+        title_layout.addWidget(btn_close)
+        card_layout.addWidget(title_bar)
+
+        # 2. 中间表单内容区
+        body = QWidget(self.card)
+        body.setStyleSheet("background-color: #ffffff; border: none;")
+        main_layout = QVBoxLayout(body)
+        main_layout.setContentsMargins(20, 14, 20, 14)
+        main_layout.setSpacing(10)
+
+        lbl_desc = QLabel("配置其他测试的数据列表回执内容（执行测试时将通过环境变量自动注入）：")
+        lbl_desc.setWordWrap(True)
+        lbl_desc.setStyleSheet("font-size: 12px; color: #64748b; background: transparent; border: none;")
+        main_layout.addWidget(lbl_desc)
+
+        # 3. 动态表单项列表区 (挂载统一限长胶囊滚动条)
+        self.scroll_area = QScrollArea(body)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        apply_compact_scrollbars(self.scroll_area, min_thumb_len=28, max_thumb_len=64, thickness=5)
 
         self.rows_container = QWidget()
         self.rows_container.setObjectName("receiptRowsContainer")
@@ -114,7 +140,6 @@ class WebReceiptDialog(QDialog):
         self.rows_layout.setSpacing(10)
         self.rows_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # 初始化渲染已有表单项
         for item in self.fields_data:
             self._add_row_ui(item.get("key", ""), item.get("val", ""))
 
@@ -123,7 +148,7 @@ class WebReceiptDialog(QDialog):
 
         # 4. 快捷增加按键组 (添加测试设备 / 添加测试账号 / 增加普通项)
         btn_bar = QHBoxLayout()
-        btn_bar.setContentsMargins(0, 4, 0, 8)
+        btn_bar.setContentsMargins(0, 4, 0, 2)
         btn_bar.setSpacing(10)
 
         # 4.1 添加测试设备 (浅蓝底)
@@ -203,11 +228,22 @@ class WebReceiptDialog(QDialog):
 
         btn_bar.addStretch()
         main_layout.addLayout(btn_bar)
+        card_layout.addWidget(body, stretch=1)
 
-        # 5. 底部操作按钮栏 (取消 / 保存配置)
-        footer_row = QHBoxLayout()
-        footer_row.setContentsMargins(0, 6, 0, 0)
-        footer_row.setSpacing(12)
+        # 5. 底部统一分割线操作按钮栏 (取消 / 保存配置)
+        footer = QWidget(self.card)
+        footer.setObjectName("receiptFooter")
+        footer.setStyleSheet("""
+            QWidget#receiptFooter {
+                background-color: #ffffff;
+                border-bottom-left-radius: 12px;
+                border-bottom-right-radius: 12px;
+                border-top: 1px solid #f1f5f9;
+            }
+        """)
+        footer_row = QHBoxLayout(footer)
+        footer_row.setContentsMargins(20, 11, 20, 12)
+        footer_row.setSpacing(10)
         footer_row.addStretch()
 
         btn_cancel = QPushButton("取消")
@@ -216,25 +252,26 @@ class WebReceiptDialog(QDialog):
         btn_cancel.setStyleSheet("""
             QPushButton {
                 background-color: #ffffff;
-                color: #334155;
-                border: 1px solid #d1d5db;
+                color: #475569;
+                border: 1px solid #cbd5e1;
                 border-radius: 6px;
-                font-size: 12px;
+                font-size: 12.5px;
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: #f8fafc;
+                background-color: #f1f5f9;
+                color: #0f172a;
                 border-color: #94a3b8;
             }
             QPushButton:pressed {
-                background-color: #f1f5f9;
+                background-color: #e2e8f0;
             }
         """)
         btn_cancel.clicked.connect(self.reject)
         footer_row.addWidget(btn_cancel)
 
         btn_save = QPushButton("保存配置")
-        btn_save.setFixedSize(86, 32)
+        btn_save.setFixedSize(88, 32)
         btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_save.setStyleSheet("""
             QPushButton {
@@ -242,20 +279,41 @@ class WebReceiptDialog(QDialog):
                 color: #ffffff;
                 border: none;
                 border-radius: 6px;
-                font-size: 12px;
-                font-weight: 700;
+                font-size: 12.5px;
+                font-weight: 600;
             }
-            QPushButton:hover {
-                background-color: #1d4ed8;
-            }
-            QPushButton:pressed {
-                background-color: #1e40af;
-            }
+            QPushButton:hover { background-color: #1d4ed8; }
+            QPushButton:pressed { background-color: #1e40af; }
         """)
         btn_save.clicked.connect(self._on_save)
         footer_row.addWidget(btn_save)
 
-        main_layout.addLayout(footer_row)
+        card_layout.addWidget(footer)
+        root_layout.addWidget(self.card)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        owner = self.parentWidget()
+        if owner is not None and owner.isVisible():
+            geo = owner.frameGeometry()
+            self.move(
+                geo.x() + (geo.width() - self.width()) // 2,
+                geo.y() + (geo.height() - self.height()) // 2,
+            )
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_pos is not None and event.buttons() == Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
+            event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_pos = None
+        super().mouseReleaseEvent(event)
 
     def _add_row_ui(self, key_text: str = "", val_text: str = ""):
         """动态增加单条键值对表单行"""

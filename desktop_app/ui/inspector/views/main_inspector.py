@@ -908,7 +908,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self.splitter.splitterMoved.connect(lambda *_: self._resize_long_attr_rows())
 
         self.splitter.addWidget(right_container)
-        self.splitter.setStretchFactor(0, 18)
+        self.splitter.setStretchFactor(0, 20)
         self.splitter.setStretchFactor(1, 50)
         self.splitter.setStretchFactor(2, 30)
         main_layout.addWidget(self.splitter, 1)
@@ -2093,7 +2093,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 self.canvas.screen_image.save(path, "PNG")
             elif self.canvas.pixmap is not None:
                 self.canvas.pixmap.save(path, "PNG")
-            ModernMessageBox.information(self, "保存成功", f"截图已保存至:\n{path}")
+            ModernMessageBox.success(self, "保存成功", f"截图已保存至:\n{path}")
 
     def open_search_dialog(self) -> None:
         if self.search_dialog is None:

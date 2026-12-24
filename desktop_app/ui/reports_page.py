@@ -387,7 +387,7 @@ class ReportsPage(QWidget):
             for item in list(self.history_data):
                 self._do_delete_report_files(item.get("task_id", ""), item.get("path"))
             self.refresh_reports()
-            show_app_message(self, "info", "清理完成", "已成功清空本地所有历史测试报告！")
+            show_app_message(self, "success", "清理完成", "已成功清空本地所有历史测试报告！")
 
     def _do_delete_report_files(self, task_id: str, task_path: Optional[str] = None):
         """彻底清理单个任务在文件系统中的全部产物"""

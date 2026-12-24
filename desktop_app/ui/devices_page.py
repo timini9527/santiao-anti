@@ -159,15 +159,15 @@ class DeviceCard(QFrame):
             clipboard.setText(self.udid)
         show_app_message(
             self,
-            "info",
+            "success",
             "设备连接详情",
-            f"📱 设备类型: {self.dev_type}\n"
-            f"🆔 设备识别码 (UDID): {self.udid}\n"
-            f"🔧 底层驱动系统: {self.driver}\n"
-            f"🌐 映射服务端口: {self.port}\n"
-            f"🖥️ 物理屏幕分辨率: {self.res}\n"
-            f"🟢 运行状态: 就绪可用 (Ready)\n\n"
-            f"✅ 设备识别码已自动复制到剪贴板！"
+            f"设备识别码已自动复制到剪贴板！\n"
+            f"• 设备类型: {self.dev_type}\n"
+            f"• 设备识别码 (UDID): {self.udid}\n"
+            f"• 底层驱动系统: {self.driver}\n"
+            f"• 映射服务端口: {self.port}\n"
+            f"• 物理屏幕分辨率: {self.res}\n"
+            f"• 运行状态: 就绪可用 (Ready)",
         )
 
 
@@ -380,10 +380,10 @@ class DevicesPage(QWidget):
         try:
             if bat_file and sys.platform == "win32":
                 os.startfile(str(bat_file))
-                msg = f"▶ 已在独立控制台窗口拉起 Appium 批量服务脚本: {bat_file.name}\n(包含端口 {port})"
+                msg = f"已在独立控制台窗口拉起 Appium 批量服务脚本: {bat_file.name}\n• 目标端口: {port}"
             elif sys.platform == "win32":
                 subprocess.Popen(["appium", "server", "-p", str(port)], shell=True)
-                msg = f"▶ 已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
+                msg = f"已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
             else:
                 appium_bin = shutil.which("appium") or "appium"
                 subprocess.Popen(
@@ -392,11 +392,11 @@ class DevicesPage(QWidget):
                     stderr=subprocess.DEVNULL,
                     start_new_session=True,
                 )
-                msg = f"▶ 已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
+                msg = f"已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
 
             show_app_message(
-                self, "info", "服务拉起成功",
-                f"{msg}\n\n系统将在 2 秒后自动重新探测连通性状态。"
+                self, "success", "服务拉起成功",
+                f"{msg}\n系统将在 2 秒后自动重新探测连通性状态。"
             )
             # 延时 2 秒重新检测该端口并刷新界面
             QTimer.singleShot(2000, lambda: self._on_detect_appium(port, silent=True))
@@ -413,20 +413,24 @@ class DevicesPage(QWidget):
 
         if alive:
             show_app_message(
-                self, "info", "探测连通性成功",
-                f"✅ Appium Server (端口 {port}) 连通正常！\n\n"
+                self,
+                "success",
+                "探测连通性成功",
+                f"Appium Server (端口 {port}) 连通正常！\n"
                 f"• 监听端口: {port}\n"
                 f"• 局域网接入点: {self.lan_ip}:{port}\n"
                 f"• 本地通信回路: http://127.0.0.1:{port}\n"
                 f"• 往返响应延时: {latency:.1f} ms\n"
-                f"• 服务运行状态: 活跃就绪 (Active)"
+                f"• 服务运行状态: 活跃就绪 (Active)",
             )
         else:
             show_app_message(
-                self, "warning", "探测连通性失败",
-                f"❌ Appium Server (端口 {port}) 未检测到服务响应！\n\n"
+                self,
+                "warning",
+                "探测连通性失败",
+                f"Appium Server (端口 {port}) 未检测到服务响应！\n"
                 f"当前端口未检测到正在监听的服务进程。\n"
-                f"请点击【一键拉起服务】启动该服务，或检查 4723/4724/4725 端口配置。"
+                f"请点击【一键拉起服务】启动该服务，或检查 4723/4724/4725 端口配置。",
             )
 
     # ================= 5. 在线测试设备池 =================
@@ -609,7 +613,9 @@ class DevicesPage(QWidget):
                         res = DevicesPage._fetch_device_resolution(adb_bin, udid, platform)
                         online_devices.append({
                             "type": dev_type,
+                            "platform": platform,
                             "udid": udid,
+                            "desc": item.get("desc") or f"{dev_type} ({res})",
                             "driver": driver,
                             "port": f"http://127.0.0.1:{port_num}",
                             "res": res,
@@ -668,23 +674,33 @@ class DevicesPage(QWidget):
                 self._update_appium_card_status(port, alive)
 
             if show_toast:
+                from desktop_app.ui.inspector.common.dialogs import ServiceCheckResultDialog
+
+                port_status_map = {
+                    p: (alive, f"{self.lan_ip}:{p}" if alive else "端口未监听")
+                    for p, alive in appium_states.items()
+                }
                 if total_online > 0:
-                    dev_lines = "\n".join(f"  • [{d['type']}] {d['udid']} ({d['res']})" for d in online_devices)
-                    show_app_message(
-                        self, "info", "设备扫描完成",
-                        f"在线设备矩阵扫描完成！\n\n"
-                        f"当前检测到 {total_online} 台物理在线设备：\n{dev_lines}\n\n"
-                        f"• Appium 拓扑与映射端口已同步就绪。"
+                    dlg = ServiceCheckResultDialog(
+                        title="设备扫描完成",
+                        headline="在线设备矩阵扫描完成！",
+                        status_kind="success",
+                        appium_status=port_status_map,
+                        device_items=online_devices,
+                        parent=self,
                     )
+                    dlg.exec()
                 else:
-                    show_app_message(
-                        self, "warning", "未检测到在线设备",
-                        "当前未检测到任何已连接的物理真机或模拟器！\n\n"
-                        "请检查：\n"
-                        "1. USB 数据线是否稳定连接电脑；\n"
-                        "2. 手机是否已开启【开发者选项】与【USB 调试】并完成授权；\n"
-                        "3. 若使用模拟器，请确认模拟器已启动并处于运行状态。"
+                    dlg = ServiceCheckResultDialog(
+                        title="未检测到在线设备",
+                        headline="当前未检测到已连接的物理真机或模拟器",
+                        status_kind="warning",
+                        appium_status=port_status_map,
+                        device_items=[],
+                        suggestion="建议：确认 USB 数据线连接稳定、已开启开发者调试授权，或先启动模拟器。",
+                        parent=self,
                     )
+                    dlg.exec()
 
         th.done_sig.connect(_on_scan_done)
         th.finished.connect(th.deleteLater)
