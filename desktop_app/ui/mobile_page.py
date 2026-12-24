@@ -4510,9 +4510,10 @@ class MobilePage(QWidget):
                     return {"error": str(e)}
             else:
                 try:
+                    my_pid = os.getpid()
                     for port in range(4723, 4732):
                         proc = subprocess.run(
-                            ["lsof", "-ti", f":{port}"],
+                            ["lsof", "-nP", f"-tiTCP:{port}", "-sTCP:LISTEN"],
                             stdin=subprocess.DEVNULL,
                             capture_output=True,
                             text=True,
@@ -4521,12 +4522,25 @@ class MobilePage(QWidget):
                         if proc.stdout:
                             for pid_str in proc.stdout.strip().splitlines():
                                 pid = pid_str.strip()
-                                if pid.isdigit() and int(pid) > 0 and pid not in killed_pids:
+                                if pid.isdigit() and int(pid) > 0 and int(pid) != my_pid and pid not in killed_pids:
                                     killed_pids.add(pid)
                                     ports_closed.append(port)
                                     subprocess.run(["kill", "-9", pid], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
                                     emit_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
-                    subprocess.run(["pkill", "-f", "appium"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+                    # 仅兜底清理残留的 node appium 服务进程，严格排除当前桌面端自身 PID
+                    try:
+                        import psutil
+
+                        for p in psutil.process_iter(["pid", "name", "cmdline"]):
+                            if p.info["pid"] == my_pid:
+                                continue
+                            pname = (p.info.get("name") or "").lower()
+                            cmdline = " ".join(p.info.get("cmdline") or []).lower()
+                            if "node" in pname and "appium" in cmdline:
+                                p.kill()
+                                killed_pids.add(str(p.info["pid"]))
+                    except Exception:
+                        pass
                 except Exception as e:
                     emit_log(f"❌ [关闭失败] 释放 Appium 端口进程出现异常: {e}")
                     emit_log("==================================================")
@@ -5438,20 +5452,41 @@ class MobilePage(QWidget):
         self.append_log(f"ℹ️ [WDA 守护已退出] 退出码: {exit_code}")
 
     def _kill_port_process(self, port: int):
-        """跨平台精准释放指定端口的监听进程"""
+        """跨平台精准释放指定端口的监听进程（排除自身 PID，防止误杀桌面端）"""
+        my_pid = os.getpid()
         try:
             if sys.platform == "win32":
-                proc = subprocess.run(f"netstat -ano | findstr :{port}", shell=True, capture_output=True, text=True)
+                create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                proc = subprocess.run(
+                    f"netstat -ano | findstr :{port}",
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    creationflags=create_no_window,
+                )
                 for line in (proc.stdout or "").splitlines():
                     parts = line.split()
-                    if len(parts) >= 5 and "LISTENING" in parts and parts[-1].isdigit():
-                        subprocess.run(f"taskkill /F /T /PID {parts[-1]}", shell=True, capture_output=True)
+                    if len(parts) >= 5 and "LISTENING" in parts and parts[-1].isdigit() and int(parts[-1]) != my_pid:
+                        subprocess.run(
+                            f"taskkill /F /T /PID {parts[-1]}",
+                            shell=True,
+                            capture_output=True,
+                            timeout=5,
+                            creationflags=create_no_window,
+                        )
             else:
-                proc = subprocess.run(["lsof", "-ti", f":{port}"], capture_output=True, text=True)
+                proc = subprocess.run(
+                    ["lsof", "-nP", f"-tiTCP:{port}", "-sTCP:LISTEN"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
                 for pid_str in (proc.stdout or "").splitlines():
                     pid = pid_str.strip()
-                    if pid.isdigit():
-                        subprocess.run(["kill", "-9", pid], capture_output=True)
+                    if pid.isdigit() and int(pid) > 0 and int(pid) != my_pid:
+                        subprocess.run(["kill", "-9", pid], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
         except Exception:
             pass
 
