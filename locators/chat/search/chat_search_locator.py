@@ -76,8 +76,8 @@ class _ChatSearchLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class ChatSearchLocator(
-    _ChatSearchLocatorAndroid,
     _ChatSearchLocatorIos,
+    _ChatSearchLocatorAndroid,
     _ChatSearchLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

@@ -11,11 +11,11 @@ from locators.common.common_locator_ios import _CommonLocatorIos
 
 
 def _ios_menu_item(name: str) -> Tuple[str, str]:
-    """构建 iOS 长按弹窗菜单项定位器（限定父级 Button，直通单次 WDA 快照极速查找）。"""
+    """构建 iOS 长按弹窗菜单项定位器（限定父级 Button，不依赖易受全屏透明层误判的 visible）。"""
     safe_name = str(name).replace("'", "\\'")
     return (
         AppiumBy.IOS_CLASS_CHAIN,
-        f"**/XCUIElementTypeButton/XCUIElementTypeStaticText[`name == '{safe_name}' AND visible == 1`]",
+        f"**/XCUIElementTypeButton/XCUIElementTypeStaticText[`name == '{safe_name}'`]",
     )
 
 
@@ -27,11 +27,10 @@ class _ChatLongPressLocatorIos(_CommonLocatorIos):
     # =========================================================================
     # 1. 长按菜单容器与菜单项（基于 iOS 真实弹窗 DOM 校准）
     # =========================================================================
-    LONG_PRESS_MENU_CONTAINER = (                                                       # 长按菜单弹窗容器（匹配任意可见菜单项）
+    LONG_PRESS_MENU_CONTAINER = (                                                       # 长按菜单弹窗容器（匹配任意菜单项，规避相册退场后透明层误判 visible == 0）
         AppiumBy.IOS_CLASS_CHAIN,
         "**/XCUIElementTypeButton/XCUIElementTypeStaticText["
-        "`name IN {'复制', '翻译', '收藏', '转发', '回复', '撤回', '删除', '多选', '添加表情', '听筒', '扬声器'}"
-        " AND visible == 1`]",
+        "`name IN {'复制', '翻译', '收藏', '转发', '回复', '撤回', '删除', '多选', '添加表情', '听筒', '扬声器'}`]",
     )
 
     COPY = _ios_menu_item("复制")                                                       # 复制

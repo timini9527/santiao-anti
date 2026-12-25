@@ -1070,10 +1070,11 @@ class HarmonyAppiumInspector(QMainWindow):
                     self.stop_screencast()
                 ScreenCastWorker.clear_cache()
                 self.current_screenshot_path = ""
-                if hasattr(self, "canvas") and self.canvas is not None:
-                    self.canvas.clear_screen()
                 self.current_udid = first["udid"]
                 self.current_platform = first["platform"]
+                self._reset_dom_and_inflight_capture()
+                if hasattr(self, "canvas") and self.canvas is not None:
+                    self.canvas.clear_screen()
                 self.combo_devices.setCurrentIndex(0)
                 self.combo_devices.setToolTip("")
                 self.update_platform_badge()
@@ -1097,11 +1098,12 @@ class HarmonyAppiumInspector(QMainWindow):
                 self.stop_screencast()
             ScreenCastWorker.clear_cache()
             self.current_screenshot_path = ""
+            self.current_udid = ""
+            self.current_platform = "harmony"
+            self._reset_dom_and_inflight_capture()
             if hasattr(self, "canvas") and self.canvas is not None:
                 self.canvas.clear_screen()
             self.combo_devices.addItem("未检测到在线设备 (请检查 USB/网络连接)", None)
-            self.current_udid = ""
-            self.current_platform = "harmony"
             self.combo_devices.setToolTip("")
             self.update_platform_badge()
             self._sync_idle_canvas_placeholder()
@@ -1144,12 +1146,13 @@ class HarmonyAppiumInspector(QMainWindow):
                 ScreenCastWorker.release_all_tunnels()
                 ScreenCastWorker.clear_cache()
                 self.current_screenshot_path = ""
+                self.current_udid = new_udid
+                self.current_platform = new_plat
+                self._reset_dom_and_inflight_capture()
                 self.canvas.clear_screen()
                 self.canvas.set_placeholder_text(
                     "正在切换设备并连接实时投屏..." if was_screencasting else "正在切换设备并同步界面布局..."
                 )
-                self.current_udid = new_udid
-                self.current_platform = new_plat
                 self.update_platform_badge()
                 if was_screencasting:
                     QTimer.singleShot(400, self.start_screencast)
@@ -1338,7 +1341,7 @@ class HarmonyAppiumInspector(QMainWindow):
         self._update_sync_screen_btn_state()
 
     def _on_sync_screen_timeout(self) -> None:
-        logger.warning("[UI审查器] 同步真机画面超时 (20s)")
+        logger.warning("[UI审查器] 同步真机画面超时 (18s)")
         if self.capture_worker is not None:
             old_cap = self.capture_worker
             self.capture_worker = None
@@ -1348,10 +1351,10 @@ class HarmonyAppiumInspector(QMainWindow):
             )
         self._reset_capture_buttons()
         self._sync_idle_canvas_placeholder()
-        self.show_toast("⚠️ 同步真机画面超时 (20s)，已重置状态", duration_ms=3000)
+        self.show_toast("⚠️ 同步真机画面超时 (18s)，已重置状态", duration_ms=3000)
 
     def _on_refresh_timeout(self) -> None:
-        logger.warning("[UI审查器] 刷新界面超时 (20s)")
+        logger.warning("[UI审查器] 刷新界面超时 (18s)")
         if self.capture_worker is not None:
             old_cap = self.capture_worker
             self.capture_worker = None
@@ -1360,7 +1363,7 @@ class HarmonyAppiumInspector(QMainWindow):
                 signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
             )
         self._reset_capture_buttons()
-        self.show_toast("⚠️ 刷新界面超时 (20s)，已重置状态", duration_ms=3000)
+        self.show_toast("⚠️ 刷新界面超时 (18s)，已重置状态", duration_ms=3000)
 
     def _on_screencast_timeout(self) -> None:
         logger.warning("[UI审查器] 开启实时投屏超时 (15s)")
@@ -1415,17 +1418,83 @@ class HarmonyAppiumInspector(QMainWindow):
         show_occluded = self.chk_show_occluded.isChecked() if hasattr(self, "chk_show_occluded") else False
         self.apply_occluded_visibility_to_tree(show_occluded)
 
-    def _finish_dom_view_sync(self, prev_selected_id: str) -> None:
+    def _clear_selected_element_panel(self) -> None:
+        """清空右侧选中组件属性面板、面包屑、推荐定位器与实时输入框，杜绝切页/切设备残留"""
+        self._last_panel_sig = None
+        if hasattr(self, "table_attrs") and self.table_attrs is not None:
+            self.table_attrs.setRowCount(0)
+        if hasattr(self, "lbl_breadcrumb") and self.lbl_breadcrumb is not None:
+            self.lbl_breadcrumb.setText("路径: Hierarchy (根节点)")
+            self._last_breadcrumb_style = ""
+            self.lbl_breadcrumb.setStyleSheet("")
+        if hasattr(self, "input_sync_box") and self.input_sync_box is not None:
+            self.input_sync_box.setVisible(False)
+        if hasattr(self, "edit_live_input") and self.edit_live_input is not None:
+            self.edit_live_input.blockSignals(True)
+            self.edit_live_input.setText("")
+            self.edit_live_input.blockSignals(False)
+        for attr_name in ("txt_loc_id", "txt_loc_xpath", "txt_loc_py", "txt_loc_predicate", "txt_loc_class_chain"):
+            field = getattr(self, attr_name, None)
+            if field is not None:
+                field.setText("")
+
+    def _reset_dom_and_inflight_capture(self) -> None:
+        """切换设备或设备离线时中止旧设备抓取线程并清空旧 DOM / 属性表 / 查找器上下文，杜绝跨设备串台"""
+        if hasattr(self, "_timer_post_action_sync"):
+            self._timer_post_action_sync.stop()
+        if self.capture_worker is not None:
+            old_cap = self.capture_worker
+            self.capture_worker = None
+            self._retire_thread(
+                old_cap,
+                signals=(old_cap.finished, old_cap.screen_finished, old_cap.dom_finished, old_cap.failed),
+            )
+        self._reset_capture_buttons()
+        self.clear_dom_search_highlights()
+        self.flat_components.clear()
+        self.comp_map.clear()
+        self.tree_item_map.clear()
+        self.xml_elem_map.clear()
+        self.tree_widget.clear()
+        self._sync_dom_expand_btn(expanded=False)
+        self.xml_root = None
+        self.node_counter = 0
+        self._clear_selected_element_panel()
+        if self.search_dialog is not None:
+            self.search_dialog.update_context([], None, comp_map={}, platform=self.current_platform)
+
+    def _finish_dom_view_sync(
+        self,
+        prev_selected_id: str,
+        prev_selected_sig: Optional[Tuple[str, str, str]] = None,
+    ) -> None:
         self.tree_widget.expandToDepth(2)
         if self.dom_search_bar.isVisible() and self.edit_dom_search.text().strip():
             self.on_dom_search_text_changed(self.edit_dom_search.text())
 
-        if prev_selected_id and prev_selected_id in self.comp_map:
-            self.select_element_by_id(prev_selected_id)
-        else:
+        restored = False
+        if prev_selected_id and prev_selected_id in self.comp_map and prev_selected_sig is not None:
+            new_comp = self.comp_map[prev_selected_id]
+            new_sig = (
+                str(new_comp.get("type", "")),
+                str(new_comp.get("id", "")),
+                str(new_comp.get("text", "")),
+            )
+            # 仅当新节点仍处于真实暴露态且具有具名身份指纹匹配时才恢复选中，防止切页后张冠李戴框选错位元素
+            if (
+                (prev_selected_sig[1] or prev_selected_sig[2])
+                and new_sig == prev_selected_sig
+                and not new_comp.get("is_occluded", False)
+                and new_comp.get("is_exposed", True)
+            ):
+                self.select_element_by_id(prev_selected_id)
+                restored = True
+
+        if not restored:
             self.canvas.selected_node_id = ""
             self.canvas.hover_node_id = ""
             self.canvas.update()
+            self._clear_selected_element_panel()
 
         if self.search_dialog is not None:
             self.search_dialog.update_context(
@@ -1463,7 +1532,7 @@ class HarmonyAppiumInspector(QMainWindow):
         log_user_op("UI审查器", "刷新DOM", f"platform={self.current_platform}, udid={self.current_udid[:16]}")
         self.btn_refresh.setEnabled(False)
         self.spinner_refresh.start(loading_text="正在刷新...")
-        self._timer_refresh.start(20000)
+        self._timer_refresh.start(18000)
 
         tmp_dir = self._get_inspector_cache_dir()
 
@@ -1484,13 +1553,23 @@ class HarmonyAppiumInspector(QMainWindow):
         local_png = self.current_screenshot_path
         try:
             prev_selected_id = self.canvas.selected_node_id
+            prev_comp = self.comp_map.get(prev_selected_id) if prev_selected_id else None
+            prev_sig = (
+                (
+                    str(prev_comp.get("type", "")),
+                    str(prev_comp.get("id", "")),
+                    str(prev_comp.get("text", "")),
+                )
+                if prev_comp
+                else None
+            )
             screen_w, screen_h = self._resolve_layout_viewport_size(local_png, layout_file, platform)
             if platform == "ios" and local_png and os.path.exists(local_png) and not self.is_screencasting:
                 self.canvas.update_screen_pixmap(QPixmap(local_png), keep_components=True)
 
             self._rebuild_dom_state_from_layout(layout_file, platform, screen_w, screen_h)
             self.canvas.update_components_only(self.flat_components, layout_size=(screen_w, screen_h))
-            self._finish_dom_view_sync(prev_selected_id)
+            self._finish_dom_view_sync(prev_selected_id, prev_sig)
             self.show_toast("✅ DOM 控件树已极速刷新 (真机画面保持不变)", duration_ms=3000)
         except Exception as e:
             logger.error(f"[UI审查器] 刷新 DOM 树数据异常: {e}")
@@ -1514,6 +1593,16 @@ class HarmonyAppiumInspector(QMainWindow):
 
         try:
             prev_selected_id = self.canvas.selected_node_id
+            prev_comp = self.comp_map.get(prev_selected_id) if prev_selected_id else None
+            prev_sig = (
+                (
+                    str(prev_comp.get("type", "")),
+                    str(prev_comp.get("id", "")),
+                    str(prev_comp.get("text", "")),
+                )
+                if prev_comp
+                else None
+            )
             screen_w, screen_h = self._resolve_layout_viewport_size(local_png, layout_file, platform)
             self._rebuild_dom_state_from_layout(layout_file, platform, screen_w, screen_h)
 
@@ -1534,14 +1623,43 @@ class HarmonyAppiumInspector(QMainWindow):
             elif os.path.exists(local_png):
                 self.canvas.load_screenshot(local_png, self.flat_components, layout_size=(screen_w, screen_h))
 
-            self._finish_dom_view_sync(prev_selected_id)
+            self._finish_dom_view_sync(prev_selected_id, prev_sig)
             self.show_toast("✅ 画面与 DOM 树已全部同步", duration_ms=3000)
         except Exception as e:
             logger.error(f"[UI审查器] 处理界面现场数据异常: {e}")
 
+    def on_sync_preview_screen(self, local_png: str) -> None:
+        """全量同步阶段先行展示已捕获的真机画面，并同步标注 DOM 正在抓取，防止抢跑误看旧 DOM 树"""
+        if not local_png or not os.path.exists(local_png):
+            return
+        try:
+            pix = QPixmap(local_png)
+            if not pix.isNull():
+                self.current_screenshot_path = local_png
+                self.canvas.update_screen_pixmap(pix, keep_components=False)
+                if hasattr(self, "lbl_breadcrumb") and self.lbl_breadcrumb is not None:
+                    self.lbl_breadcrumb.setText("⏳ 画面已更新，正在同步当前页 DOM 树...")
+                    self._last_breadcrumb_style = ""
+                    self.lbl_breadcrumb.setStyleSheet(
+                        "background-color: #eff6ff; color: #2563eb; "
+                        "border: 1px solid #bfdbfe; border-radius: 6px; padding: 4px 8px; font-weight: 600;"
+                    )
+                if self.search_dialog is not None and self.search_dialog.isVisible():
+                    self.search_dialog.lbl_status.setText("⏳ 画面已更新，正在同步最新页面 DOM 树...")
+        except Exception as e:
+            logger.debug(f"[UI审查器] 预览画面渲染忽略异常: {e}")
+
     def on_capture_failed(self, err_msg: str) -> None:
         self._reset_capture_buttons()
         self._sync_idle_canvas_placeholder()
+        if (
+            hasattr(self, "lbl_breadcrumb")
+            and self.lbl_breadcrumb is not None
+            and "正在同步" in self.lbl_breadcrumb.text()
+        ):
+            self.lbl_breadcrumb.setText("路径: Hierarchy (根节点)")
+            self._last_breadcrumb_style = ""
+            self.lbl_breadcrumb.setStyleSheet("")
         if self._ios_service_running_action:
             return
         if self.current_platform == "ios":
@@ -1593,9 +1711,10 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_sync_screen.setEnabled(False)
         self.spinner_sync.start(loading_text="正在同步...")
         self.canvas.set_placeholder_text("正在同步设备画面与界面布局...")
-        self._timer_sync_screen.start(20000)
+        self._timer_sync_screen.start(18000)
 
         self.capture_worker = CaptureWorker(self.current_udid, self.current_platform, tmp_dir, mode="full")
+        self.capture_worker.screen_finished.connect(self.on_sync_preview_screen)
         self.capture_worker.finished.connect(self.on_capture_success)
         self.capture_worker.failed.connect(self.on_capture_failed)
         self.capture_worker.start()
@@ -1682,6 +1801,12 @@ class HarmonyAppiumInspector(QMainWindow):
                     else None
                 )
                 image = crop_ios_dvt_image(image, logical_sz)
+                # 切设备后直接开 iOS 投屏尚未拉取 DOM 时，先按标准逻辑点兜底，避免坐标点击误按视频像素尺寸发偏
+                if self.canvas.layout_w <= 0 or self.canvas.layout_h <= 0:
+                    if image.width() > image.height():
+                        self.canvas.layout_w, self.canvas.layout_h = 844, 390
+                    else:
+                        self.canvas.layout_w, self.canvas.layout_h = 390, 844
 
             self.canvas.update_screen_image(image, keep_components=True)
 
@@ -2016,11 +2141,46 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_mode_tap.setIcon(get_tech_icon("tap", "#ffffff" if not is_sel else "#475569"))
         self.canvas.set_mode(mode)
 
+    @classmethod
+    def _build_visible_xml_copy(cls, elem: ET.Element, is_root: bool = True) -> Tuple[Optional[ET.Element], int]:
+        """构建剔除纯被遮挡/屏外隐藏分支后的 XML 拷贝，返回 (过滤后节点, 被过滤节点总数)"""
+        kept_children: List[ET.Element] = []
+        skipped_total = 0
+        for child in list(elem):
+            kept_child, sub_skipped = cls._build_visible_xml_copy(child, is_root=False)
+            skipped_total += sub_skipped
+            if kept_child is not None:
+                kept_children.append(kept_child)
+
+        is_occluded = str(elem.attrib.get("occluded", "false")).strip().lower() == "true"
+        if not is_root and is_occluded and not kept_children:
+            return None, skipped_total + 1
+
+        copied = ET.Element(elem.tag, dict(elem.attrib))
+        copied.text = elem.text
+        copied.tail = elem.tail
+        for kc in kept_children:
+            copied.append(kc)
+        return copied, skipped_total
+
     def copy_xml_source(self) -> None:
-        if self.xml_root is not None:
+        if self.xml_root is None:
+            return
+        show_occluded = self.chk_show_occluded.isChecked() if hasattr(self, "chk_show_occluded") else False
+        if show_occluded:
             xml_str = ET.tostring(self.xml_root, encoding="utf-8").decode("utf-8")
             QApplication.clipboard().setText(xml_str)
-            self.show_toast("✅ XML 源码已复制到剪贴板！", duration_ms=1000)
+            self.show_toast("✅ 完整 XML 源码已复制到剪贴板！", duration_ms=1200)
+            return
+
+        filtered_root, skipped = self._build_visible_xml_copy(self.xml_root, is_root=True)
+        target_root = filtered_root if filtered_root is not None else self.xml_root
+        xml_str = ET.tostring(target_root, encoding="utf-8").decode("utf-8")
+        QApplication.clipboard().setText(xml_str)
+        if skipped > 0:
+            self.show_toast(f"✅ 当前页 XML 源码已复制（已过滤 {skipped} 个被遮挡/屏外节点）", duration_ms=1500)
+        else:
+            self.show_toast("✅ XML 源码已复制到剪贴板！", duration_ms=1200)
 
     def copy_node_xml(self, node_id: str, include_children: bool = False) -> None:
         """复制指定 DOM 节点的 XML（单节点或包含全部子节点的完整子树）"""

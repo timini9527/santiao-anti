@@ -14,9 +14,13 @@ import re
 import socket
 import subprocess
 import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PyQt6.QtGui import QImage
 
@@ -393,11 +397,113 @@ def parse_ios_layout(layout_path: str, root_bounds: str) -> Dict[str, Any]:
     return {"attributes": {"type": "Screen", "bounds": root_bounds}, "children": []}
 
 
-def dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
+_WDA_SETTINGS_TTL_SEC = 120.0
+_WDA_TUNED_SESSIONS: Dict[Tuple[str, str], float] = {}
+
+
+def _is_timeout_error(err: BaseException) -> bool:
+    """判断是否为网络/WDA 响应超时"""
+    if isinstance(err, (TimeoutError, socket.timeout)):
+        return True
+    reason = getattr(err, "reason", None)
+    if isinstance(reason, (TimeoutError, socket.timeout)):
+        return True
+    return "timed out" in str(err).lower()
+
+
+def _is_valid_ios_xml(raw_bytes: bytes) -> bool:
+    """校验 WDA 返回的原始字节是否为有效 iOS XML 页面源码"""
+    return bool(
+        raw_bytes
+        and len(raw_bytes) > 100
+        and (b"<XCUIElementType" in raw_bytes or b"<AppiumAUT" in raw_bytes)
+    )
+
+
+def _resolve_wda_candidates(wda_url: str) -> Tuple[str, ...]:
+    """按优先级去重构造待探测 WDA 地址列表"""
+    candidates: List[str] = []
+    for url in (
+        wda_url,
+        IosWdaManager._active_wda_url,
+        "http://127.0.0.1:8100",
+        "http://127.0.0.1:8200",
+    ):
+        clean = (url or "").strip().rstrip("/")
+        if clean and clean not in candidates:
+            candidates.append(clean)
+    return tuple(candidates)
+
+
+def _probe_wda_status_and_sid(wda_url: str, timeout: float = 1.2) -> Tuple[bool, str]:
+    """
+    单次探测 WDA 在线状态并同步提取活跃 sessionId：
+    先做 80ms TCP 端口预检（未监听端口瞬间返回），再执行单次 GET /status。
+    """
+    try:
+        parsed = urllib.parse.urlparse(wda_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        with socket.create_connection((host, port), timeout=0.08):
+            pass
+    except Exception:
+        return False, ""
+
+    try:
+        st_req = urllib.request.Request(f"{wda_url}/status")
+        with urllib.request.urlopen(st_req, timeout=timeout) as st_resp:
+            if st_resp.status != 200:
+                return False, ""
+            raw = st_resp.read().decode("utf-8", errors="ignore")
+        st_data = json.loads(raw)
+        if not isinstance(st_data, dict):
+            return False, ""
+        val = st_data.get("value")
+        sid = str(
+            st_data.get("sessionId")
+            or (val.get("sessionId") if isinstance(val, dict) else "")
+            or ""
+        )
+        return True, sid
+    except Exception:
+        return False, ""
+
+
+def _post_wda_settings(wda_url: str, target_sid: str, settings: Dict[str, Any], timeout: float = 1.5) -> bool:
+    """轻量更新 WDA 会话参数，返回 False 时明确记录 HTTP 状态码与原因，绝不静默吞错"""
+    if not wda_url or not target_sid:
+        return False
+    try:
+        req = urllib.request.Request(
+            f"{wda_url}/session/{target_sid}/appium/settings",
+            data=json.dumps({"settings": settings}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return int(resp.status) == 200
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="ignore")[:200].strip()
+        except Exception:
+            pass
+        logger.warning(f"[iOS DOM抓取] WDA settings 下发被拒绝 (HTTP {e.code}): {err_body or e.reason}")
+        return False
+    except Exception as e:
+        logger.warning(f"[iOS DOM抓取] WDA settings 下发异常: {e}")
+        return False
+
+
+def dump_ios_hierarchy(
+    udid: str,
+    layout_file: str,
+    wda_url: str = "",
+    screencast_active: bool = False,
+) -> bool:
     """
     iOS 实时 DOM 树多通道抓取引擎：
-    1. 通道 1：探测本地活跃 Appium Server (兼容 Appium 2.x /appium/sessions 与 1.x /sessions)；
-    2. 通道 2：直连 WDA 8100/8200（活跃 session -> 根 /source -> W3C 新建轻量会话）。
+    1. 通道 1（首选）：直连本地 WDA 8100/8200（单次 /status 复用活跃 session + 合法设置缓存 + 单枪直达防主线程排队堵死，超时后下次自动切极速档）；
+    2. 通道 2（兜底）：仅当本地 WDA 不可直连时，探测本地活跃 Appium Server (兼容 Appium 2.x 与 1.x)。
     """
     norm_layout = os.path.normpath(os.path.abspath(layout_file))
     os.makedirs(os.path.dirname(norm_layout), exist_ok=True)
@@ -407,63 +513,22 @@ def dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
         except Exception:
             pass
 
-    # 通道 1：活跃 Appium Server 会话
-    hit = fetch_active_appium_source(
-        ports=(4724, 4723, 4725, 4726, 4728),
-        udid=udid,
-        platform_filter="ios",
-        source_validator=lambda s: ("<XCUIElementType" in s or "<AppiumAUT" in s),
-        source_timeout=4.5,
-    )
-    if hit is not None:
-        xml_str, port, sid = hit
-        with open(norm_layout, "w", encoding="utf-8") as f_xml:
-            f_xml.write(xml_str)
-        logger.info(f"[iOS DOM抓取] 成功命中 Appium 活跃会话 (端口 {port}, Session {sid[:8]})")
-        return True
+    # 通道 1：优先直连 WDA，避免每次抓取先盲扫 5 个 Appium 端口 × 4 路径
+    active_wda_url = ""
+    sid = ""
+    for cand_url in _resolve_wda_candidates(wda_url):
+        ok, probed_sid = _probe_wda_status_and_sid(cand_url, timeout=1.2)
+        if ok:
+            active_wda_url = cand_url
+            sid = probed_sid
+            IosWdaManager._active_wda_url = cand_url
+            break
 
-    # 通道 2：直连本地 WDA 服务端口 (8100 / 8200)
-    wda_url, _ = IosWdaManager.get_wda_url(udid, allow_spawn=False)
-    if not wda_url:
-        wda_url = "http://127.0.0.1:8100"
-
-    if IosWdaManager.test_wda_status(wda_url, timeout=1.5):
-        sid = None
-        try:
-            st_req = urllib.request.Request(f"{wda_url}/status")
-            with urllib.request.urlopen(st_req, timeout=2.0) as st_resp:
-                st_data = json.loads(st_resp.read().decode("utf-8", errors="ignore"))
-            sid = st_data.get("sessionId") or st_data.get("value", {}).get("sessionId")
-        except Exception:
-            pass
-
-        def _is_timeout_error(err: BaseException) -> bool:
-            """判断是否为网络/WDA 响应超时（超时场景严禁连环重发 /source 导致主线程雪崩）"""
-            if isinstance(err, (TimeoutError, socket.timeout)):
-                return True
-            reason = getattr(err, "reason", None)
-            if isinstance(reason, (TimeoutError, socket.timeout)):
-                return True
-            return "timed out" in str(err).lower()
-
-        def _post_wda_settings(target_sid: str, settings: Dict[str, Any], timeout: float = 1.5) -> bool:
-            """轻量更新 WDA 会话参数，用于在抓 DOM 前暂停高频 MJPEG 抢占并关闭空闲等待"""
-            if not target_sid:
-                return False
-            try:
-                req = urllib.request.Request(
-                    f"{wda_url}/session/{target_sid}/appium/settings",
-                    data=json.dumps({"settings": settings}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                )
-                with urllib.request.urlopen(req, timeout=timeout):
-                    return True
-            except Exception:
-                return False
-
+    if active_wda_url:
         throttled_sid = ""
+        now_mono = time.monotonic()
         try:
-            # 优先确保拥有一个带限流与免静止等待参数的轻量 WDA 会话，避免无 session 裸调 /source 触发默认 10s 等待超时
+            # 优先确保拥有带免静止等待参数的轻量 WDA 会话
             if not sid:
                 try:
                     init_data = json.dumps({
@@ -477,86 +542,172 @@ def dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
                         }
                     }).encode("utf-8")
                     init_req = urllib.request.Request(
-                        f"{wda_url}/session",
+                        f"{active_wda_url}/session",
                         data=init_data,
                         headers={"Content-Type": "application/json"},
                     )
                     with urllib.request.urlopen(init_req, timeout=4.0) as init_resp:
                         init_res = json.loads(init_resp.read().decode("utf-8", errors="ignore"))
-                        sid = init_res.get("sessionId") or (init_res.get("value") or {}).get("sessionId")
+                        sid = str(
+                            init_res.get("sessionId")
+                            or (init_res.get("value") or {}).get("sessionId")
+                            or ""
+                        )
                 except Exception as e:
                     logger.debug(f"[iOS DOM抓取] 创建轻量 WDA 会话失败，降级根 /source: {e}")
 
             if sid:
-                # 抓 DOM 期间临时把 MJPEG 降频至 1fps，并将 snapshotMaxChildren=60 与自动化驱动对齐，
-                # 完整覆盖一屏 30~40 格相册/九宫格列表同时过滤屏外冗余项
-                if _post_wda_settings(
-                    sid,
-                    {
-                        "mjpegServerFramerate": 1,
-                        "waitForIdleTimeout": 0,
-                        "animationCoolOffTimeout": 0,
-                        "useFirstMatch": True,
-                        "snapshotMaxDepth": 25,
-                        "snapshotMaxChildren": 60,
-                        "boundElementsByIndex": True,
-                    },
-                ):
-                    throttled_sid = sid
+                cache_key = (active_wda_url, sid)
+                need_base_tune = (now_mono - _WDA_TUNED_SESSIONS.get(cache_key, 0.0)) >= _WDA_SETTINGS_TTL_SEC
+                # 严格只下发真机 WDA 已验证 100% 合法的 settings（禁止混入 capability 级键导致整包 400 拒收）
+                base_settings: Dict[str, Any] = {
+                    "waitForIdleTimeout": 0,
+                    "animationCoolOffTimeout": 0,
+                    "useFirstMatch": True,
+                    "snapshotMaxDepth": 20,
+                    "snapshotMaxChildren": 50,
+                    "boundElementsByIndex": True,
+                }
+                if screencast_active:
+                    # 仅在实时投屏活跃时临时限流 MJPEG 并短暂让出快照锁，避免 20fps 视频流与 /source 互锁
+                    throttle_payload = dict(base_settings) if need_base_tune else {}
+                    throttle_payload["mjpegServerFramerate"] = 1
+                    if _post_wda_settings(active_wda_url, sid, throttle_payload, timeout=1.5):
+                        throttled_sid = sid
+                        if need_base_tune:
+                            _WDA_TUNED_SESSIONS[cache_key] = now_mono
+                        time.sleep(0.12)
+                elif need_base_tune:
+                    if _post_wda_settings(active_wda_url, sid, base_settings, timeout=1.5):
+                        _WDA_TUNED_SESSIONS[cache_key] = now_mono
 
-                # 严格保留真实 visible 属性以过滤 iOS 隐藏占位控件，仅排除审查器不使用的冗余属性提速
-                source_candidates = (
-                    f"{wda_url}/session/{sid}/source?format=xml&excluded_attributes=accessible,focused,index,traits",
-                    f"{wda_url}/session/{sid}/source?format=xml",
-                )
-                for src_url in source_candidates:
-                    try:
-                        src_req = urllib.request.Request(src_url)
-                        with urllib.request.urlopen(src_req, timeout=14.0) as src_resp:
-                            raw_bytes = src_resp.read()
-                        if raw_bytes and len(raw_bytes) > 100 and (
-                            b"<XCUIElementType" in raw_bytes or b"<AppiumAUT" in raw_bytes
-                        ):
-                            with open(norm_layout, "wb") as f_out:
-                                f_out.write(raw_bytes)
-                            logger.info(
-                                f"[iOS DOM抓取] 成功通过 WDA 会话 {sid[:8]} 提取组件树 (大小: {len(raw_bytes)} 字节)"
-                            )
-                            return True
-                    except Exception as e:
-                        if _is_timeout_error(e):
-                            logger.warning(f"[iOS DOM抓取] WDA session/source 超时，中止连环重试以避免堵死主线程: {e}")
-                            return False
-                        logger.debug(f"[iOS DOM抓取] WDA {src_url} 尝试降级: {e}")
-
-            for fmt in ("xml", "json"):
+                # 默认直走极速通道（跳过耗时的逐节点 visible 碰撞计算，由本地遮挡引擎负责全屏页面栈与屏外过滤；约 0.5s 返回）
+                excluded = "accessible,focused,index,traits,enabled,visible"
+                req_timeout = 10.0
+                src_url = f"{active_wda_url}/session/{sid}/source?format=xml&excluded_attributes={excluded}"
+                t_req = time.monotonic()
                 try:
-                    req = urllib.request.Request(
-                        f"{wda_url}/source?format={fmt}"
-                        + ("&excluded_attributes=accessible,focused,index,traits" if fmt == "xml" else "")
-                    )
-                    with urllib.request.urlopen(req, timeout=12.0) as resp:
-                        raw_bytes = resp.read()
-                    if raw_bytes and len(raw_bytes) > 100 and (
-                        b"<XCUIElementType" in raw_bytes or b'"children"' in raw_bytes or b'"type"' in raw_bytes
-                    ):
+                    with urllib.request.urlopen(urllib.request.Request(src_url), timeout=req_timeout) as src_resp:
+                        raw_bytes = src_resp.read()
+                    if _is_valid_ios_xml(raw_bytes):
                         with open(norm_layout, "wb") as f_out:
                             f_out.write(raw_bytes)
-                        logger.info(f"[iOS DOM抓取] 成功通过 WDA 根 /source ({fmt}) 提取组件树")
+                        elapsed = time.monotonic() - t_req
+                        logger.info(
+                            f"[iOS DOM抓取] 成功通过 WDA 会话 {sid[:8]} 提取组件树 "
+                            f"(极速通道, 大小: {len(raw_bytes)} 字节, 耗时: {elapsed:.2f}s)"
+                        )
                         return True
                 except Exception as e:
                     if _is_timeout_error(e):
-                        logger.warning(f"[iOS DOM抓取] WDA 根 /source ({fmt}) 超时，中止连环重试: {e}")
+                        _WDA_TUNED_SESSIONS.pop(cache_key, None)
+                        logger.warning(
+                            f"[iOS DOM抓取] WDA /source 超时 ({req_timeout:.0f}s): {e}，"
+                            "已中止本轮以避免堵死 WDA 主线程"
+                        )
                         return False
+                    logger.warning(f"[iOS DOM抓取] WDA /source 异常，降级尝试无参 XML 接口: {e}")
+                    try:
+                        fallback_url = f"{active_wda_url}/session/{sid}/source?format=xml"
+                        t_fb = time.monotonic()
+                        with urllib.request.urlopen(urllib.request.Request(fallback_url), timeout=10.0) as fb_resp:
+                            fb_bytes = fb_resp.read()
+                        if _is_valid_ios_xml(fb_bytes):
+                            with open(norm_layout, "wb") as f_out:
+                                f_out.write(fb_bytes)
+                            logger.info(
+                                f"[iOS DOM抓取] 成功通过 WDA 会话 {sid[:8]} 兼容接口提取组件树 "
+                                f"(大小: {len(fb_bytes)} 字节, 耗时: {time.monotonic() - t_fb:.2f}s)"
+                            )
+                            return True
+                    except Exception as fb_err:
+                        if _is_timeout_error(fb_err):
+                            logger.warning(f"[iOS DOM抓取] WDA 会话兼容接口超时，中止本轮: {fb_err}")
+                            return False
+                        logger.debug(f"[iOS DOM抓取] WDA 会话兼容接口失败，降级根 /source: {fb_err}")
+
+            # 兜底尝试根 /source（无 session 场景，同样单枪极速直达防堵死）
+            root_excluded = "accessible,focused,index,traits,enabled,visible"
+            root_timeout = 10.0
+            try:
+                t_root = time.monotonic()
+                req = urllib.request.Request(
+                    f"{active_wda_url}/source?format=xml&excluded_attributes={root_excluded}"
+                )
+                with urllib.request.urlopen(req, timeout=root_timeout) as resp:
+                    raw_bytes = resp.read()
+                if _is_valid_ios_xml(raw_bytes):
+                    with open(norm_layout, "wb") as f_out:
+                        f_out.write(raw_bytes)
+                    logger.info(
+                        f"[iOS DOM抓取] 成功通过 WDA 根 /source 提取组件树 "
+                        f"(大小: {len(raw_bytes)} 字节, 耗时: {time.monotonic() - t_root:.2f}s)"
+                    )
+                    return True
+            except Exception as e:
+                if _is_timeout_error(e):
+                    logger.warning(f"[iOS DOM抓取] WDA 根 /source 超时 ({root_timeout:.0f}s)，中止本轮: {e}")
+                    return False
+                logger.debug(f"[iOS DOM抓取] WDA 根 /source 失败: {e}")
         finally:
             if throttled_sid:
-                _post_wda_settings(throttled_sid, {"mjpegServerFramerate": 20}, timeout=1.2)
+                # 仅在投屏活跃期间做过降频时异步恢复帧率，避免阻塞主抓取返回路径
+                restore_url = active_wda_url
+                restore_sid = throttled_sid
+                threading.Thread(
+                    target=_post_wda_settings,
+                    args=(restore_url, restore_sid, {"mjpegServerFramerate": 20}, 1.2),
+                    daemon=True,
+                ).start()
+        return False
+
+    # 通道 2（兜底）：本地 WDA 未直连在线时，探测本地活跃 Appium Server 会话
+    hit = fetch_active_appium_source(
+        ports=(4724, 4723, 4725, 4726, 4728),
+        udid=udid,
+        platform_filter="ios",
+        source_validator=lambda s: ("<XCUIElementType" in s or "<AppiumAUT" in s),
+        source_timeout=4.5,
+    )
+    if hit is not None:
+        xml_str, port, appium_sid = hit
+        with open(norm_layout, "w", encoding="utf-8") as f_xml:
+            f_xml.write(xml_str)
+        logger.info(f"[iOS DOM抓取] 成功命中 Appium 活跃会话 (端口 {port}, Session {appium_sid[:8]})")
+        return True
 
     return False
 
 
-def capture_ios_fallback_screen(udid: str, local_png: str, allow_dvt_cli: bool = True) -> bool:
-    """iOS 静态截图兜底（支持打包态内置 --internal-pmd3 DVT 截图与 WDA /screenshot）"""
+def capture_ios_fallback_screen(
+    udid: str,
+    local_png: str,
+    allow_dvt_cli: bool = True,
+    wda_url: str = "",
+) -> bool:
+    """iOS 静态截图兜底（支持复用已探测 WDA /screenshot 与打包态内置 --internal-pmd3 DVT 截图）"""
+    def _capture_via_wda(target_url: str) -> bool:
+        clean_url = (target_url or "").strip().rstrip("/")
+        if not clean_url:
+            return False
+        try:
+            req = urllib.request.Request(f"{clean_url}/screenshot")
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    b64_img = data.get("value", "")
+                    if b64_img:
+                        with open(local_png, "wb") as f_out:
+                            f_out.write(base64.b64decode(b64_img))
+                        return True
+        except Exception:
+            pass
+        return False
+
+    # 调用方已传入活跃 WDA 地址时直接截屏（~0.2s），避免重复探测 /status 或启动耗时的 DVT CLI
+    if wda_url and _capture_via_wda(wda_url):
+        return True
+
     if allow_dvt_cli:
         try:
             creationflags = 0x08000000 if sys.platform == "win32" else 0
@@ -572,19 +723,7 @@ def capture_ios_fallback_screen(udid: str, local_png: str, allow_dvt_cli: bool =
         except Exception:
             pass
 
-    wda_url, _ = IosWdaManager.get_wda_url(udid, allow_spawn=False)
     if not wda_url:
-        wda_url = "http://127.0.0.1:8100"
-    try:
-        req = urllib.request.Request(f"{wda_url}/screenshot")
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8"))
-                b64_img = data.get("value", "")
-                if b64_img:
-                    with open(local_png, "wb") as f_out:
-                        f_out.write(base64.b64decode(b64_img))
-                    return True
-    except Exception:
-        pass
+        probed_url, _ = IosWdaManager.get_wda_url(udid, allow_spawn=False)
+        return _capture_via_wda(probed_url or "http://127.0.0.1:8100")
     return False

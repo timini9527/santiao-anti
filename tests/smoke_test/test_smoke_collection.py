@@ -70,7 +70,7 @@ class BaseSmokeCollectionSingle:
         is_sent = self.chatPage.wait_for_last_message_send_status()
         if not is_sent:
             pytest.fail('❌ 消息发送失败，无法继续收藏')
-        self.longPressPage.long_press_last_message()
+        self.longPressPage.long_press_last_message(msg_type='text')
         self.longPressPage.click_menu_item('收藏')
         assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏失败，未检测到收藏成功提示'
 
@@ -80,30 +80,26 @@ class BaseSmokeCollectionSingle:
         check.is_true(result, '选图失败')
         self.imagePage.click_send_button()
         is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='image', timeout=20)
-        check.is_true(is_sent, '❌ 图片消息发送超时或失败')
-        self.mainPage.go_to_main_page()
-        self.chatListPage.enter_chat(PRIVATE_USER1.name)
-        self.longPressPage.long_press_last_message()
+        if not is_sent:
+            pytest.fail('❌ 图片消息发送超时或失败，无法继续收藏')
+        self.longPressPage.long_press_last_message(msg_type='image')
         self.longPressPage.click_menu_item('收藏')
         assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏图片失败，未检测到收藏成功提示'
 
     def _assert_latest_text_collection(self, expected_text: str) -> str:
-        # TODO: Android 临时规避 — 刚收藏后进入我的收藏未自动拉新，需列表内长按 0.5s 下拉刷新才能显示最新条目，Bug 修复后可整块删除
-        if self.chatCollectionPage.platform == 'android':
-            list_container = self.chatCollectionPage.get_collection_list_container()
-            if list_container is not None:
-                self.chatCollectionPage.swipe_on_element(list_container, slid_type='down', duration=400, toptime=500)
-            else:
-                self.chatCollectionPage.swipe_page(slid_type='down', duration=400, toptime=500)
-            time.sleep(0.5)
         actual_text = self.chatCollectionPage.get_collection_text_content(0)
         if actual_text != expected_text:
             pytest.fail(f'❌ 最新收藏不是本用例创建的数据，停止操作。期望: {expected_text}, 实际: {actual_text}')
         return actual_text
 
-    def _delete_latest_text_collection(self, expected_text: str) -> bool:
-        self._assert_latest_text_collection(expected_text)
-        is_deleted = self.collectionPage.del_collection_item(del_type='text', index=0)
+    def _delete_latest_text_collection(self, expected_text: str, verify_first: bool = True) -> bool:
+        target_elem = None
+        if verify_first:
+            target_elem = self.chatCollectionPage.get_collection_text_element(0)
+            actual_text = self.chatCollectionPage.read_element_attr(target_elem, 'text') if target_elem is not None else ''
+            if actual_text != expected_text:
+                pytest.fail(f'❌ 最新收藏不是本用例创建的数据，停止操作。期望: {expected_text}, 实际: {actual_text}')
+        is_deleted = self.collectionPage.del_collection_item(del_type='text', index=0, target_elem=target_elem)
         check.is_true(is_deleted, f'❌ 删除本用例收藏失败：{expected_text}')
         time.sleep(1)
         return is_deleted
@@ -114,9 +110,10 @@ class BaseSmokeCollectionSingle:
             pytest.fail('❌ 最新收藏不是图片条目，停止操作。')
         return first_image
 
-    def _delete_latest_image_collection(self) -> bool:
-        self._assert_latest_image_collection()
-        is_deleted = self.collectionPage.del_collection_item(del_type='image', index=0)
+    def _delete_latest_image_collection(self, target_elem=None) -> bool:
+        if target_elem is None:
+            target_elem = self._assert_latest_image_collection()
+        is_deleted = self.collectionPage.del_collection_item(del_type='image', index=0, target_elem=target_elem)
         check.is_true(is_deleted, '❌ 删除本用例图片收藏失败')
         return is_deleted
 
@@ -142,7 +139,7 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
         with allure.step('2. 确认最新收藏为本用例数据并删除'):
             self._delete_latest_text_collection(unique_text)
         with allure.step('3. 验证本用例收藏已被删除'):
-            after_content = self.chatCollectionPage.get_collection_text_content(0)
+            after_content = self.chatCollectionPage.get_collection_text_content(0, expect_missing=True)
             check.not_equal(after_content, unique_text, '❌ 删除校验失败：本用例收藏仍在最新位置')
 
 
@@ -164,7 +161,7 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
             self._delete_latest_text_collection(second_text)
             self._delete_latest_text_collection(first_text)
         with allure.step('3. 验证本用例创建的收藏已清理'):
-            latest_text = self.chatCollectionPage.get_collection_text_content(0)
+            latest_text = self.chatCollectionPage.get_collection_text_content(0, expect_missing=True)
             check.is_not_in(latest_text, [first_text, second_text], '❌ 本用例创建的收藏未清理干净')
 
 
@@ -190,7 +187,7 @@ class TestSmokeCollectionSingle(BaseSmokeCollectionSingle):
             self.chatCollectionPage.send_collection_panel_input(desc)
             self.chatCollectionPage.click_send_collection_panel_send()
         with allure.step('4. 验证发送上屏'):
-            self.chatListPage.click_add_button()
+            self.chatListPage.click_add_button(is_open=False)
             flag = self.chatCollectionPage.verify_from_collection_message_content(col_type=col_type, exp_content=coll_content, msg=desc)
             check.is_true(flag, '❌ 收藏消息发送上屏验证失败')
         with allure.step('5. 清理本用例创建的收藏'):
@@ -219,7 +216,7 @@ class TestSmokeChatCollection(BaseSmokeCollectionSingle):
             self.common_enter_my_collection()
             self._assert_latest_text_collection(text)
         with allure.step('3. 清理本用例创建的收藏'):
-            self._delete_latest_text_collection(text)
+            self._delete_latest_text_collection(text, verify_first=False)
 
 
     @pytest.mark.p1
@@ -234,9 +231,9 @@ class TestSmokeChatCollection(BaseSmokeCollectionSingle):
             self._send_image_and_collect()
         with allure.step('2. 验证我的收藏记录'):
             self.common_enter_my_collection()
-            self._assert_latest_image_collection()
+            first_image = self._assert_latest_image_collection()
         with allure.step('3. 清理本用例创建的图片收藏'):
-            self._delete_latest_image_collection()
+            self._delete_latest_image_collection(target_elem=first_image)
 
 
 
@@ -244,6 +241,11 @@ class TestSmokeChatCollection(BaseSmokeCollectionSingle):
 @allure.feature('冒烟测试-我的收藏-双端协同')
 class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
     """双端协同下的实时收藏与快捷发送校验冒烟用例"""
+
+    @pytest.fixture(autouse=True)
+    def setup_single(self) -> None:
+        """覆写单端基类 autouse fixture，避免双端用例重复初始化与重复归位首页。"""
+        return
 
     @pytest.fixture(autouse=True)
     def setup_double_env(self, driver_sender, driver_receiver):
@@ -300,6 +302,6 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
                 check.equal(details.get('collected_person'), PRIVATE_USER1.name, '❌ 收藏项来源联系人不匹配')
 
         with allure.step('4. 环境清理：发送端删除该条测试产生的收藏记录'):
-            self._delete_latest_text_collection(unique_text)
-            after_content = self.chatCollectionPage.get_collection_text_content(0)
+            self._delete_latest_text_collection(unique_text, verify_first=False)
+            after_content = self.chatCollectionPage.get_collection_text_content(0, expect_missing=True)
             check.not_equal(after_content, unique_text, '❌ 删除校验失败：本用例收藏仍在最新位置')

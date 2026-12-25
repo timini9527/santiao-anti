@@ -456,9 +456,19 @@ def validate_ios_selector_syntax(strategy: str, val: str) -> Tuple[Optional[str]
         return None, ""
 
     if strategy == "class chain":
-        if not (raw.startswith("**/") or raw.startswith("/*") or raw.startswith("/")):
+        if raw.startswith("//"):
             return (
-                "Class Chain 表达式必须以 '**/' 或 '/' 开头",
+                "Class Chain 使用 '**/' 表示任意深度后代遍历，不能使用 XPath 的 '//'",
+                "**/XCUIElementTypeButton[`name == '确定'`]",
+            )
+        if not (
+            raw.startswith("**/")
+            or raw.startswith("/*")
+            or raw.startswith("/")
+            or re.match(r"^(?:\*|XCUIElementType[A-Za-z0-9_]*)(?:\[|/|$)", raw)
+        ):
+            return (
+                "Class Chain 表达式必须以 '**/'、'/' 或合法的 XCUIElementType* 相对类型开头",
                 "**/XCUIElementTypeButton[`name == '确定'`]",
             )
         if raw.count("[") != raw.count("]"):

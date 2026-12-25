@@ -69,8 +69,9 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
     ROW_COLL_CONTENT_IMAGE = COLL_CONTENT_IMAGE                                         # 单行内收藏图片
 
     # =========================================================================
-    # 3. 发送板块与聊天收藏弹层 (弹层容器直接继承 _CommonLoactroAndroid.DIALOG_CONTAINER)
+    # 3. 发送板块与聊天收藏弹层 (弹层容器与关闭按钮直接继承 _CommonLoactroAndroid)
     # =========================================================================
+    SEND_PANEL_TITLE = _CommonLoactroAndroid.TOP_TV_TITLE                               # 弹层顶部标题 (“发送给”)
     CONTENT_AVATAR = _ChatLocatorAndroid.AVATAR_ITEM                                    # 头像
     CONTENT_NICKNAME_ID = f"{PACKAGE_ID}/tv_nickname"                                   # 昵称 ID
     CONTENT_NICKNAME = (AppiumBy.ID, CONTENT_NICKNAME_ID)                               # 昵称容器
@@ -110,6 +111,26 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
     IV_SEND = (AppiumBy.ID, f"{PACKAGE_ID}/send_bnt")                                   # 发送按钮
 
     # =========================================================================
+    # 4.1 收藏详情页（与 iOS 对齐三端属性，待 Android 真机详情 XML 复核校准）
+    # =========================================================================
+    DETAIL_TITLE = (                                                                    # 收藏详情页顶部标题
+        AppiumBy.XPATH,
+        (
+            f'(//*[@resource-id="{PACKAGE_ID}/view_title"]//android.widget.TextView'
+            f' | //*[@resource-id="{_CommonLoactroAndroid.TOP_TV_TITLE_ID}"])[contains(@text, "详情")]'
+        ),
+    )
+    DETAIL_MORE_BTN = _CommonLoactroAndroid.RIGHT_TOP_BUTTON_ID                         # 收藏详情页右上角更多按钮
+    DETAIL_AVATAR = _ChatLocatorAndroid.AVATAR_ITEM                                     # 收藏详情页来源头像
+    DETAIL_NICKNAME = (AppiumBy.ID, f"{PACKAGE_ID}/tv_meta")                            # 收藏详情页来源用户昵称
+    DETAIL_TEXT_CONTENT = (AppiumBy.ID, COLL_CONTENT_TEXT_ID)                           # 收藏详情页文本正文
+    DETAIL_IMAGE_CONTENT = (AppiumBy.ID, COLL_CONTENT_IMAGE_ID)                         # 收藏详情页图片正文
+    DETAIL_TIME = (                                                                     # 收藏详情页底部收藏时间
+        AppiumBy.XPATH,
+        f'//*[@resource-id="{PACKAGE_ID}/tv_date" or @resource-id="{PACKAGE_ID}/tv_time" or starts-with(@text, "收藏于")]',
+    )
+
+    # =========================================================================
     # 5. 相对父节点与按类型动态定位工厂
     # =========================================================================
     COLL_ITEM_PARENT = (AppiumBy.XPATH, "./..")                                         # 当前元素的直接父节点
@@ -143,8 +164,8 @@ class _CollectionLocatorAndroid(_CommonLoactroAndroid):
 # 跨端通用定位器透明代理 (自动识别 Android / HarmonyOS NEXT / iOS)
 # =========================================================================
 class CollectionLocator(
-    _CollectionLocatorAndroid,
     _CollectionLocatorIos,
+    _CollectionLocatorAndroid,
     _CollectionLocatorHos,
     metaclass=DynamicLocatorMeta,
 ):

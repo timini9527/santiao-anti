@@ -10,6 +10,7 @@ from common.base.gesture_base import GestureBase
 from common.base.page_core import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import LogIcon, logger
 from locators.common.common_locator import CommonLocator
+from locators.common.common_locator_ios import _CommonLocatorIos
 
 
 class InteractionBase(GestureBase):
@@ -408,6 +409,32 @@ class InteractionBase(GestureBase):
         if timeout > 0:
             time.sleep(timeout)
 
+    def _find_ios_top_back_button(self, timeout: float = 0.25) -> Optional[WebElement]:
+        """
+        iOS 顶部返回按钮分级探测：
+        1. 优先走 IOS_PREDICATE（具名返回键，覆盖聊天页/自定义顶栏，~0.5s）；
+        2. 其次走 IOS_CLASS_CHAIN（原生 NavigationBar 首按钮，覆盖我的收藏/群管理/设置页，~0.5s）；
+        3. 均未命中再回退全树 XPath（覆盖无名自定义顶栏），避免常规页面每次返回耗费 6~10s XML 序列化。
+        """
+        fast_timeout = min(0.15, max(0.05, float(timeout)))
+        for fast_loc in (_CommonLocatorIos.IOS_FAST_BACK_NAMED, _CommonLocatorIos.IOS_FAST_BACK_NAVBAR):
+            btn = self.find_element(
+                fast_loc,
+                condition="visibility",
+                timeout=fast_timeout,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if btn is not None:
+                return btn
+        return self.find_element(
+            CommonLocator.TOP_IV_BACK_BTN,
+            condition="visibility",
+            timeout=timeout,
+            raise_exception=False,
+            expect_missing=True,
+        )
+
     @allure.step("智能UI安全返回")
     def back(self, prefer_ui: bool = True, timeout: float = 0.3) -> None:
         """
@@ -430,13 +457,17 @@ class InteractionBase(GestureBase):
         # 2. UI 顶部返回按钮优先回退（iOS / 鸿蒙尤须优先走页面导航栈）
         if prefer_ui:
             try:
-                back_btn = self.find_element(
-                    CommonLocator.TOP_IV_BACK_BTN,
-                    condition="visibility",
-                    timeout=min(0.4, max(0.2, float(timeout))),
-                    raise_exception=False,
-                    expect_missing=True,
-                )
+                probe_timeout = min(0.4, max(0.2, float(timeout)))
+                if self._platform_name == "ios":
+                    back_btn = self._find_ios_top_back_button(timeout=probe_timeout)
+                else:
+                    back_btn = self.find_element(
+                        CommonLocator.TOP_IV_BACK_BTN,
+                        condition="visibility",
+                        timeout=probe_timeout,
+                        raise_exception=False,
+                        expect_missing=True,
+                    )
                 if back_btn is not None:
                     self._fast_click_element(back_btn)
                     logger.info(f"{LogIcon.ACTION} [{self._platform_name}] 通过顶部 UI 返回按钮安全回退")

@@ -87,11 +87,12 @@ class GestureBase(ElementBase):
         """
         try:
             if self._platform_name == "ios":
+                x, y = self.get_element_center(found_ele)
                 self.driver.execute_script(
                     "mobile: touchAndHold",
-                    {"elementId": found_ele.id, "duration": max(0.5, hold_time / 1000.0)},
+                    {"x": int(x), "y": int(y), "duration": max(0.5, hold_time / 1000.0)},
                 )
-                logger.info(f"{LogIcon.SUCCESS} [ios] 使用 XCUITest mobile: touchAndHold 长按元素成功")
+                logger.info(f"{LogIcon.SUCCESS} [ios] 使用 XCUITest mobile: touchAndHold 坐标长按成功: ({x}, {y})")
             elif self._platform_name == "harmonyos":
                 x, y = self.get_element_center(found_ele)
                 self.driver.execute_script(

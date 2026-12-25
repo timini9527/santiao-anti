@@ -3,7 +3,6 @@
 三端异步抓取后台线程 (CaptureWorker)：
 按平台协调截图采集与 DOM 树抓取，优先复用投屏活跃内存帧，具体底层实现全部委托给 platforms/{harmony,android,ios}.py。
 """
-import json
 import logging
 import os
 import random
@@ -109,8 +108,18 @@ class CaptureWorker(QThread):
         return dump_android_hierarchy(udid, layout_file)
 
     @staticmethod
-    def _dump_ios_hierarchy(udid: str, layout_file: str) -> bool:
-        return dump_ios_hierarchy(udid, layout_file)
+    def _dump_ios_hierarchy(
+        udid: str,
+        layout_file: str,
+        wda_url: str = "",
+        screencast_active: bool = False,
+    ) -> bool:
+        return dump_ios_hierarchy(
+            udid,
+            layout_file,
+            wda_url=wda_url,
+            screencast_active=screencast_active,
+        )
 
     def _cleanup_old_temp_files(self) -> None:
         try:
@@ -233,10 +242,15 @@ class CaptureWorker(QThread):
 
     def _run_ios(self, local_png: str, layout_file: str) -> None:
         if self.mode == "dom_only":
-            if self._dump_ios_hierarchy(self.udid, layout_file):
+            if self._dump_ios_hierarchy(
+                self.udid,
+                layout_file,
+                screencast_active=ScreenCastWorker.is_active,
+            ):
                 self.dom_finished.emit(layout_file, "ios")
             else:
-                if not IosWdaManager.test_wda_status("http://127.0.0.1:8100", timeout=0.6):
+                probe_url = IosWdaManager._active_wda_url or "http://127.0.0.1:8100"
+                if not IosWdaManager.test_wda_status(probe_url, timeout=0.6):
                     self.failed.emit("8100 端口 WDA 服务未连通，请先点击顶部【启动服务】直至显示绿色【正在运行】。")
                 else:
                     self.failed.emit("WDA 已在线但未能返回页面 DOM 树，请解锁手机并确保前台应用处于活跃状态后重试。")
@@ -244,6 +258,7 @@ class CaptureWorker(QThread):
 
         shot_ok = False
         shot_from_wda = False
+        wda_url = IosWdaManager._active_wda_url or ""
 
         # 1. 若实时投屏正活跃，直接 0ms 复用内存最新帧（非投屏态不复用历史旧缓存，确保画面为当前真机最新帧）
         if ScreenCastWorker.is_active and (ScreenCastWorker.latest_udid == self.udid or not ScreenCastWorker.latest_udid):
@@ -261,11 +276,14 @@ class CaptureWorker(QThread):
                     break
                 time.sleep(0.05)
 
-        # 2. WDA 8100/8200 在线时优先直连 WDA /screenshot (~0.2s)，跳过耗时的 userspace 隧道冷启动与冲突超时
+        # 2. WDA 8100/8200 在线时仅探测一次 URL 并优先直连 WDA /screenshot (~0.2s)，复用给后续 DOM 抓取
         if not shot_ok:
-            wda_url, _ = IosWdaManager.get_wda_url(self.udid, allow_spawn=False)
-            if wda_url:
-                shot_ok = capture_ios_fallback_screen(self.udid, local_png, allow_dvt_cli=False)
+            probed_url, _ = IosWdaManager.get_wda_url(self.udid, allow_spawn=False)
+            if probed_url:
+                wda_url = probed_url
+                shot_ok = capture_ios_fallback_screen(
+                    self.udid, local_png, allow_dvt_cli=False, wda_url=wda_url
+                )
                 if shot_ok:
                     shot_from_wda = True
 
@@ -286,7 +304,10 @@ class CaptureWorker(QThread):
 
         if not shot_ok:
             shot_ok = capture_ios_fallback_screen(
-                self.udid, local_png, allow_dvt_cli=not ScreenCastWorker.is_active
+                self.udid,
+                local_png,
+                allow_dvt_cli=not ScreenCastWorker.is_active,
+                wda_url=wda_url,
             )
 
         if self.mode == "screen_only":
@@ -301,11 +322,25 @@ class CaptureWorker(QThread):
                 self.failed.emit("未能从 iOS 设备获取画面：请确认 iPhone 处于【解锁点亮状态】。")
             return
 
-        layout_ok = self._dump_ios_hierarchy(self.udid, layout_file)
+        # 全量同步模式：拿到截图后立即先行上屏（~0.2s 即可见真机最新画面），再异步拉取 DOM 树
+        if shot_ok:
+            if not shot_from_wda:
+                try:
+                    normalize_ios_screenshot_file(local_png, "")
+                except Exception:
+                    pass
+            self.screen_finished.emit(local_png)
 
-        if shot_ok and not shot_from_wda:
+        layout_ok = self._dump_ios_hierarchy(
+            self.udid,
+            layout_file,
+            wda_url=wda_url,
+            screencast_active=ScreenCastWorker.is_active,
+        )
+
+        if shot_ok and layout_ok and not shot_from_wda:
             try:
-                normalize_ios_screenshot_file(local_png, layout_file if layout_ok else "")
+                normalize_ios_screenshot_file(local_png, layout_file)
             except Exception:
                 pass
 
@@ -321,10 +356,8 @@ class CaptureWorker(QThread):
             )
             self.finished.emit(local_png, layout_file, "ios")
         elif shot_ok:
-            minimal_root = {"attributes": {"type": "Screen", "bounds": "[0,0][1170,2532]"}, "children": []}
-            with open(layout_file, "w", encoding="utf-8") as f:
-                json.dump(minimal_root, f)
-            self.finished.emit(local_png, layout_file, "ios")
+            # 截图已在前序通过 screen_finished 先行上屏保留，此处诚实回报 DOM 失败（与鸿蒙/安卓口径统一）
+            self.failed.emit("画面已同步，但 iOS DOM 树获取失败/超时，请点击【刷新界面】重试。")
         else:
             self.failed.emit(
                 "未能从 iOS 设备获取画面：请确认 iPhone 处于【解锁点亮状态】（息屏会自动休眠开发者调试通道），且未被爱思助手等外部工具独占投屏通道。"

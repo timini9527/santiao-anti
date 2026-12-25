@@ -1,6 +1,7 @@
 import time
 from appium.webdriver.webelement import WebElement
 from locators.mine.collection.collection_locator import CollectionLocator
+from locators.mine.collection.collection_locator_ios import _CollectionLocatorIos
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from core.logger_utils import logger, LogIcon
 from pages.chat.core.chat_page import ChatPage
@@ -66,9 +67,9 @@ class ChatCollectionPage(ChatPage):
         return texts 
  
     # 我的收藏-根据索引获取收藏的文本 Element
-    def get_collection_text_element(self, index: int = 0) -> WebElement | None:
+    def get_collection_text_element(self, index: int = 0, expect_missing: bool = False) -> WebElement | None:
         """ 我的收藏-根据索引获取收藏的文本 Element """
-        text_list = self.get_collection_texts()
+        text_list = self.get_collection_texts(expect_missing=expect_missing)
         if not text_list:
             return None
         if index >= len(text_list):
@@ -79,11 +80,12 @@ class ChatCollectionPage(ChatPage):
         return text_elem
     
     # 我的收藏-获取收藏的第 {index} 条文本内容
-    def get_collection_text_content(self, index: int = 0) -> str:
+    def get_collection_text_content(self, index: int = 0, expect_missing: bool = False) -> str:
         """ 我的收藏-获取收藏的第 {index} 条文本内容 """
-        text_elem = self.get_collection_text_element(index)
+        text_elem = self.get_collection_text_element(index, expect_missing=expect_missing)
         if not text_elem:
-            logger.warning(f"{LogIcon.WARN} {index} 条文本内容，Element 为 None")
+            if not expect_missing:
+                logger.warning(f"{LogIcon.WARN} {index} 条文本内容，Element 为 None")
             return ""
         return self.read_element_attr(text_elem, 'text')
     
@@ -218,6 +220,8 @@ class ChatCollectionPage(ChatPage):
         """ 聊天收藏-获取面板输入框并输入内容 """
         logger.info(f"{LogIcon.SUCCESS} 收藏发送面板输入内容: {text}")
         self.send_keys(CollectionLocator.CONTENT_INPUT, text)
+        if self._platform_name == 'ios':
+            time.sleep(1)
     
     # 聊天收藏-点击面板表情按钮
     def click_send_collection_panel_emoji(self) -> None:
@@ -227,8 +231,19 @@ class ChatCollectionPage(ChatPage):
     
     # 聊天收藏-点击面板发送按钮
     def click_send_collection_panel_send(self) -> None:
-        """ 聊天收藏-点击面板发送按钮 """
+        """ 聊天收藏-点击面板发送按钮（iOS 键盘弹出态优先点击悬浮输入栏右侧发送按钮，防误点被遮挡的底层发送键） """
         logger.info(f"{LogIcon.ACTION} 点击发送收藏面板发送按钮")
+        if self._platform_name == "ios":
+            kb_send_btn = self.find_element(
+                _CollectionLocatorIos.IOS_KB_SEND_BTN,
+                condition="clickable",
+                timeout=1.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if kb_send_btn is not None:
+                self.click_element(kb_send_btn, desc="iOS 键盘弹出态收藏发送按钮")
+                return
         self.click(CollectionLocator.CONTENT_SEND, force_wait=True)
 
     # 聊天收藏-点击面板关闭按钮
@@ -240,7 +255,7 @@ class ChatCollectionPage(ChatPage):
     # 聊天收藏-获取面板标题
     def get_send_collection_panel_title(self) -> str:
         """ 聊天收藏-获取面板标题 """
-        title = self.get_attribute(CollectionLocator.TOP_TV_TITLE, 'text')
+        title = self.get_attribute(CollectionLocator.SEND_PANEL_TITLE, 'text')
         logger.info(f"{LogIcon.FIND} 获取发送收藏面板标题: {title}")
         return title
 
@@ -300,15 +315,8 @@ class ChatCollectionPage(ChatPage):
         is_negative_index = index < 0
         
         while swipes <= max_swipes:
-            # 1. 检查页面源码是否发生变化（触底判定）
-            is_changed, last_source = self.is_page_source_changed(last_source)
-            if not is_changed:
-                logger.info(f"{LogIcon.SUCCESS} 页面 DOM 已无变化，认定已至边界！")
-                break
- 
             current_items = self.get_collection_items()
-            current_screen_keys = []
- 
+
             for item in current_items:
                 nickname = ""
                 ctime = ""
@@ -330,27 +338,40 @@ class ChatCollectionPage(ChatPage):
                 elif col_type == "image":
                     res = self.find_child_elements(item, CollectionLocator.ROW_COLL_CONTENT_IMAGE)
                     if res:
-                        target_content = ScreenshotUtils.dhash_auto(element=res[0])
-                
+                        # iOS 收藏列表图片卡片无 Image 子节点（ROW_COLL_CONTENT_IMAGE 命中“图片”文案），截取整张卡片 Cell 计算指纹
+                        hash_target = item if self._platform_name == "ios" else res[0]
+                        target_content = ScreenshotUtils.dhash_auto(element=hash_target)
+
                 if target_content is not None:
                     item_key = f"{target_content}_{nickname}_{ctime}"
-                    current_screen_keys.append(item_key)
-                    
+
                     if item_key not in seen_keys:
                         seen_keys.add(item_key)
                         found_items_data.append((item, target_content))
-                        
+
                         if not is_negative_index and len(found_items_data) > index:
                             break
-            
+
             if not is_negative_index and len(found_items_data) > index:
                 break
-                
+
+            if swipes >= max_swipes:
+                break
+
+            # 仅在确实需要翻页滑动时采集 page_source 做触底对比，避免首屏命中时白白触发整树序列化
+            if not last_source:
+                _, last_source = self.is_page_source_changed("")
+
             logger.info(f"{LogIcon.ACTION} 向下翻页中... (当前累计找到: {len(found_items_data)})")
- 
+
             self.swipe_page(slid_type="up", duration=800)
             swipes += 1
             time.sleep(0.5)
+
+            is_changed, last_source = self.is_page_source_changed(last_source)
+            if not is_changed:
+                logger.info(f"{LogIcon.SUCCESS} 页面 DOM 已无变化，认定已至边界！")
+                break
  
         if not found_items_data:
             logger.warning(f"{LogIcon.WARN} 滑动查找结束，未能找到任何类型为【{col_type}】的收藏项")

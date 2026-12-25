@@ -45,9 +45,9 @@ class TestCollection:
             self.sideSlipPage.click_my_collection()
             self.collectionPage.wait_for_collection_page_load()
 
-    def _long_collection(self) -> None:
+    def _long_collection(self, msg_type: str | None = None) -> None:
         """长按最后一条消息并收藏"""
-        self.longPressPage.long_press_last_message()
+        self.longPressPage.long_press_last_message(msg_type=msg_type)
         self.longPressPage.click_menu_item('收藏')
         check.is_true(self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 收藏失败，未检测到收藏成功提示')
 
@@ -59,17 +59,18 @@ class TestCollection:
     def _send_text_and_collect(self, text: str):
         """发送文本并收藏最后一条消息"""
         self.chatPage.send_message(text)
-        self._long_collection()
+        self._long_collection(msg_type='text')
 
-    def _send_image_and_collect(self, strategy):
+    def _send_image_and_collect(self, strategy: Any = None) -> None:
         """发送图片并收藏最后一条图片消息"""
         self.imagePage.open_panel_to_album()
         result = self.imagePage.select_single_image(mode=1)
         check.is_true(result, '选图失败')
         self.imagePage.click_send_button()
-        self.mainPage.go_to_main_page()
-        self.chatListPage.enter_chat(strategy.name)
-        self._long_collection()
+        is_sent = self.chatPage.wait_for_batch_media_send_completed(expected_count=1, msg_type='image', timeout=20)
+        if not is_sent:
+            pytest.fail('❌ 图片消息发送超时或失败，无法继续收藏')
+        self._long_collection(msg_type='image')
 
     def _verify_latest_text(self, expected_text: str, index: int=0):
         """校验我的收藏中最新文本内容"""
@@ -239,6 +240,6 @@ class TestCollection:
             self.chatCollectionPage.send_collection_panel_input(desc)
             self.chatCollectionPage.click_send_collection_panel_send()
         with allure.step('4. 验证核心负载及留言已成功上屏'):
-            self.chatListPage.click_add_button()
+            self.chatListPage.click_add_button(is_open=False)
             flag = self.chatCollectionPage.verify_from_collection_message_content(col_type=col_type, exp_content=coll_content, msg=desc)
             check.is_true(flag, f'❌ {col_type} 消息发送上屏验证失败！')

@@ -272,7 +272,7 @@ class TestSpeechManagementDouble:
                 self.filePageR.open_panel_enter_file_page()
                 has_toast = self.chatR.verify_toast_exist("本群已开启禁止发送文件")
                 check.is_true(has_toast, "❌ 发送文件后未捕获到预期拦截提示: 本群已开启禁止发送文件")
-                self.chatR.click_add_button()
+                self.chatR.click_add_button(is_open=False)
 
             with allure.step('2.7 校验消息二次传播扩散限制：长按群内消息【复制/转发/收藏】被系统拦截'):
                 if not self.chatR.get_last_message_content_element():

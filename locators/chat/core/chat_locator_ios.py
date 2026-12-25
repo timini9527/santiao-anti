@@ -22,9 +22,9 @@ class _ChatLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_PREDICATE,
         'type == "XCUIElementTypeTable"',
     )
-    MESSAGE_LAYOUT_ITEM = (                                                             # 消息行容器 (限定顶层可见聊天 Table 直接子级 Cell，避开底层首页会话树)
+    MESSAGE_LAYOUT_ITEM = (                                                             # 消息行容器（顶层聊天 Table 直接子级 Cell，由页面层按缓存 rect 过滤在屏项，规避透明层误判 visible == 0）
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell[`visible == 1`]",
+        "**/XCUIElementTypeTable[-1]/XCUIElementTypeCell",
     )
     AVATAR_ITEM = (                                                                     # 消息头像候选 (匹配当前 Cell 直接子级全部 Image，由边缘坐标筛选真头像)
         AppiumBy.IOS_CLASS_CHAIN,
@@ -65,9 +65,9 @@ class _ChatLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeTable[`visible == 1`][-1]/XCUIElementTypeCell"
         "/XCUIElementTypeOther/XCUIElementTypeOther/XCUIElementTypeImage[`visible == 1`]",
     )
-    ROW_IMAGE_ITEM = (                                                                  # 单行 Cell 内图片/表情包 ([1] 防止刚发完叠加图层在单行重复计数)
+    ROW_IMAGE_ITEM = (                                                                  # 单行 Cell 内图片/表情包（精确双层 Other 隔离头像，不依赖易误判的 visible）
         AppiumBy.IOS_CLASS_CHAIN,
-        "XCUIElementTypeOther/**/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`][1]",
+        "XCUIElementTypeOther/XCUIElementTypeOther/XCUIElementTypeImage[`name == nil OR name == ''`][1]",
     )
     PREVIEW_IMAGE_ITEM = (                                                              # 大图预览图片
         AppiumBy.XPATH,

@@ -53,6 +53,41 @@ class DriverFactory:
                 return normalize_platform_name(yaml_val)
         return default_platform
 
+    # 各平台设备池梯队（按同平台第 1/2/3 台顺序：主设备 -> 备选第2台 -> 备选第3台）
+    _PLATFORM_DEVICE_POOL: dict[str, tuple[str, ...]] = {
+        "android": ("sender", "receiver", "device3"),
+        "ios": ("ios_sender", "ios_receiver", "ios_device3"),
+        "harmonyos": ("harmony_sender", "harmony_receiver", "harmony_device3"),
+    }
+    # 通用槽位默认 Appium 服务端口与 Android systemPort（防止多机并发端口冲突）
+    _SLOT_DEFAULT_APPIUM_URL: dict[str, str] = {
+        "sender": "http://127.0.0.1:4723",
+        "receiver": "http://127.0.0.1:4724",
+        "device3": "http://127.0.0.1:4725",
+    }
+    _SLOT_DEFAULT_ANDROID_PORT: dict[str, int] = {
+        "sender": 8200,
+        "receiver": 8201,
+        "device3": 8202,
+    }
+
+    @staticmethod
+    def _pick_platform_device_key(
+        env_config: dict[str, Any],
+        platform: str,
+        same_platform_rank: int,
+    ) -> str:
+        """按目标平台及同平台序号（0=第1台主设备, 1=第2台, 2=第3台）挑选 devices.yaml 中的设备键。"""
+        candidates = DriverFactory._PLATFORM_DEVICE_POOL.get(platform, DriverFactory._PLATFORM_DEVICE_POOL["android"])
+        idx = min(same_platform_rank, len(candidates) - 1)
+        if candidates[idx] in env_config:
+            return candidates[idx]
+        # 目标序号未单独配置时，向下回退到该平台最后一个可用配置（如 device3 借用 *_receiver 或主设备）
+        for fallback_idx in range(idx - 1, -1, -1):
+            if candidates[fallback_idx] in env_config:
+                return candidates[fallback_idx]
+        return candidates[0]
+
     @staticmethod
     def _resolve_device_route(data: dict[str, Any], device_key: str) -> tuple[str, str, dict[str, Any], str]:
         """解析测试环境、角色路由后的实际设备键、设备配置字典与规范化目标平台（支持三端任意异构组合）。"""
@@ -71,35 +106,38 @@ class DriverFactory:
         actual_key = clean_key
         global_platform = normalize_platform_name(os.environ.get("PLATFORM") or data.get("current_platform") or "android")
         target_platform = DriverFactory._resolve_role_platform(clean_key, global_platform, data)
-        explicit_device3_platform = bool(
-            (os.environ.get("DEVICE3_PLATFORM") or "").strip()
-            or str(data.get("device3_platform") or "").strip()
-        )
+        same_platform_rank = 0
+        borrowed_for_slot = False
 
-        # 规则 1：通用角色 (sender / receiver / device3) 根据本槽位目标平台智能路由，支持三端异构同时启动
-        if clean_key in ("sender", "receiver"):
-            if target_platform == "harmonyos":
-                target_key = f"harmony_{clean_key}"
-                if target_key in env_config:
-                    actual_key = target_key
-                    logger.info(
-                        f"{LogIcon.SETUP} [DriverFactory] 角色 '{clean_key}' 目标平台为鸿蒙，智能路由至: '{actual_key}'"
-                    )
-            elif target_platform == "ios":
-                target_key = f"ios_{clean_key}"
-                if target_key in env_config:
-                    actual_key = target_key
-                    logger.info(
-                        f"{LogIcon.SETUP} [DriverFactory] 角色 '{clean_key}' 目标平台为 iOS，智能路由至: '{actual_key}'"
-                    )
-        elif clean_key == "device3" and explicit_device3_platform:
-            # device3 显式指定了平台（环境变量或 devices.yaml）时，优先匹配对应平台节点，缺失则回退对应平台模板并错开端口
-            if target_platform == "harmonyos":
-                actual_key = "harmony_device3" if "harmony_device3" in env_config else "harmony_receiver"
-            elif target_platform == "ios":
-                actual_key = "ios_device3" if "ios_device3" in env_config else "ios_receiver"
-            else:
-                actual_key = "device3" if "device3" in env_config else "receiver"
+        # 规则 1：通用槽位 (sender / receiver / device3) 按“同平台出现序号”智能路由：
+        #   - 异构跨端（该平台首次出现，rank=0）自动复用该平台主设备真机（如 sender / ios_sender / harmony_sender），
+        #     并按当前槽位自动对齐独立 Appium 服务端口与 systemPort，避免交换平台后踩中占位 UDID 或 WDA 端口错配；
+        #   - 同平台多机（rank>=1）依次路由到第 2/3 台独立设备配置（receiver / ios_receiver / harmony_receiver 等）。
+        if clean_key in ("sender", "receiver", "device3"):
+            prior_slots = {
+                "sender": (),
+                "receiver": ("sender",),
+                "device3": ("sender", "receiver"),
+            }[clean_key]
+            same_platform_rank = sum(
+                1
+                for prev_slot in prior_slots
+                if DriverFactory._resolve_role_platform(prev_slot, global_platform, data) == target_platform
+            )
+            actual_key = DriverFactory._pick_platform_device_key(env_config, target_platform, same_platform_rank)
+            # 当槽位为 receiver/device3 且复用了更前序平台设备模板时，需要按当前槽位重写服务端口防碰撞
+            expected_slot_keys = {
+                "sender": {"sender", "ios_sender", "harmony_sender"},
+                "receiver": {"receiver", "ios_receiver", "harmony_receiver"},
+                "device3": {"device3", "ios_device3", "harmony_device3"},
+            }[clean_key]
+            borrowed_for_slot = actual_key not in expected_slot_keys
+            if actual_key != clean_key or borrowed_for_slot:
+                mode_desc = "异构复用主设备" if same_platform_rank == 0 and clean_key != "sender" else "同平台顺位路由"
+                logger.info(
+                    f"{LogIcon.SETUP} [DriverFactory] 角色 '{clean_key}' 目标平台为 {target_platform} "
+                    f"({mode_desc}, rank={same_platform_rank})，路由至: '{actual_key}'"
+                )
         # 规则 2：显式端别名映射 (android_sender -> sender)
         elif clean_key == "android_sender" and "sender" in env_config:
             actual_key = "sender"
@@ -113,12 +151,6 @@ class DriverFactory:
                 f"在 devices.yaml 的 '{current_env}' 环境下找不到设备配置: {clean_key} (最终路由: {actual_key})"
             )
         device_config = dict(raw_device_config)
-        # device3 借用 receiver 模板时自动错开默认端口，防止三机并发端口碰撞
-        if clean_key == "device3" and actual_key == "ios_receiver":
-            device_config["wdaLocalPort"] = 8102
-            device_config["appiumServerUrl"] = "http://127.0.0.1:4725"
-        elif clean_key == "device3" and actual_key == "harmony_receiver":
-            device_config["appiumServerUrl"] = "http://127.0.0.1:4725"
 
         # 以设备自身配置的 platformName 为最高准则，支持异构三端多设备共存交互
         raw_platform_cfg = device_config.get("platformName") or device_config.get("appium:platformName") or ""
@@ -130,6 +162,17 @@ class DriverFactory:
             raw_platform = "ios"
         else:
             raw_platform = "android"
+
+        # 槽位端口隔离：复用其他槽位模板时，按当前槽位保持独立 Appium 端口与 systemPort；
+        # iOS WDA 端口按同平台序号分配（8100 + same_platform_rank），单台 iOS 参与异构测试时始终对齐本机 8100
+        if borrowed_for_slot:
+            slot_appium_url = DriverFactory._SLOT_DEFAULT_APPIUM_URL.get(clean_key)
+            if slot_appium_url:
+                device_config["appiumServerUrl"] = slot_appium_url
+            if raw_platform == "android":
+                device_config["systemPort"] = DriverFactory._SLOT_DEFAULT_ANDROID_PORT.get(clean_key, 8201)
+            elif raw_platform == "ios":
+                device_config["wdaLocalPort"] = 8100 + same_platform_rank
 
         return current_env, actual_key, device_config, raw_platform
 

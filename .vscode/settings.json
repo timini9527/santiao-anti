@@ -9,6 +9,7 @@
         "**/*.pyc": true
     },
     "commentTranslate.hover.enabled": true,
+    "editor.inlineSuggest.enabled": false,
     "workbench.auxiliaryActivityBar.location": "top",
     "runOnSave.commands": [
         {

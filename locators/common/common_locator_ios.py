@@ -25,6 +25,15 @@ class _CommonLocatorIos:
     # --------------------------------------------------------------------------
     # 1. 顶部全局导航栏与通用返回键 (Top Navigation Bar & Back Actions)
     # --------------------------------------------------------------------------
+    # iOS 顶部返回按钮原生极速通道（避免全树 XPath XML 序列化 6~10s 卡顿；未命中时由调用方回退 LEFT_TOP_BUTTON_ID 兜底）
+    IOS_FAST_BACK_NAMED = (                                                             # 聊天页及带明确名称的自定义顶栏返回键
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeButton' AND name IN {'返回', 'ic arrow left black'} AND visible == 1",
+    )
+    IOS_FAST_BACK_NAVBAR = (                                                            # 原生 NavigationBar 左侧返回键（排除首页抽屉按钮）
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeNavigationBar[`visible == 1`]/XCUIElementTypeButton[`visible == 1 AND (name == nil OR name != 'ic home left drawer close')`][1]",
+    )
     # 顶部左上角全局返回按钮 (兼顾自定义顶栏 name="返回"/"ic arrow left black"、原生 NavigationBar、聊天页顶栏及无名自定义顶栏返回键，严禁混入首页抽屉按钮)
     LEFT_TOP_BUTTON_ID = (
         AppiumBy.XPATH,

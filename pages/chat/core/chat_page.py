@@ -847,17 +847,16 @@ class ChatPage(BasePage):
             self._wait_ios_video_upload_settle(timeout=timeout)
 
         # 1. 页面守卫：确保已彻底从相册退回聊天主页
-        if not self.wait_for_chat_page_load(timeout=5, raise_exception=False):
+        page_guard_timeout = min(5, max(5, int(timeout)))
+        if self._platform_name == "ios":
+            # 先以聊天顶栏“返回”确认已离相册，再直接轻点安全空白处收起面板并唤醒列表刷新
+            if not self.is_element_exist(ChatLocator.TOP_BACK_UNREAD_BG, timeout=page_guard_timeout):
+                logger.warning(f"{LogIcon.WARN} [Media-Wait] 未能确认回到聊天主页，提前终止等待")
+                return False
+            self._tap_chat_blank_to_close_panel("加号面板")
+        elif not self.wait_for_chat_page_load(timeout=page_guard_timeout, raise_exception=False):
             logger.warning(f"{LogIcon.WARN} [Media-Wait] 未能确认回到聊天主页，提前终止等待")
             return False
-        if self._platform_name == "ios":
-            # iOS 从相册发送返回后加号面板可能仍展开，先收起确保消息列表 Table 完整可见
-            try:
-                self.click_add_button(is_open=False)
-            except FATAL_DRIVER_EXCEPTIONS:
-                raise
-            except Exception as err:
-                logger.warning(f"{LogIcon.WARN} [ios] [Media-Wait] 收起加号面板异常，继续监测: {err}")
 
         target_locator = ChatLocator.ROW_IMAGE_ITEM if msg_type == 'image' else ChatLocator.VIDEO_PLAY_BUTTON_ITEM
         mounted = False
@@ -879,8 +878,8 @@ class ChatPage(BasePage):
                         break
                     # 兜底：若视口原本已铺满同类媒体导致总数不变，满 2.5s 且末行仍为目标媒体时放行
                     if time.time() - mount_start >= 2.5 and current_sent:
-                        last_item = self.get_last_message_layout_item()
-                        if self.find_child_elements(last_item, target_locator):
+                        items = self.get_message_layout_items(timeout=2, raise_exception=False, expect_missing=True) or []
+                        if items and self.find_child_elements(items[-1], target_locator):
                             mounted = True
                             logger.info(
                                 f"{LogIcon.SUCCESS} [Media-Wait] 视口已满且末行确认为 {msg_type} "
@@ -888,10 +887,13 @@ class ChatPage(BasePage):
                             )
                             break
                 else:
-                    last_item = self.get_last_message_layout_item()
-                    if self.find_child_elements(last_item, target_locator):
+                    items = self.get_message_layout_items(timeout=2, raise_exception=False, expect_missing=True) or []
+                    if items and self.find_child_elements(items[-1], target_locator):
                         mounted = True
-                        logger.info(f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} (耗时: {round(time.time() - mount_start, 2)}s)")
+                        logger.info(
+                            f"{LogIcon.SUCCESS} [Media-Wait] 最新消息已成功挂载为 {msg_type} "
+                            f"(耗时: {round(time.time() - mount_start, 2)}s)"
+                        )
                         break
             except FATAL_DRIVER_EXCEPTIONS:
                 raise
@@ -1027,12 +1029,31 @@ class ChatPage(BasePage):
     ) -> list[WebElement]:
         """消息接收-获取聊天页面消息所有行容器列表（三端统一按从旧到新排序，[-1] 恒为最新消息）"""
         logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有行容器列表 (timeout={timeout}s)")
-        message_layout_items = self.find_elements(
-            ChatLocator.MESSAGE_LAYOUT_ITEM,
-            timeout=timeout,
-            raise_exception=raise_exception,
-            expect_missing=expect_missing,
-        )
+        # iOS 相册退场后全屏透明层会导致 WDA 对 Table/Cell 误判 displayed=false，
+        # 直接走单次 presence 查询并按 WDA 随包缓存的 rect 过滤聊天视口内在屏 Cell
+        if self._platform_name == "ios":
+            raw_cells = self.find_elements(
+                ChatLocator.MESSAGE_LAYOUT_ITEM,
+                condition="presence",
+                timeout=timeout,
+                raise_exception=raise_exception,
+                expect_missing=expect_missing,
+            ) or []
+            win_h = float(self.get_window_size_cached()["height"])
+            message_layout_items = [
+                cell for cell in raw_cells
+                if (rect := getattr(cell, "_ios_cached_rect", None) or self._safe_element_rect(cell))
+                and float(rect.get("height", 0) or 0) > 0
+                and (float(rect.get("y", 0) or 0) + float(rect.get("height", 0) or 0)) > 90
+                and float(rect.get("y", 0) or 0) < (win_h - 60)
+            ]
+        else:
+            message_layout_items = self.find_elements(
+                ChatLocator.MESSAGE_LAYOUT_ITEM,
+                timeout=timeout,
+                raise_exception=raise_exception,
+                expect_missing=expect_missing,
+            )
         if message_layout_items:
             message_layout_items = self._normalize_message_order(message_layout_items)
             logger.info(f"{LogIcon.ACTION} 获取聊天页面消息所有容器数量: {len(message_layout_items)}")
@@ -1213,8 +1234,10 @@ class ChatPage(BasePage):
         if not all_elems:
             return []
 
-        message_rows = self._normalize_message_order(
-            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=2, expect_missing=expect_missing) or []
+        message_rows = self.get_message_layout_items(
+            timeout=2,
+            raise_exception=False,
+            expect_missing=expect_missing,
         )
         if not message_rows:
             return []
@@ -1312,8 +1335,10 @@ class ChatPage(BasePage):
                 limit_latest=limit_latest,
             )
         
-        message_rows = self._normalize_message_order(
-            self.find_elements(ChatLocator.MESSAGE_LAYOUT_ITEM, timeout=2, expect_missing=expect_missing) or []
+        message_rows = self.get_message_layout_items(
+            timeout=2,
+            raise_exception=False,
+            expect_missing=expect_missing,
         )
         if not message_rows:
             return []
@@ -2246,7 +2271,9 @@ class ChatPage(BasePage):
             return False
             
         self.wait_for_chat_page_load()
-        text_elements = self.find_elements(ChatLocator.TEXT_MESSAGE_VIEW_XPATH, timeout=5)
+        text_elements = self._normalize_message_order(
+            self.find_elements(ChatLocator.TEXT_MESSAGE_VIEW_XPATH, timeout=2)
+        )
         actual_text_msgs = [self.read_element_attr(m, "text") for m in text_elements[-2:]] if text_elements else []
 
         # 1. 核心负载校验 (Content)
@@ -2262,7 +2289,9 @@ class ChatPage(BasePage):
                 check_content = any(exp_content in am for am in actual_text_msgs)
         
         elif col_type == "image":
-            image_elements = self.find_elements(ChatLocator.IMAGE_ITEM, timeout=5)
+            image_elements = self._normalize_message_order(
+                self.find_elements(ChatLocator.IMAGE_ITEM, timeout=5)
+            )
             if not image_elements:
                 logger.error(f"{LogIcon.FAIL} 校验失败：未找到图片消息")
                 return False

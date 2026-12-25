@@ -274,10 +274,8 @@ class MainPage(BasePage):
                         force_system_back=(step == max_retries - 1 and max_retries > 1),
                     )
                 elif self._platform_name == "ios":
-                    # 1. 常规子页优先点击顶栏返回键（零额外查询，不污染普通页面）
-                    back_btn = self.find_element(
-                        CommonLocator.TOP_IV_BACK_BTN, timeout=0.25, raise_exception=False, expect_missing=True
-                    )
+                    # 1. 常规子页优先点击顶栏返回键（原生极速通道优先，规避全树 XPath 6~10s 序列化耗时）
+                    back_btn = self._find_ios_top_back_button(timeout=0.25)
                     if back_btn is not None:
                         self.click_element(back_btn, desc="iOS 顶部返回按钮")
                         time.sleep(0.2)

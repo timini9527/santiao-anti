@@ -13,11 +13,20 @@ class ChatLongPressPage(ChatPage):
     专门处理消息长按后的弹窗交互逻辑
     """
 
+    @property
+    def _menu_condition(self) -> str:
+        """iOS 长按菜单层位于全屏透明层下方易被 WDA 误判 visible=0，统一用 presence 直查；其余平台保持 visibility。"""
+        return "presence" if self._platform_name == "ios" else "visibility"
+
     # 长按前置条件：等待长按弹窗出现
     def wait_for_long_press_dialog(self) -> bool:
         """等待长按弹窗出现"""
         logger.info(f"{LogIcon.WAIT} 正在等待长按弹窗出现...")
-        menu_status = self.is_element_exist(ChatLongPressLocator.LONG_PRESS_MENU_CONTAINER, timeout=2)
+        menu_status = self.is_element_exist(
+            ChatLongPressLocator.LONG_PRESS_MENU_CONTAINER,
+            timeout=2,
+            condition=self._menu_condition,
+        )
         if not menu_status:
             logger.warning(f"{LogIcon.WARN} 长按弹窗未出现")
             return False
@@ -31,6 +40,7 @@ class ChatLongPressPage(ChatPage):
         visible = self.is_element_exist(
             locator,
             timeout=timeout,
+            condition=self._menu_condition,
             raise_exception=False,
             expect_missing=True,
         )
@@ -46,6 +56,7 @@ class ChatLongPressPage(ChatPage):
             if not self.is_element_exist(
                 ChatLongPressLocator.LONG_PRESS_MENU_CONTAINER,
                 timeout=0.5,
+                condition=self._menu_condition,
                 raise_exception=False,
                 expect_missing=True,
             ):
@@ -120,7 +131,12 @@ class ChatLongPressPage(ChatPage):
     def click_speaker(self) -> None:
         """切换听筒/扬声器"""
         # 语音消息独有，优先按长按菜单定位器识别，避免误命中聊天气泡正文
-        if self.is_element_exist(ChatLongPressLocator.get_menu_item_by_name("听筒"), timeout=2, raise_exception=False):
+        if self.is_element_exist(
+            ChatLongPressLocator.get_menu_item_by_name("听筒"),
+            timeout=2,
+            condition=self._menu_condition,
+            raise_exception=False,
+        ):
             logger.info(f"{LogIcon.ACTION} 正在切换到扬声器...")
             self.click_menu_item("听筒")
         else:
@@ -169,7 +185,7 @@ class ChatLongPressPage(ChatPage):
         logger.info(f"{LogIcon.ACTION} 正在校验长按菜单项: 【{menu_name}】")
         
         locator = ChatLongPressLocator.get_menu_item_by_name(menu_name)
-        if self.is_element_exist(locator, timeout=2, raise_exception=False):
+        if self.is_element_exist(locator, timeout=2, condition=self._menu_condition, raise_exception=False):
             logger.info(f"{LogIcon.SUCCESS} XML 成功识别菜单: {menu_name}")
             return True
 
@@ -204,8 +220,18 @@ class ChatLongPressPage(ChatPage):
         for item in expected_items:
             if item == "撤回/删除":
                 # 动态检查逻辑
-                found_revoke = self.is_element_exist(ChatLongPressLocator.get_menu_item_by_name("撤回"), timeout=1, raise_exception=False)
-                found_delete = self.is_element_exist(ChatLongPressLocator.get_menu_item_by_name("删除"), timeout=1, raise_exception=False)
+                found_revoke = self.is_element_exist(
+                    ChatLongPressLocator.get_menu_item_by_name("撤回"),
+                    timeout=1,
+                    condition=self._menu_condition,
+                    raise_exception=False,
+                )
+                found_delete = self.is_element_exist(
+                    ChatLongPressLocator.get_menu_item_by_name("删除"),
+                    timeout=1,
+                    condition=self._menu_condition,
+                    raise_exception=False,
+                )
                 
                 if is_admin:
                     # 管理员/群主：撤回 和 删除 必须【同时存在】
@@ -217,7 +243,7 @@ class ChatLongPressPage(ChatPage):
                         missing_in_xml.append("撤回/删除(二者均缺失)")
             else:
                 locator = ChatLongPressLocator.get_menu_item_by_name(item)
-                if not self.is_element_exist(locator, timeout=1, raise_exception=False):
+                if not self.is_element_exist(locator, timeout=1, condition=self._menu_condition, raise_exception=False):
                     missing_in_xml.append(item)
 
         if not missing_in_xml:
@@ -263,7 +289,7 @@ class ChatLongPressPage(ChatPage):
         locator = ChatLongPressLocator.get_menu_item_by_name(menu_name)
         
         # 1. XML 直接匹配并复用元素点击（避免 is_element_exist + click 重复查树）
-        menu_el = self.find_element(locator, timeout=1.5, raise_exception=False)
+        menu_el = self.find_element(locator, condition=self._menu_condition, timeout=1.5, raise_exception=False)
         if menu_el is not None:
             logger.info(f"{LogIcon.ACTION} XML 成功匹配，直接点击菜单: {menu_name}")
             self.click_element(menu_el, desc=f"长按菜单【{menu_name}】")

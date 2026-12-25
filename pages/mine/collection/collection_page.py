@@ -363,10 +363,15 @@ class CollectionPage(ChatCollectionPage):
         self.click(CollectionLocator.DIALOG_CONFIRM_BTN, timeout=3)
 
     # 删除收藏-删除指定索引的文本/图片条目
-    def del_collection_item(self, del_type: str = "text", index: int = 0) -> bool:
-        """ 删除收藏页面中指定索引的条目 """
+    def del_collection_item(
+        self,
+        del_type: str = "text",
+        index: int = 0,
+        target_elem: WebElement | None = None,
+    ) -> bool:
+        """ 删除收藏页面中指定索引的条目（支持复用外部已定位元素避免重复扫表） """
         logger.info(f"{LogIcon.SETUP} 准备删除第 {index} 条 {del_type} 收藏")
-        elem = self._get_element_by_type(del_type, index)
+        elem = target_elem if target_elem is not None else self._get_element_by_type(del_type, index)
         if not elem:
             logger.warning(f"{LogIcon.WARN} 未找到第 {index} 条 {del_type} 类型收藏，无法执行删除")
             return False

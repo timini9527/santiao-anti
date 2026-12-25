@@ -32,6 +32,206 @@ _NON_TRANSPARENT_TYPES = frozenset({
 })
 
 
+_IOS_PAGE_SKELETON_TYPES = frozenset({
+    "NavigationBar", "XCUIElementTypeNavigationBar",
+    "ScrollView", "XCUIElementTypeScrollView",
+    "Table", "XCUIElementTypeTable",
+    "CollectionView", "XCUIElementTypeCollectionView",
+    "WebView", "XCUIElementTypeWebView",
+})
+
+_IOS_PAGE_CONTENT_TYPES = frozenset({
+    "StaticText", "XCUIElementTypeStaticText",
+    "Button", "XCUIElementTypeButton",
+    "Image", "XCUIElementTypeImage",
+    "TextField", "XCUIElementTypeTextField",
+    "TextView", "XCUIElementTypeTextView",
+    "SecureTextField", "XCUIElementTypeSecureTextField",
+    "SearchField", "XCUIElementTypeSearchField",
+    "Cell", "XCUIElementTypeCell",
+    "Switch", "XCUIElementTypeSwitch",
+})
+
+
+def _parse_bounds_tuple(bounds_str: str) -> Optional[Tuple[int, int, int, int]]:
+    """解析 [left,top][right,bottom] 为整数四元组"""
+    m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", bounds_str or "")
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+
+
+def _is_ios_fullscreen_page_layer(node: Dict[str, Any], vw: int, vh: int) -> bool:
+    """
+    判断 iOS 节点是否为真正覆盖全屏的前台独立页面层（例如 push/present 盖在主界面之上的详情页）。
+    同时校验：可见 + 覆盖 >=95% 视口 + 含导航栏或大面积滚动/网页骨架 + 含实质内容节点，
+    严格排除空壳 Window（如无内容占位层）、侧边抽屉与半透明弹窗遮罩。
+    """
+    attrs = node.get("attributes", {})
+    if str(attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+        return False
+    n_type = str(attrs.get("type") or attrs.get("full_type") or "")
+    if n_type in ("Alert", "XCUIElementTypeAlert", "Sheet", "XCUIElementTypeSheet", "Popover", "XCUIElementTypePopover", "Keyboard", "XCUIElementTypeKeyboard"):
+        return False
+
+    rect = _parse_bounds_tuple(str(attrs.get("bounds", "")))
+    if not rect:
+        return False
+    l_x, t_y, r_x, b_y = rect
+    w, h = r_x - l_x, b_y - t_y
+    if w < int(vw * 0.95) or h < int(vh * 0.95) or l_x > int(vw * 0.05) or t_y > int(vh * 0.05):
+        return False
+
+    has_page_skeleton = False
+    has_page_content = False
+    stack = list(node.get("children", []))
+    while stack:
+        cur = stack.pop()
+        c_attrs = cur.get("attributes", {})
+        if str(c_attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+            continue
+        ct = str(c_attrs.get("type") or c_attrs.get("full_type") or "")
+        if ct in _IOS_PAGE_SKELETON_TYPES:
+            c_rect = _parse_bounds_tuple(str(c_attrs.get("bounds", "")))
+            if c_rect:
+                cw = c_rect[2] - c_rect[0]
+                ch = c_rect[3] - c_rect[1]
+                if ct in ("NavigationBar", "XCUIElementTypeNavigationBar"):
+                    if cw >= int(vw * 0.80) and ch >= 30:
+                        has_page_skeleton = True
+                elif cw >= int(vw * 0.80) and ch >= int(vh * 0.50):
+                    has_page_skeleton = True
+        if ct in _IOS_PAGE_CONTENT_TYPES:
+            c_rect = _parse_bounds_tuple(str(c_attrs.get("bounds", "")))
+            if c_rect and (c_rect[2] - c_rect[0]) > 0 and (c_rect[3] - c_rect[1]) > 0:
+                has_page_content = True
+        if has_page_skeleton and has_page_content:
+            return True
+        stack.extend(cur.get("children", []))
+    return False
+
+
+_ANDROID_PAGE_SKELETON_TYPES = frozenset({
+    "RecyclerView", "ListView", "ScrollView", "NestedScrollView",
+    "WebView", "ViewPager", "ViewPager2",
+})
+
+_ANDROID_PAGE_CONTENT_TYPES = frozenset({
+    "TextView", "Button", "ImageView", "ImageButton", "EditText",
+    "CheckBox", "Switch", "RadioButton", "WebView",
+})
+
+_HARMONY_PAGE_CONTENT_TYPES = frozenset({
+    "Text", "Button", "Image", "TextInput", "TextArea", "Search",
+    "ListItem", "GridItem", "Web", "Toggle", "Checkbox", "Radio",
+    "SymbolGlyph", "RichEditor",
+})
+
+
+def _subtree_has_content(node: Dict[str, Any], content_types: Any) -> bool:
+    """检查可见子树内是否包含至少一个有效尺寸的实质内容节点"""
+    stack = list(node.get("children", []))
+    while stack:
+        cur = stack.pop()
+        attrs = cur.get("attributes", {})
+        if str(attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+            continue
+        try:
+            if float(attrs.get("opacity", attrs.get("alpha", "1.0"))) <= 0.05:
+                continue
+        except Exception:
+            pass
+        ct = str(attrs.get("type") or "")
+        if ct in content_types:
+            rect = _parse_bounds_tuple(str(attrs.get("bounds", "")))
+            if rect and (rect[2] - rect[0]) > 0 and (rect[3] - rect[1]) > 0:
+                return True
+        stack.extend(cur.get("children", []))
+    return False
+
+
+def _is_harmony_fullscreen_page_layer(node: Dict[str, Any], vw: int, vh: int, require_opaque_bg: bool = False) -> bool:
+    """
+    判断鸿蒙同级子节点是否为覆盖全屏的前台独立页面层：
+    - 路由栈分支（NavDestination / Page）：可见、不透明、覆盖 >=90% 视口且含实质内容；
+    - Stack / RelativeContainer 覆盖层：额外要求具备高不透明度实心背景且非 Dialog/Popup。
+    """
+    attrs = node.get("attributes", {})
+    if str(attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+        return False
+    n_type = str(attrs.get("type") or "")
+    if n_type in ("Dialog", "CustomDialog", "ActionSheet", "AlertDialog", "Popup"):
+        return False
+    try:
+        op = float(attrs.get("opacity", "1.0"))
+    except Exception:
+        op = 1.0
+    if op <= 0.05:
+        return False
+    hit_mode = str(attrs.get("hitTestBehavior", "")).strip().lower()
+    if hit_mode in ("hittestmode.transparent", "hittestmode.none", "transparent", "none"):
+        return False
+
+    rect = _parse_bounds_tuple(str(attrs.get("bounds", "")))
+    if not rect:
+        return False
+    l_x, t_y, r_x, b_y = rect
+    w, h = r_x - l_x, b_y - t_y
+    ratio = 0.95 if require_opaque_bg else 0.90
+    if w < int(vw * ratio) or h < int(vh * ratio) or l_x > int(vw * 0.05) or t_y > int(vh * 0.05):
+        return False
+
+    if require_opaque_bg and not _has_opaque_background(attrs, op):
+        return False
+    return _subtree_has_content(node, _HARMONY_PAGE_CONTENT_TYPES)
+
+
+def _is_android_fullscreen_page_layer(node: Dict[str, Any], vw: int, vh: int) -> bool:
+    """
+    判断安卓同级窗口/页面子树是否为覆盖全屏的前台独立页面（排除 Toast 与半透明小卡片弹窗）。
+    """
+    attrs = node.get("attributes", {})
+    if str(attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+        return False
+    n_type = str(attrs.get("type") or "")
+    full_t = str(attrs.get("full_type") or attrs.get("class") or "")
+    if n_type == "Toast" or full_t.lower() == "android.widget.toast":
+        return False
+
+    rect = _parse_bounds_tuple(str(attrs.get("bounds", "")))
+    if not rect:
+        return False
+    l_x, t_y, r_x, b_y = rect
+    w, h = r_x - l_x, b_y - t_y
+    if w < int(vw * 0.95) or h < int(vh * 0.90) or l_x > int(vw * 0.05) or t_y > int(vh * 0.08):
+        return False
+
+    has_page_skeleton = False
+    has_page_content = False
+    stack = list(node.get("children", []))
+    while stack:
+        cur = stack.pop()
+        c_attrs = cur.get("attributes", {})
+        if str(c_attrs.get("visible", "true")).strip().lower() in ("false", "0"):
+            continue
+        ct = str(c_attrs.get("type") or "")
+        c_full = str(c_attrs.get("full_type") or c_attrs.get("class") or "").lower()
+        if ct == "Toast" or c_full == "android.widget.toast":
+            return False
+        if ct in _ANDROID_PAGE_SKELETON_TYPES:
+            c_rect = _parse_bounds_tuple(str(c_attrs.get("bounds", "")))
+            if c_rect and (c_rect[2] - c_rect[0]) >= int(vw * 0.80) and (c_rect[3] - c_rect[1]) >= int(vh * 0.45):
+                has_page_skeleton = True
+        if ct in _ANDROID_PAGE_CONTENT_TYPES:
+            c_rect = _parse_bounds_tuple(str(c_attrs.get("bounds", "")))
+            if c_rect and (c_rect[2] - c_rect[0]) > 0 and (c_rect[3] - c_rect[1]) > 0:
+                has_page_content = True
+        if has_page_skeleton and has_page_content:
+            return True
+        stack.extend(cur.get("children", []))
+    return False
+
+
 def find_active_dialogs(node: Dict[str, Any]) -> bool:
     """检查布局树中是否存在具备真实几何尺寸 (>=100x100) 且非空的活跃模态弹窗"""
     attrs = node.get("attributes", {})
@@ -225,9 +425,32 @@ def build_dom_tree_into_inspector(
     except Exception:
         opacity = 1.0
 
+    if platform == "ios":
+        vw = screen_w if screen_w >= 250 else 390
+        vh = screen_h if screen_h >= 400 else 844
+        plain_min, content_min = 4, 2
+    else:
+        vw = screen_w if screen_w >= 800 else 1084
+        vh = screen_h if screen_h >= 1200 else 2412
+        plain_min, content_min = 10, 4
+
     node_in_active_page = is_in_active_page
     if c_type in ("NavDestination", "NavigationContent"):
         if (width <= 0 and height <= 0) or not is_visible:
+            node_in_active_page = False
+
+    # 屏外列表复用项（如 iOS 屏外 Cell）与屏外横滑分页容器（如 TabContent / ViewPager / Swiper 邻页）：
+    # 当容器自身有效 bounds 完全落在视口外时，整棵子树标为非活跃被遮挡，防止局部坐标漂移或屏外页混入 DOM 树
+    is_fully_offscreen = (
+        width > 0
+        and height > 0
+        and (right <= 0 or left >= vw or bottom <= 0 or top >= vh)
+    )
+    if is_fully_offscreen and depth > 0:
+        if (
+            c_type in ("Cell", "ListItem", "GridItem", "XCUIElementTypeCell", "TabContent")
+            or (width >= int(vw * 0.50) or height >= int(vh * 0.30))
+        ):
             node_in_active_page = False
 
     ctrl_min = 8 if platform == "ios" else 15
@@ -261,6 +484,8 @@ def build_dom_tree_into_inspector(
 
     if is_top_level_skeleton or is_dialog_root:
         is_node_occluded = False
+    elif not node_in_active_page:
+        is_node_occluded = True
     elif has_active_dialog and not current_is_dialog:
         is_node_occluded = True
     elif is_parent_occluded:
@@ -310,21 +535,20 @@ def build_dom_tree_into_inspector(
         or c_type.endswith("Input")
         or c_type.endswith("Field")
     )
-    if is_interactive_form_control and width >= ctrl_min and height >= ctrl_min and is_visible:
+    if (
+        is_interactive_form_control
+        and width >= ctrl_min
+        and height >= ctrl_min
+        and is_visible
+        and node_in_active_page
+        and not is_parent_occluded
+    ):
         is_node_occluded = False
 
     is_exposed = node_visible and (not is_node_occluded)
     is_node_exposed = is_exposed and node_in_active_page
     is_occluded_node = (not is_node_exposed) and depth > 0
 
-    if platform == "ios":
-        vw = screen_w if screen_w >= 250 else 390
-        vh = screen_h if screen_h >= 400 else 844
-        plain_min, content_min = 4, 2
-    else:
-        vw = screen_w if screen_w >= 800 else 1084
-        vh = screen_h if screen_h >= 1200 else 2412
-        plain_min, content_min = 10, 4
     is_in_viewport = not (right <= 0 or left >= vw or bottom <= 0 or top >= vh)
     is_valid_size = (width >= plain_min and height >= plain_min) if not has_content else (width >= content_min and height >= content_min)
     if is_interactive_form_control and width >= ctrl_min and height >= ctrl_min:
@@ -522,6 +746,54 @@ def build_dom_tree_into_inspector(
         for prev_i in range(min_dlg_idx):
             modal_occluded_indices.add(prev_i)
 
+    # 三端全屏页面栈遮挡识别：同一容器下，后置前台全屏页面覆盖前置未销毁的底层旧页面
+    prev_page_occluded_indices = set()
+    if node_in_active_page and len(children) > 1:
+        if platform == "ios" and c_type in (
+            "Application", "Window", "Other",
+            "XCUIElementTypeApplication", "XCUIElementTypeWindow", "XCUIElementTypeOther",
+        ):
+            fullscreen_page_indices = [
+                idx for idx, ch in enumerate(children)
+                if _is_ios_fullscreen_page_layer(ch, vw, vh)
+            ]
+            if fullscreen_page_indices:
+                top_page_idx = max(fullscreen_page_indices)
+                for prev_i in range(top_page_idx):
+                    prev_page_occluded_indices.add(prev_i)
+        elif platform == "harmony":
+            # 1) 路由栈多同级 NavDestination / Page（仅在存在 >=2 个同类页面容器时，屏蔽最顶层之前的历史页）
+            nav_page_indices = [
+                idx for idx, ch in enumerate(children)
+                if ch.get("attributes", {}).get("type") in ("NavDestination", "Page")
+                and _is_harmony_fullscreen_page_layer(ch, vw, vh, require_opaque_bg=False)
+            ]
+            if len(nav_page_indices) >= 2:
+                top_nav_idx = max(nav_page_indices)
+                for prev_i in nav_page_indices:
+                    if prev_i < top_nav_idx:
+                        prev_page_occluded_indices.add(prev_i)
+            # 2) Stack / RelativeContainer 中带实心不透明背景的全屏原生页面层，屏蔽排在其前面的底层兄弟
+            elif c_type in ("Stack", "RelativeContainer"):
+                opaque_page_indices = [
+                    idx for idx, ch in enumerate(children)
+                    if _is_harmony_fullscreen_page_layer(ch, vw, vh, require_opaque_bg=True)
+                ]
+                if opaque_page_indices:
+                    top_opaque_idx = max(opaque_page_indices)
+                    for prev_i in range(top_opaque_idx):
+                        prev_page_occluded_indices.add(prev_i)
+        elif platform == "android" and c_type in ("Hierarchy", "hierarchy", "FrameLayout", "ViewGroup"):
+            android_page_indices = [
+                idx for idx, ch in enumerate(children)
+                if _is_android_fullscreen_page_layer(ch, vw, vh)
+            ]
+            if len(android_page_indices) >= 2:
+                top_android_idx = max(android_page_indices)
+                for prev_i in android_page_indices:
+                    if prev_i < top_android_idx:
+                        prev_page_occluded_indices.add(prev_i)
+
     stack_covering_map: Dict[int, List[Tuple[int, int, int, int]]] = {}
     if c_type in ("Stack", "RelativeContainer") and len(children) > 1:
         child_z_indices = [_parse_z_index(ch.get("attributes", {})) for ch in children]
@@ -545,7 +817,13 @@ def build_dom_tree_into_inspector(
         child_covers = list(covering_rects or [])
         if idx in stack_covering_map:
             child_covers.extend(stack_covering_map[idx])
-        child_parent_occluded = (idx in modal_occluded_indices) or (is_node_occluded and not is_transparent_container)
+        is_occluded_prev_page = idx in prev_page_occluded_indices
+        child_parent_occluded = (
+            is_occluded_prev_page
+            or (idx in modal_occluded_indices)
+            or (is_node_occluded and not is_transparent_container)
+        )
+        child_in_active_page = node_in_active_page and (not is_occluded_prev_page)
 
         child_has_exposed = build_dom_tree_into_inspector(
             inspector,
@@ -555,7 +833,7 @@ def build_dom_tree_into_inspector(
             node_xpath,
             depth=depth + 1,
             parent_visible=node_visible,
-            is_in_active_page=node_in_active_page,
+            is_in_active_page=child_in_active_page,
             screen_w=screen_w,
             screen_h=screen_h,
             is_parent_occluded=child_parent_occluded,

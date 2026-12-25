@@ -606,6 +606,15 @@ class SearchElementDialog(QDialog):
         if comp_map is not None:
             self.comp_map = comp_map
         self.xml_root = xml_root
+        # 页面刷新或切设备后清空上一页残留匹配项与选中引用，防止点击旧结果误命中新页同号 node_id
+        self.last_main_selected_comp = None
+        self.matched_components.clear()
+        if hasattr(self, "list_results"):
+            self.list_results.clear()
+        if hasattr(self, "btn_tap"):
+            self.btn_tap.setEnabled(False)
+        if hasattr(self, "btn_send_keys"):
+            self.btn_send_keys.setEnabled(False)
 
         if platform_changed:
             plat_map = {"harmony": "HarmonyOS NEXT", "android": "Android", "ios": "iOS"}
@@ -862,10 +871,14 @@ class SearchElementDialog(QDialog):
                 if cmp_m:
                     attr_key = cmp_m.group(1).lower()
                     op = cmp_m.group(2).upper()
-                    rhs = cmp_m.group(3).strip()
-                    if (rhs.startswith("'") and rhs.endswith("'")) or (rhs.startswith('"') and rhs.endswith('"')):
-                        rhs = rhs[1:-1]
+                    rhs_raw = cmp_m.group(3).strip()
+                    is_quoted_rhs = (
+                        len(rhs_raw) >= 2
+                        and ((rhs_raw[0] == "'" and rhs_raw[-1] == "'") or (rhs_raw[0] == '"' and rhs_raw[-1] == '"'))
+                    )
+                    rhs = rhs_raw[1:-1] if is_quoted_rhs else rhs_raw
                     rhs_lower = rhs.lower()
+                    is_nil_rhs = (not is_quoted_rhs) and (rhs_lower in ("nil", "null"))
                     if attr_key == "type":
                         rhs_short = rhs_lower.replace("xcuielementtype", "")
                         rhs_full = rhs_lower if rhs_lower.startswith("xcuielementtype") else f"xcuielementtype{rhs_lower}"
@@ -889,12 +902,16 @@ class SearchElementDialog(QDialog):
                         bool_true = {"true", "1", "yes"}
                         bool_false = {"false", "0", "no"}
                         if op in ("==", "="):
-                            if (lhs in bool_true or lhs in bool_false) and (rhs_lower in bool_true or rhs_lower in bool_false):
+                            if is_nil_rhs:
+                                res = lhs == ""
+                            elif (lhs in bool_true or lhs in bool_false) and (rhs_lower in bool_true or rhs_lower in bool_false):
                                 res = (lhs in bool_true) == (rhs_lower in bool_true)
                             else:
                                 res = lhs == rhs_lower
                         elif op in ("!=", "<>"):
-                            if (lhs in bool_true or lhs in bool_false) and (rhs_lower in bool_true or rhs_lower in bool_false):
+                            if is_nil_rhs:
+                                res = lhs != ""
+                            elif (lhs in bool_true or lhs in bool_false) and (rhs_lower in bool_true or rhs_lower in bool_false):
                                 res = (lhs in bool_true) != (rhs_lower in bool_true)
                             else:
                                 res = lhs != rhs_lower
@@ -1233,7 +1250,10 @@ class SearchElementDialog(QDialog):
         raw_parts.append("".join(buf).strip())
 
         segments: List[Tuple[bool, str, List[str], List[str], Optional[int]]] = []
-        next_is_desc = False
+        # 不以 '**/' 或 '/' 开头的相对 Class Chain（如单行 Cell 内查询 XCUIElementTypeOther/**/...）：
+        # 在整页查找器里默认允许从任意层级节点起步，同时严格保留后续 '/' 直接子级与 '/**/' 后代级语义
+        is_relative_root = not (raw_chain.lstrip().startswith("/") or raw_chain.lstrip().startswith("**/"))
+        next_is_desc = is_relative_root
         for part in raw_parts:
             if not part:
                 continue
@@ -1341,6 +1361,8 @@ class SearchElementDialog(QDialog):
                 "full_type": el.attrib.get("full_type") or tag_name,
                 "id": el.attrib.get("id") or el.attrib.get("name") or "",
                 "text": el.attrib.get("text") or el.attrib.get("label") or "",
+                "is_occluded": str(el.attrib.get("occluded", "false")).strip().lower() == "true",
+                "is_exposed": str(el.attrib.get("exposed", "true")).strip().lower() != "false",
                 "raw_attributes": dict(el.attrib),
             }
 

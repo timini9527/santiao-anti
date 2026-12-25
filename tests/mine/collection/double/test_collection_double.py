@@ -62,7 +62,7 @@ class TestCollectionDouble:
         with allure.step('2. 发送端(Sender)长按接收到的此条消息并执行收藏'):
             text_val = self.chatS.get_text_message_content_by_index(index=-1, side='received')
             check.equal(text_val, test_msg, '❌ [Verify] 发送端接收到的最新消息内容不匹配')
-            self.longPressS.long_press_last_message()
+            self.longPressS.long_press_last_message(msg_type='text')
             self.longPressS.click_menu_item('收藏')
             click_time = self.collS.get_collection_page_time()
             check.is_true(self.collS.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ [Verify] 发送端长按收藏失败，未检测到收藏成功提示')
@@ -106,7 +106,7 @@ class TestCollectionDouble:
             self.chatCollS.click_send_collection_panel_send()
             self.chatCollS.wait_banner_message_disappear()
         with allure.step('4. 发送端(Sender)和接收端(Receiver)双端实时上屏校验'):
-            self.chatListS.click_add_button()
+            self.chatListS.click_add_button(is_open=False)
             sender_flag = self.chatCollS.verify_from_collection_message_content(col_type='text', exp_content=coll_content, msg=append_msg)
             check.is_true(sender_flag, '❌ [Verify] 发送端聊天窗口未显示该收藏发送上屏记录')
             receiver_flag = self.chatR.find_by_text(coll_content, exact=False, timeout=5) is not None

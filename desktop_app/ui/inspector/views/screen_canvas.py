@@ -152,12 +152,16 @@ class AppiumScreenView(QWidget):
         self.update()
 
     def clear_screen(self) -> None:
-        """清空当前屏幕图像与组件映射，杜绝切换设备残影"""
+        """清空当前屏幕图像、组件映射与分辨率状态，杜绝切设备残影与坐标缩放错位"""
         self._invalidate_screen_cache()
         self.pixmap = None
         self.screen_image = None
-        self.flat_components.clear()
-        self.comp_map.clear()
+        self.orig_w = 0
+        self.orig_h = 0
+        self.layout_w = 0
+        self.layout_h = 0
+        self.flat_components = []
+        self.comp_map = {}
         self.hover_node_id = ""
         self.selected_node_id = ""
         self.update()
@@ -174,6 +178,9 @@ class AppiumScreenView(QWidget):
             self.layout_w = self.orig_w
             self.layout_h = self.orig_h
         if not keep_components:
+            # 重新绑定空容器而非原地 clear()，避免误清调用方传入的共享 flat_components 列表
+            self.flat_components = []
+            self.comp_map = {}
             self.hover_node_id = ""
             self.selected_node_id = ""
         self.update()
@@ -189,6 +196,8 @@ class AppiumScreenView(QWidget):
             self.layout_w = self.orig_w
             self.layout_h = self.orig_h
         if not keep_components:
+            self.flat_components = []
+            self.comp_map = {}
             self.hover_node_id = ""
             self.selected_node_id = ""
         self.update()

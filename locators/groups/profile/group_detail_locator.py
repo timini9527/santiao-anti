@@ -43,8 +43,8 @@ from locators.groups.profile.group_detail_locator_ios import _GroupDetailLocator
 
 
 class _GroupDetailLocator(
-    _GroupDetailLocatorAndroid,
     _GroupDetailLocatorIos,
+    _GroupDetailLocatorAndroid,
     metaclass=DynamicLocatorMeta,
 ):
     """跨端群资料页面定位器代理"""
