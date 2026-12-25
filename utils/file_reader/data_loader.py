@@ -7,7 +7,6 @@ import os
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from core.logger_utils import logger, LogIcon
-import pandas as pd
 from config import CONFIG_DIR, DATA_DIR, RESOURCE_DIR
 
 
@@ -155,6 +154,8 @@ def pandas_load_csv_data(file_name):
     logger.info(f"{LogIcon.FIND} 目标 CSV 文件路径: {file_path}")
 
     try:
+        import pandas as pd
+
         df = pd.read_csv(file_path, encoding='utf-8-sig')  # 使用 utf-8-sig 自动处理
         data = df.to_dict('records')
         logger.info(f"{LogIcon.FIND} 已读取文件 {data}")

@@ -67,7 +67,7 @@ workflows:
           arch -x86_64 .venv_x64/bin/uv pip install --python .venv_x64/bin/python \
             PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest \
             Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash \
-            pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools \
+            pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools \
             tidevice uiautomator2 grpcio
           # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突；
           # 固定 onnxruntime==1.23.2（最新带 cp313-macosx_13_0_x86_64 官方轮子的版本）
@@ -198,7 +198,7 @@ workflows:
           .venv/bin/uv pip install --python .venv/bin/python \
             PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest \
             Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash \
-            pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools \
+            pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools \
             tidevice uiautomator2 grpcio
           .venv/bin/uv pip install --python .venv/bin/python \
             "onnxruntime==1.23.2" pyclipper shapely six

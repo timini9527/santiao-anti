@@ -98,7 +98,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .venv
-          key: mac-venv-v5-${{ matrix.arch }}-${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('.github/workflows/build_mac_dmg.yml') }}
+          key: mac-venv-v6-${{ matrix.arch }}-${{ steps.setup-py.outputs.python-version }}-${{ hashFiles('.github/workflows/build_mac_dmg.yml') }}
 
       - name: 安装桌面端与打包核心依赖 (${{ matrix.arch }})
         if: steps.cache-venv.outputs.cache-hit != 'true'
@@ -106,7 +106,7 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip uv
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3"
-          .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pandas pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio
+          .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio
           # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突；
           # 固定 onnxruntime==1.23.2 同时兼容 macOS arm64 与 x86_64 (cp313)
           .venv/bin/uv pip install --python .venv/bin/python "onnxruntime==1.23.2" pyclipper shapely six

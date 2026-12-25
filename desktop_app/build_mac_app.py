@@ -535,7 +535,6 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=hmnextauto",
         "--hidden-import=lxml",
         "--hidden-import=lxml.etree",
-        "--hidden-import=pandas",
         "--hidden-import=pypinyin",
         "--hidden-import=dateutil",
         "--hidden-import=psutil",
@@ -568,6 +567,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--exclude-module=parso",
         "--exclude-module=tkinter",
         "--exclude-module=matplotlib",
+        "--exclude-module=pandas",
         "--exclude-module=PyQt6.QtWebEngineCore",
     ]
     if mac_target_arch:
@@ -660,8 +660,8 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         from desktop_app.core.path_resolver import SmartPathResolver
         project_assets = SmartPathResolver.discover_project_assets(PROJECT_ROOT)
         for d_name in project_assets.get("business_dirs", []):
-            if d_name == "bin":
-                # 跳过 Windows 专属的 .exe/.dll 工具目录，减小 macOS 包体积
+            if d_name in ("bin", "performance"):
+                # 跳过 Windows 专属工具目录与未被引用的压测草稿目录，减小 macOS 包体积
                 continue
             src_d = os.path.join(PROJECT_ROOT, d_name)
             if os.path.isdir(src_d):
@@ -684,18 +684,25 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
 
     app_path = os.path.join(dist_dir, f"{APP_NAME}.app")
 
-    # 清理打包机残留的本机记忆状态文件，确保新电脑安装 .app / .dmg 后保持纯净初始状态
-    for _rel_cfg in (
-        os.path.join("Contents", "Resources", "config", "desktop_settings.json"),
-        os.path.join("Contents", "Frameworks", "config", "desktop_settings.json"),
-    ):
-        _stale_cfg = os.path.join(app_path, _rel_cfg)
-        if os.path.isfile(_stale_cfg):
-            try:
-                os.remove(_stale_cfg)
-                print(f" [产物净化] 已剔除本机持久化记忆文件: {_rel_cfg}")
-            except Exception as _e:
-                print(f" [产物净化警告] 剔除 {_rel_cfg} 失败: {_e}")
+    # 清理打包机残留的本机记忆状态文件及 macOS 运行期无用杂文件（Windows .bat / .ico / 冗余副本）
+    _cleanup_rel_files = (
+        os.path.join("config", "desktop_settings.json"),
+        os.path.join("scripts", "start_ios_wda.bat"),
+        os.path.join("scripts", "stop_ios_wda.bat"),
+        os.path.join("scripts", "static_quality_gate.py"),
+        os.path.join("scripts", "sync_ide_platform.py"),
+        os.path.join("desktop_app", "resources", "app_icon.ico"),
+        os.path.join("data", "chat", "chat_messages - 副本.csv"),
+    )
+    for _root_sub in ("Resources", "Frameworks"):
+        for _rel_item in _cleanup_rel_files:
+            _stale_path = os.path.join(app_path, "Contents", _root_sub, _rel_item)
+            if os.path.lexists(_stale_path):
+                try:
+                    os.remove(_stale_path)
+                    print(f" [产物净化] 已剔除冗余文件: Contents/{_root_sub}/{_rel_item}")
+                except Exception as _e:
+                    print(f" [产物净化警告] 剔除 Contents/{_root_sub}/{_rel_item} 失败: {_e}")
 
     # 内置 Allure CLI 至 .app/Contents/Resources/allure-cli 并确保 bin/allure 具备可执行权限
     try:
@@ -725,6 +732,9 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
             allure_unix_bin = os.path.join(allure_dst, "bin", "allure")
             if os.path.isfile(allure_unix_bin):
                 os.chmod(allure_unix_bin, 0o755)
+            allure_win_bat = os.path.join(allure_dst, "bin", "allure.bat")
+            if os.path.isfile(allure_win_bat):
+                os.remove(allure_win_bat)
             print(f" [Allure CLI] 已内置 Allure CLI 至: {allure_dst} (来源: {allure_src})")
         else:
             print(" [Allure CLI 警告] 未找到可内置的 allure-cli 目录，macOS 安装包将依赖本机 PATH 中的 allure")
