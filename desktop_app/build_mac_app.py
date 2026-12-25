@@ -274,6 +274,151 @@ def trigger_github_cloud_build():
     print("=" * 66 + "\n")
 
 
+def _fix_macos_cv2_av_dylib_conflicts(app_path: str) -> None:
+    """
+    隔离 macOS .app 内 cv2 与 av (PyAV) 等第三方包的同名动态库冲突（如 libharfbuzz.0.dylib）：
+    PyInstaller 按 basename 去重时可能将 cv2/__dot__dylibs/libavfilter 误重定向到 av/__dot__dylibs/libharfbuzz.0.dylib
+    （PyAV 编出的精简版不含 FreeType 符号 _hb_ft_font_create）。
+    本函数在重签名之前扫描 cv2 二进制依赖，凡跨包引用且构建环境 cv2/.dylibs/ 存在原装副本的动态库，
+    自动拷回 cv2/__dot__dylibs/（含递归 @loader_path 传递依赖）并用 install_name_tool 改回自有副本。
+    """
+    if sys.platform != "darwin":
+        return
+    if not (shutil.which("otool") and shutil.which("install_name_tool")):
+        print(" [动态库隔离跳过] 未检测到 otool / install_name_tool")
+        return
+
+    import importlib.util
+
+    cv2_spec = importlib.util.find_spec("cv2")
+    if not cv2_spec or not cv2_spec.submodule_search_locations:
+        return
+    cv2_pkg_dir = os.path.realpath(cv2_spec.submodule_search_locations[0])
+    cv2_src_dylibs = os.path.join(cv2_pkg_dir, ".dylibs")
+    if not os.path.isdir(cv2_src_dylibs):
+        return
+
+    fw_cv2_dir = os.path.join(app_path, "Contents", "Frameworks", "cv2")
+    if not os.path.isdir(fw_cv2_dir):
+        return
+    cv2_dst_dylibs = os.path.join(fw_cv2_dir, "__dot__dylibs")
+    if not os.path.isdir(cv2_dst_dylibs):
+        alt_dylibs = os.path.join(fw_cv2_dir, ".dylibs")
+        cv2_dst_dylibs = alt_dylibs if os.path.isdir(alt_dylibs) else cv2_dst_dylibs
+    os.makedirs(cv2_dst_dylibs, exist_ok=True)
+
+    def _list_dylib_refs(bin_file: str) -> list[str]:
+        res = subprocess.run(
+            ["otool", "-L", bin_file],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res.returncode != 0:
+            return []
+        refs: list[str] = []
+        for idx, line in enumerate(res.stdout.splitlines()):
+            if idx == 0:
+                continue
+            ref = line.strip().split(" (", 1)[0].strip()
+            if ref:
+                refs.append(ref)
+        return refs
+
+    worklist: list[str] = []
+    for root_dir, _dirs, files in os.walk(fw_cv2_dir):
+        for fname in files:
+            fpath = os.path.join(root_dir, fname)
+            if os.path.islink(fpath):
+                continue
+            if fname.endswith((".so", ".dylib")):
+                worklist.append(fpath)
+
+    scanned: set[str] = set()
+    patched_files: set[str] = set()
+    copied_libs: set[str] = set()
+    rewrite_count = 0
+
+    while worklist:
+        bin_path = worklist.pop(0)
+        real_bin = os.path.realpath(bin_path)
+        if real_bin in scanned or not os.path.isfile(bin_path):
+            continue
+        scanned.add(real_bin)
+
+        self_base = os.path.basename(bin_path)
+        for ref in _list_dylib_refs(bin_path):
+            lib_name = os.path.basename(ref)
+            if not lib_name.endswith(".dylib") or lib_name == self_base:
+                continue
+            src_lib = os.path.join(cv2_src_dylibs, lib_name)
+            if not os.path.isfile(src_lib):
+                continue
+
+            dst_lib = os.path.join(cv2_dst_dylibs, lib_name)
+            rel_ref = os.path.relpath(dst_lib, os.path.dirname(bin_path)).replace(os.sep, "/")
+            target_ref = f"@loader_path/{rel_ref}"
+
+            # 1. 跨包引用（例如指向 av/__dot__dylibs/、其他包 __dot__dylibs/ 或全局 @rpath/libxxx）
+            is_cross_pkg = (
+                "/av/" in ref
+                or ref.startswith("av/")
+                or ("__dot__dylibs" in ref and "cv2" not in ref)
+                or (".dylibs" in ref and "cv2" not in ref)
+                or (ref.startswith("@rpath/") and "cv2" not in ref)
+            )
+            # 2. 同目录 @loader_path 引用但目标副本尚未在 cv2/__dot__dylibs 中补齐
+            is_missing_local = ref == target_ref and not os.path.isfile(dst_lib)
+
+            if not (is_cross_pkg or is_missing_local):
+                continue
+
+            if not os.path.isfile(dst_lib):
+                shutil.copy2(src_lib, dst_lib)
+                os.chmod(dst_lib, 0o755)
+                subprocess.run(
+                    ["install_name_tool", "-id", f"@loader_path/{lib_name}", dst_lib],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                copied_libs.add(lib_name)
+                patched_files.add(dst_lib)
+                worklist.append(dst_lib)
+
+            if ref != target_ref:
+                os.chmod(bin_path, 0o755)
+                subprocess.run(
+                    ["install_name_tool", "-change", ref, target_ref, bin_path],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                patched_files.add(bin_path)
+                rewrite_count += 1
+
+    # 对本次新拷入或改写 load command 的 Mach-O 文件先逐个刷新临时签名
+    if patched_files and shutil.which("codesign"):
+        for pf in sorted(patched_files):
+            subprocess.run(
+                ["codesign", "--force", "--sign", "-", pf],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    if copied_libs or rewrite_count:
+        print(
+            f" [动态库隔离] 已修复 cv2/av 同名动态库冲突: 补回 {len(copied_libs)} 个原装副本 "
+            f"({', '.join(sorted(copied_libs))})，重写 {rewrite_count} 条依赖路径"
+        )
+    else:
+        print(" [动态库隔离] cv2 动态库依赖校验正常，未发现跨包冲突")
+
+
 def build_mac(build_dmg_flag: bool = BUILD_DMG):
     """macOS 端全流程自动化构建核心入口"""
     if sys.platform != "darwin":
@@ -606,6 +751,12 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
             print(" [Android ADB 警告] 未找到可内置的 macOS adb，可在软件内通过「一键装环境」在线下载")
     except Exception as _e:
         print(f" [Android ADB 警告] 内置 macOS adb 异常: {_e}")
+
+    # 隔离 cv2 与 av (PyAV) 等包的同名动态库冲突（如 libharfbuzz.0.dylib），必须在 codesign 之前执行
+    try:
+        _fix_macos_cv2_av_dylib_conflicts(app_path)
+    except Exception as _e:
+        print(f" [动态库隔离警告] 修复 cv2/av 动态库冲突异常: {_e}")
 
     # 后处理向 .app/Contents/Resources/ 写入/删除文件后，必须重新执行临时签名，
     # 否则 Apple Silicon (arm64) 下会触发 sealed resource invalid 导致无法打开
