@@ -1,6 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist "%~dp0bin" set "PATH=%~dp0bin;%PATH%"
+if exist "%~dp0_internal\bin" set "PATH=%~dp0_internal\bin;%PATH%"
 
 rem ================================================================
 rem Appium 端口开关配置 (静默后台无窗运行版)

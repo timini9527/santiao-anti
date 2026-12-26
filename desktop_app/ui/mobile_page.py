@@ -4101,6 +4101,44 @@ class MobilePage(QWidget):
             except Exception:
                 pass
 
+            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+            # 预热内置/本地 ADB 守护服务（新电脑首次启动时自动唤醒 tcp:5037，不阻断 Appium 启动）
+            toolchain: Dict[str, Optional[str]] = {}
+            try:
+                toolchain = SmartPathResolver.discover_mobile_toolchain()
+            except Exception:
+                pass
+            adb_bin = (
+                toolchain.get("adb")
+                or shutil.which("adb.exe" if sys.platform == "win32" else "adb")
+                or shutil.which("adb")
+            )
+            if adb_bin and (os.path.isfile(adb_bin) or shutil.which(adb_bin)):
+                adb_alive = False
+                try:
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                        s.settimeout(0.03)
+                        adb_alive = s.connect_ex(("127.0.0.1", 5037)) == 0
+                except Exception:
+                    pass
+                if adb_alive:
+                    emit_log("  • [ADB] ADB 守护服务 (tcp:5037) 已在线")
+                else:
+                    emit_log(f"  • [ADB] 正在启动内置/本地 ADB 守护服务 ({adb_bin})...")
+                    try:
+                        subprocess.run(
+                            [adb_bin, "start-server"],
+                            capture_output=True,
+                            text=True,
+                            errors="ignore",
+                            timeout=8.0,
+                            creationflags=create_no_window if sys.platform == "win32" else 0,
+                        )
+                        emit_log("  • [ADB] ADB 守护服务 (tcp:5037) 已启动就绪")
+                    except Exception as e:
+                        emit_log(f"  ⚠️ [ADB] 预热提示: {e}")
+
             # 若 4723 / 4724 / 4725 均已在监听，则直接反馈运行中，避免重复叠起端口冲突进程
             cluster_ports = (4723, 4724, 4725)
             already_alive = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
@@ -4110,7 +4148,6 @@ class MobilePage(QWidget):
                 return {"status": "already_running", "ports": already_alive}
 
             ports_to_start = [p for p in cluster_ports if p not in already_alive]
-            create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
             # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
             if sys.platform == "darwin":
@@ -4135,6 +4172,27 @@ class MobilePage(QWidget):
                         appium_bin = c
                         break
 
+            # 统一构造跨平台子进程环境变量，前置注入内置 adb / hdc 所在目录（不覆盖用户 ANDROID_HOME）
+            appium_env = os.environ.copy()
+            extra_bins: List[str] = []
+            if appium_bin and os.path.isabs(appium_bin):
+                extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
+            for tk in ("adb", "hdc"):
+                tp = toolchain.get(tk)
+                if tp and os.path.isfile(tp):
+                    extra_bins.append(os.path.dirname(os.path.abspath(tp)))
+            if sys.platform != "win32":
+                extra_bins.extend([
+                    os.path.expanduser("~/.local/node/bin"),
+                    "/opt/homebrew/bin",
+                    "/usr/local/bin",
+                ])
+            cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
+            for b in reversed(extra_bins):
+                if b and os.path.isdir(b) and b not in cur_parts:
+                    cur_parts.insert(0, b)
+            appium_env["PATH"] = os.pathsep.join(cur_parts)
+
             dispatched = False
             mode_str = ""
             script_name = ""
@@ -4146,30 +4204,6 @@ class MobilePage(QWidget):
                 emit_log(f"  • 目标端口: {', '.join(map(str, ports_to_start))}")
                 emit_log(f"  • 日志目录: {logs_dir.resolve()}")
 
-                appium_env = os.environ.copy()
-                if sys.platform != "win32":
-                    extra_bins: List[str] = []
-                    if os.path.isabs(appium_bin):
-                        extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
-                    try:
-                        tc = SmartPathResolver.discover_mobile_toolchain()
-                        for tk in ("adb", "hdc"):
-                            tp = tc.get(tk)
-                            if tp and os.path.isfile(tp):
-                                extra_bins.append(os.path.dirname(os.path.abspath(tp)))
-                    except Exception:
-                        pass
-                    extra_bins.extend([
-                        os.path.expanduser("~/.local/node/bin"),
-                        "/opt/homebrew/bin",
-                        "/usr/local/bin",
-                    ])
-                    cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
-                    for b in reversed(extra_bins):
-                        if b and os.path.isdir(b) and b not in cur_parts:
-                            cur_parts.insert(0, b)
-                    appium_env["PATH"] = os.pathsep.join(cur_parts)
-
                 try:
                     for port in ports_to_start:
                         log_file = logs_dir / f"appium_{port}.log"
@@ -4178,6 +4212,7 @@ class MobilePage(QWidget):
                             subprocess.Popen(
                                 cmd,
                                 cwd=str(project_root),
+                                env=appium_env,
                                 shell=True,
                                 creationflags=create_no_window,
                             )
@@ -4236,13 +4271,18 @@ class MobilePage(QWidget):
                         if launch_file.suffix.lower() == ".vbs":
                             sys_root = os.environ.get("SystemRoot", r"C:\Windows")
                             wscript_bin = shutil.which("wscript") or os.path.join(sys_root, "System32", "wscript.exe")
-                            subprocess.Popen([wscript_bin, str(launch_file)], cwd=work_dir)
+                            subprocess.Popen([wscript_bin, str(launch_file)], cwd=work_dir, env=appium_env)
                         else:
                             sys_root = os.environ.get("SystemRoot", r"C:\Windows")
                             cmd_bin = shutil.which("cmd") or os.path.join(sys_root, "System32", "cmd.exe")
-                            subprocess.Popen([cmd_bin, "/c", str(launch_file)], cwd=work_dir, creationflags=create_no_window)
+                            subprocess.Popen(
+                                [cmd_bin, "/c", str(launch_file)],
+                                cwd=work_dir,
+                                env=appium_env,
+                                creationflags=create_no_window,
+                            )
                     else:
-                        subprocess.Popen(["bash", str(launch_file)], cwd=work_dir, start_new_session=True)
+                        subprocess.Popen(["bash", str(launch_file)], cwd=work_dir, env=appium_env, start_new_session=True)
                     dispatched = True
                 except Exception as e:
                     emit_log(f"❌ [启动失败] 启动 Appium 服务脚本异常: {e}")
@@ -4283,6 +4323,10 @@ class MobilePage(QWidget):
             status = res.get("status", "")
             self._appium_running = status in ("already_running", "started")
             self._update_appium_svc_buttons(busy_action="")
+
+            # 服务就绪后联动异步刷新一次在线真机，自动回填 UDID 槽位
+            if status in ("already_running", "started"):
+                self._refresh_devices_async(auto_assign=True, log_detail=False)
 
             if status == "already_running":
                 self._show_styled_msg(

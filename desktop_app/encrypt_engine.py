@@ -27,7 +27,7 @@ PROTECTED_MODULES = [
 ]
 
 # 业务开放模块与数据（保留原始格式以支持现场配置与数据驱动）
-PASSTHROUGH_DIRS = ["config", "data", "resources"]
+PASSTHROUGH_DIRS = ["config", "data", "resources", "bin"]
 
 
 def encrypt_single_file(src_file: str, dest_file: str):

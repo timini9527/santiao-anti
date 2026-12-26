@@ -266,6 +266,7 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
             except Exception as e:
                 logger.warning(f'{LogIcon.WARN} 双端清理返回首页异常: {e}')
 
+
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.smoke

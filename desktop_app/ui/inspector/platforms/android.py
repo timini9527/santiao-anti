@@ -12,6 +12,7 @@ import os
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -59,6 +60,34 @@ def run_adb(cmd: List[str], udid: str = "", timeout: float = 8.0) -> str:
         return ""
 
 
+def ensure_adb_daemon_ready(adb_bin: str = "") -> str:
+    """确保本地 ADB 5037 守护进程已就绪（新电脑首次冷启动时自动静默拉起 start-server）"""
+    target_adb = adb_bin or resolve_adb_bin()
+    if not (os.path.isfile(target_adb) or shutil.which(target_adb)):
+        return ""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.03)
+            if s.connect_ex(("127.0.0.1", 5037)) == 0:
+                return target_adb
+    except Exception:
+        pass
+
+    creationflags = 0x08000000 if sys.platform == "win32" else 0
+    try:
+        subprocess.run(
+            [target_adb, "start-server"],
+            capture_output=True,
+            text=True,
+            errors="ignore",
+            timeout=8.0,
+            creationflags=creationflags,
+        )
+    except Exception as e:
+        logger.debug(f"[Android] 预热 ADB 守护服务异常: {e}")
+    return target_adb
+
+
 def scan_android_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
     """探测当前在线的安卓真机与模拟器（统一走内置/环境变量 ADB 工具链）"""
     devices: List[Dict[str, Any]] = []
@@ -66,13 +95,15 @@ def scan_android_devices(seen_udids: Set[str]) -> List[Dict[str, Any]]:
     if not (os.path.isfile(adb_bin) or shutil.which(adb_bin) or os.environ.get("ANDROID_HOME")):
         return devices
 
+    ensure_adb_daemon_ready(adb_bin)
+
     creationflags = 0x08000000 if sys.platform == "win32" else 0
     try:
         out = subprocess.check_output(
             [adb_bin, "devices"],
             text=True,
             errors="ignore",
-            timeout=1.5,
+            timeout=3.0,
             creationflags=creationflags,
         ).strip()
         for line in out.splitlines():

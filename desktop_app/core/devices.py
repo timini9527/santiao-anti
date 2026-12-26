@@ -68,8 +68,26 @@ def detect_raw_connected_devices() -> List[Tuple[str, str, bool]]:
     adb_bin = toolchain.get("adb") or shutil.which("adb") or "adb"
     hdc_bin = toolchain.get("hdc") or shutil.which("hdc") or "hdc"
 
-    # 1. 使用 adb 探测安卓设备
+    # 1. 使用 adb 探测安卓设备（若 5037 守护进程未启动则先静默预热 start-server）
     try:
+        adb_ready = False
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(0.03)
+                adb_ready = s.connect_ex(("127.0.0.1", 5037)) == 0
+        except Exception:
+            pass
+        if not adb_ready and (os.path.isfile(adb_bin) or shutil.which(adb_bin)):
+            try:
+                subprocess.run(
+                    [adb_bin, "start-server"],
+                    capture_output=True,
+                    timeout=8,
+                    creationflags=no_window,
+                )
+            except Exception as e:
+                logger.debug(f"ADB start-server 预热异常: {e}")
+
         out = subprocess.check_output([adb_bin, "devices"], timeout=4, creationflags=no_window).decode(
             "utf-8", errors="ignore"
         )
