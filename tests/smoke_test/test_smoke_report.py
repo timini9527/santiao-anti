@@ -9,6 +9,9 @@ from pages.report.report_page import ReportPage
 from strategy.chat.chat_strategy import PRIVATE_USER1
 from utils.file_reader.data_loader import load_yaml_data
 
+
+
+
 class BaseSmokeReport:
     """举报模块测试基类"""
 

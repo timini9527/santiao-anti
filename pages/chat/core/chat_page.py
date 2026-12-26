@@ -1771,6 +1771,30 @@ class ChatPage(BasePage):
         logger.info(f"{LogIcon.FIND} 第 {index} 条文本消息内容: {message_content}")
         return message_content
 
+    def wait_for_received_text_message(
+        self,
+        expected_text: str,
+        timeout: float = 10.0,
+        poll_interval: float = 0.3,
+    ) -> str:
+        """轮询等待接收方最新一条下行文本消息等于预期内容，命中即返，超时返回最后一次读取值。"""
+        deadline = time.monotonic() + max(0.5, timeout)
+        last_text = ""
+        while time.monotonic() < deadline:
+            last_text = self.get_text_message_content_by_index(
+                index=-1,
+                side="received",
+                expect_missing=True,
+            )
+            if last_text == expected_text:
+                logger.info(f"{LogIcon.SUCCESS} 已接收到目标文本消息: '{expected_text}'")
+                return last_text
+            time.sleep(poll_interval)
+        logger.warning(
+            f"{LogIcon.WARN} 等待接收目标文本消息超时 ({timeout}s)，期望: '{expected_text}'，实际末条: '{last_text}'"
+        )
+        return last_text
+
     # --------------------------------------------------------------------------
     # 2. 图片消息相关 (Image Messages)
     # --------------------------------------------------------------------------

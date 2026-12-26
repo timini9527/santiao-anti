@@ -2,7 +2,9 @@ import pytest
 import allure
 import pytest_check as check
 import time
+from collections.abc import Iterator
 from datetime import datetime
+from typing import Any
 from pages.main.main_page import MainPage
 from pages.home.home_page import HomePage
 from pages.chat.list.chat_list_page import ChatListPage
@@ -248,7 +250,7 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
         return
 
     @pytest.fixture(autouse=True)
-    def setup_double_env(self, driver_sender, driver_receiver):
+    def setup_double_env(self, driver_sender: Any, driver_receiver: Any) -> Iterator[None]:
         self.init_single_pages(driver_sender)
         self.init_receiver_pages(driver_receiver)
         with allure.step('前置准备：发送端与接收端均进入对应聊天室'):
@@ -275,31 +277,38 @@ class TestSmokeCollectionDouble(BaseSmokeCollectionSingle):
     def test_collect_received_text_message_double(self) -> None:
         """
         冒烟测试-双端协同实时收藏文本消息：
-        1. 接收端(Receiver)在会话中向发送端发送一条唯一标识文本消息
-        2. 发送端(Sender)在聊天界面确认接收，长按该消息并点击【收藏】
+        1. 接收端(Receiver)在会话中向发送端发送一条唯一标识文本消息并确认发送完成
+        2. 发送端(Sender)轮询确认收到该目标消息，长按该消息并点击【收藏】
         3. 发送端进入【我的收藏】页面，校验该消息已成功同步落库（文本一致、被收藏人为接收端）
         4. 环境清理：发送端删除该条测试产生的收藏记录，确保数据幂等
         """
         unique_text = self._build_text('smoke_double_collect')
 
-        with allure.step('1. 接收端向发送端发送文本消息'):
+        with allure.step('1. 接收端向发送端发送文本消息并确认发出'):
             self.chatPageR.send_message(unique_text)
-            self.chatPageR.wait_banner_message_disappear()
+            assert self.chatPageR.wait_for_last_message_send_status(), '❌ 接收端文本消息发送超时或失败'
 
         with allure.step('2. 发送端确认接收、长按消息并执行收藏'):
-            recv_elem = self.chatPage.get_last_message_content_element(msg_type='text')
-            recv_text = self.chatPage.read_element_attr(recv_elem, 'text') if recv_elem is not None else ''
-            check.equal(recv_text, unique_text, f'❌ 发送端接收的最新消息文本不匹配，实际: {recv_text}')
+            recv_text = self.chatPage.wait_for_received_text_message(unique_text, timeout=10.0)
+            assert recv_text == unique_text, (
+                f'❌ 发送端未收到预期消息，期望: {unique_text}, 实际: {recv_text}'
+            )
             self.longPressPage.long_press_last_message(msg_type='text')
             self.longPressPage.click_favorite()
-            check.is_true(self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), '❌ 发送端长按收藏失败，未检测到收藏成功提示')
+            assert self.collectionPage.verify_toast_exist(ToastMsg.COLLECT_SUCCESS), (
+                '❌ 发送端长按收藏失败，未检测到收藏成功提示'
+            )
 
         with allure.step('3. 发送端进入【我的收藏】页面校验落库数据'):
             self.common_enter_my_collection()
-            actual_text = self._assert_latest_text_collection(unique_text)
-            check.equal(actual_text, unique_text, '❌ 收藏列表中最新文本内容与原消息不符')
-            details = self.collectionPage.get_collection_details_data(item_type='text', index=0)
-            if details and isinstance(details, dict):
+            self._assert_latest_text_collection(unique_text)
+            details = self.collectionPage.get_collection_details_data(
+                item_type='text',
+                index=0,
+                max_scrolls=1,
+            )
+            check.is_instance(details, dict, '❌ 未能获取最新文本收藏项的元数据详情')
+            if isinstance(details, dict):
                 check.equal(details.get('collected_person'), PRIVATE_USER1.name, '❌ 收藏项来源联系人不匹配')
 
         with allure.step('4. 环境清理：发送端删除该条测试产生的收藏记录'):
