@@ -317,6 +317,18 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeTable[`visible == 1`][1]",
     )
 
+    # 会话列表首条可见条目文本（用于 iOS 快速刷顶轻量指纹，避免全树 XPath 与 page_source）
+    CONVERSATION_FIRST_VISIBLE_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][1]/**/XCUIElementTypeStaticText[`visible == 1`][1]",
+    )
+
+    # 会话列表末条可见条目文本（用于 iOS 快速刷底轻量指纹，避免全树 XPath 与 page_source）
+    CONVERSATION_LAST_VISIBLE_ITEM = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/**/XCUIElementTypeStaticText[`visible == 1`][1]",
+    )
+
     # 单个会话卡片条目根容器 (仅匹配当前可见会话，过滤屏外缓存 Cell)
     CONVERSATION_ITEM = (
         AppiumBy.IOS_PREDICATE,

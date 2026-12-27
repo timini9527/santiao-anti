@@ -1,5 +1,5 @@
 import time
-from typing import Optional
+from typing import Any, Optional
 from appium.webdriver.webelement import WebElement
 from common.base_page import FATAL_DRIVER_EXCEPTIONS
 from locators.home.home_locator import HomeLocator as HL
@@ -13,6 +13,26 @@ from core.logger_utils import logger, LogIcon
 @allure.story("会话列表页")
 @allure.feature("会话列表页")
 class ChatListPage(ChatPage):
+
+    # iOS 长会话列表左滑菜单按钮挂载在全部 Cell 之后，仅在左滑操作期间临时放宽 snapshotMaxChildren 并在 finally 中立即还原
+    _IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN = 60
+    _IOS_SWIPE_MENU_SNAPSHOT_MAX_CHILDREN = 500
+
+    def _set_ios_snapshot_max_children(self, limit: int) -> None:
+        """动态调整 iOS WDA snapshotMaxChildren，并与 MomentsPage 共享缓存属性。"""
+        if self._platform_name != "ios":
+            return
+        raw_driver = getattr(self.driver, "raw_driver", self.driver)
+        if getattr(raw_driver, "_ios_snapshot_max_children", None) == limit:
+            return
+        try:
+            self.driver.update_settings({"snapshotMaxChildren": limit})
+            setattr(raw_driver, "_ios_snapshot_max_children", limit)
+            logger.info(f"{LogIcon.SETUP} 已调整 iOS WDA snapshotMaxChildren={limit}")
+        except FATAL_DRIVER_EXCEPTIONS:
+            raise
+        except Exception as e:
+            logger.warning(f"{LogIcon.WARN} 调整 iOS WDA snapshotMaxChildren={limit} 失败: {e}")
 
     # 等待聊天会话列表页加载
     def wait_chat_list_page_load(self, timeout: int = 10) -> bool:
@@ -28,17 +48,48 @@ class ChatListPage(ChatPage):
         logger.warning(f"{LogIcon.FAIL} 未找到会话列表项")
         return False
 
+    # iOS 原生轻量边界滚动（按首/末可见条目文本比对提前停止，避免全局放宽 snapshotMaxChildren 探测滚动条）
+    def _ios_quick_slide_to_boundary(self, slid_type: str, max_swipes: int = 10) -> None:
+        """iOS 会话列表快速刷顶/刷底，避免整页 page_source 序列化耗时及弹性回弹误判。"""
+        is_to_top = slid_type == "down"
+        boundary_name = "顶部" if is_to_top else "底部"
+        boundary_locator = HL.CONVERSATION_FIRST_VISIBLE_ITEM if is_to_top else HL.CONVERSATION_LAST_VISIBLE_ITEM
+
+        last_text = ""
+        for i in range(max_swipes):
+            item = self.find_element(
+                boundary_locator,
+                timeout=0.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            current_text = self.read_element_attr(item, "text").strip() if item is not None else ""
+            if i > 0 and current_text and current_text == last_text:
+                logger.info(f"{LogIcon.SUCCESS} [iOS] 边界条目【{current_text}】无变化，确认已到达{boundary_name} (滑动次数: {i})")
+                return
+            last_text = current_text
+            self.swipe_page(slid_type=slid_type, duration=120, times=1)
+            time.sleep(0.35)
+
+        logger.warning(f"{LogIcon.WARN} [iOS] 滑满上限({max_swipes}次)仍未确认到达会话列表{boundary_name}")
+
     # 快速下滑避免页面不是原始页面
     def _quick_slide_to_top(self) -> None:
         """快速向下滑动回顶部"""
         logger.info(f"{LogIcon.ACTION} 执行快速下滑回顶部...")
-        self.swipe_page_quickly(slid_type='down', duration=100)
+        if self._platform_name == "ios":
+            self._ios_quick_slide_to_boundary(slid_type="down")
+            return
+        self.swipe_page_quickly(slid_type="down", duration=100, item_locator=HL.CONVERSATION_NAME)
 
     # 快速下滑一直到底部
     def _quick_slide_to_bottom(self) -> None:
         """快速向上滑动到底部"""
         logger.info(f"{LogIcon.ACTION} 执行快速滑动到底部...")
-        self.swipe_page_quickly(slid_type='up', duration=100)
+        if self._platform_name == "ios":
+            self._ios_quick_slide_to_boundary(slid_type="up")
+            return
+        self.swipe_page_quickly(slid_type="up", duration=100, item_locator=HL.CONVERSATION_NAME)
 
     # 在当前列表视图中查找特定名称的会话元素
     def _find_session_element_in_list(self, target_name: str, match_type: str = "exact", timeout: int = 3) -> Optional[WebElement]:
@@ -99,6 +150,9 @@ class ChatListPage(ChatPage):
         :param match_type: 匹配模式，"exact" (完全匹配) 或 "partial" (部分匹配/包含)
         """
         logger.info(f"{LogIcon.FIND} 正在获取会话整行容器元素: 【{target_name}】...")
+        if self._platform_name == "ios":
+            # iOS 直接复用原生 ClassChain 查找标题节点，避免绝对 XPath 跨行错配与全表遍历耗时
+            return self._find_session_element_in_list(target_name, match_type=match_type, timeout=3)
         chat_rows = self.find_elements(HL.CONVERSATION_ITEM, timeout=3, raise_exception=False)
         for row in chat_rows:
             try:
@@ -270,6 +324,47 @@ class ChatListPage(ChatPage):
         """进入群聊 (使用类属性中的默认名称)"""
         self.common_enter_chat(chat_name=session_name, match_type=match_type, timeout=timeout)
 
+    # iOS 原生无停顿横滑会话行（规避 toptime=500ms 触发长按拦截左滑菜单）
+    def _ios_swipe_session_row(self, row_elem: WebElement, direction: str = "left") -> None:
+        """在目标会话行中心纵坐标执行原生 mobile: dragFromToForDuration 横滑，拉出或收起左滑菜单。"""
+        rect = self.get_element_rect(row_elem)
+        row_y = round(float(rect["y"]) + float(rect["height"]) / 2.0, 1)
+        screen_w = float(self.get_window_size_cached().get("width", 390))
+        if direction == "left":
+            from_x = round(screen_w * 0.85, 1)
+            to_x = round(screen_w * 0.15, 1)
+        else:
+            from_x = round(screen_w * 0.15, 1)
+            to_x = round(screen_w * 0.85, 1)
+        logger.info(f"{LogIcon.ACTION} [iOS] 原生横滑会话行({direction}): ({from_x}, {row_y}) -> ({to_x}, {row_y})")
+        self.driver.execute_script(
+            "mobile: dragFromToForDuration",
+            {
+                "fromX": from_x,
+                "fromY": row_y,
+                "toX": to_x,
+                "toY": row_y,
+                "duration": 0.25,
+            },
+        )
+        time.sleep(0.25)
+
+    # iOS 纯图标侧滑按钮语义映射（无文本属性时按定位器映射标准业务返回值）
+    def _resolve_ios_swipe_action_label(self, menu_locator: Any, slide_action: Optional[str]) -> str:
+        """将命中的 iOS 无文案侧滑图标按钮定位器映射为标准中文动作标签。"""
+        if slide_action:
+            return slide_action
+        resolved_target = self._resolve_locator(menu_locator)
+        mapping = (
+            (self._resolve_locator(HL.CONVERSATION_MUTE), "静音"),
+            (self._resolve_locator(HL.CONVERSATION_TOP), "置顶"),
+            (self._resolve_locator(HL.CONVERSATION_DELETE), "删除"),
+        )
+        for loc, label in mapping:
+            if resolved_target == loc:
+                return label
+        return ""
+
     # 通用逻辑，侧滑会话并点击指定菜单
     def common_set_left_menu(self, session_name: str, menu_locator: tuple, slide_action: Optional[str] = None) -> str:
         """
@@ -283,6 +378,43 @@ class ChatListPage(ChatPage):
         session_row = self._get_row_element_by_name(session_name)
         if not session_row:
             raise ValueError(f"❌ 在列表中未找到会话: {session_name}，无法执行侧滑操作")
+
+        if self._platform_name == "ios":
+            self._set_ios_snapshot_max_children(self._IOS_SWIPE_MENU_SNAPSHOT_MAX_CHILDREN)
+            try:
+                self._ios_swipe_session_row(session_row, direction="left")
+                menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
+                if menu_btn is None:
+                    logger.warning(f"{LogIcon.WARN} [iOS] 首次左滑未找到目标侧滑按钮，尝试补偿左滑...")
+                    session_row = self._get_row_element_by_name(session_name) or session_row
+                    self._ios_swipe_session_row(session_row, direction="left")
+                    menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
+                if menu_btn is None:
+                    raise RuntimeError(f"侧滑会话【{session_name}】后，未找到目标侧滑按钮: {menu_locator}")
+
+                raw_text = self.read_element_attr(menu_btn, "text").strip()
+                if raw_text:
+                    logger.info(f"{LogIcon.ACTION} [iOS] 侧滑【{session_name}】获取到按钮文案: [{raw_text}]")
+                    if slide_action and raw_text != slide_action:
+                        logger.info(f"{LogIcon.FAIL} 当前按钮为[{raw_text}]，无需执行[{slide_action}]，安全右滑收起侧滑菜单。")
+                        try:
+                            self._ios_swipe_session_row(session_row, direction="right")
+                        except FATAL_DRIVER_EXCEPTIONS:
+                            raise
+                        except Exception as e:
+                            logger.debug(f"{LogIcon.WARN} [iOS] 右滑收起侧滑异常 (忽略): {e}")
+                        return raw_text
+                    self.click_element(menu_btn, desc=f"iOS 侧滑菜单 {raw_text}")
+                    logger.info(f"{LogIcon.SUCCESS} [iOS] 已点击侧滑菜单: [{raw_text}]")
+                    return raw_text
+
+                mapped_text = self._resolve_ios_swipe_action_label(menu_locator, slide_action)
+                logger.info(f"{LogIcon.ACTION} [iOS] 侧滑按钮无文本属性，按纯图标语义映射为: [{mapped_text}]")
+                self.click_element(menu_btn, desc=f"iOS 侧滑按钮 {mapped_text or '操作'}")
+                logger.info(f"{LogIcon.SUCCESS} [iOS] 已点击纯图标侧滑按钮: [{mapped_text or '操作'}]")
+                return mapped_text
+            finally:
+                self._set_ios_snapshot_max_children(self._IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN)
 
         # 1. 执行左滑手势并自适应容错
         self.swipe_on_element(session_row, slid_type='left', duration=300, toptime=500)
