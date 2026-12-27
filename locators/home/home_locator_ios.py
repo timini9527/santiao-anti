@@ -36,7 +36,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
     # 顶部中间标题 (主页为 "三条(xxx)"，切到好友/群聊/通话页签时对应 "好友"/"群聊"/"所有通话")
     MIDDLE_TITLE = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS '三条' OR name IN {'好友', '群聊', '通话', '所有通话'}) AND visible == 1",
+        "type == 'XCUIElementTypeStaticText' AND (name BEGINSWITH '三条' OR name IN {'好友', '群聊', '通话', '所有通话'}) AND visible == 1",
     )
 
     # 顶部右上角添加 "+" 功能菜单按钮 (导航栏右侧按钮)
@@ -93,7 +93,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
     # 搜索输入框（兼容点击前的"搜索"入口文本与点击后展开的 TextField 编辑框）
     SEARCH_INPUT = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeTextField' OR (type == 'XCUIElementTypeStaticText' AND name == '搜索')",
+        "(type == 'XCUIElementTypeTextField' OR (type == 'XCUIElementTypeStaticText' AND name == '搜索')) AND visible == 1",
     )
 
     # 搜索输入框内容一键清空按钮
@@ -323,51 +323,63 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeCell' AND visible == 1",
     )
 
-    # 会话标题/联系人或群聊名称
+    # 会话头像图标 (可见 Cell 内无 name 的直属 Image 节点)
+    CONVERSATION_AVATAR = (
+        AppiumBy.XPATH,
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeImage[@visible='true' and (not(@name) or @name='')]",
+    )
+
+    # 群聊标识图标
+    CONVERSATION_GROUP_ICON = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeImage' AND name == 'ic_group_chat' AND visible == 1",
+    )
+
+    # 会话标题/联系人或群聊名称 (使用 descendant 轴兼容被 Other 包裹的嵌套标题节点)
     CONVERSATION_NAME = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[1]",
+        "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[1]",
     )
 
-    # 会话最后更新时间标签
+    # 会话最后更新时间标签 (每条 Cell 固定第 3 个文本节点，规避正文含冒号/日期时误命中)
     CONVERSATION_TIME = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '昨天') or contains(@name, '前天') or contains(@name, '星期') or contains(@name, '月') or contains(@name, '日')]",
+        "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[3]",
     )
 
-    # 会话最新消息预览内容
+    # 会话最新消息预览内容 (使用 descendant 轴与名称保持一致，避免嵌套场景错位成时间)
     CONVERSATION_CONTENT = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[2]",
+        "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[2]",
     )
 
-    # 会话未读消息数量气泡/红点
+    # 会话未读消息数量气泡/红点 (有未读时为 Cell 第 4 个文本节点，规避纯数字消息或纯数字群名误命中)
     CONVERSATION_UNREAD_COUNT = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeStaticText[@visible='true' and (number(@name) > 0 or @name='99+')]",
+        "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[4]",
     )
     CONVERSATION_UNREAD_COUNT_INNER = CONVERSATION_UNREAD_COUNT
 
-    # 会话静音快捷操作按钮与文本
+    # 会话静音快捷操作按钮与文本 (真机实证左滑 3 按钮位于 Table 末尾且无文案，从右到左 DOM 顺序：[1]删除 [2]置顶 [3]静音)
     CONVERSATION_MUTE = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name CONTAINS '静音'",
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeButton[`visible == 1`][3]",
     )
     CONVERSATION_MUTE_ICON = CONVERSATION_MUTE
     CONVERSATION_MUTE_TEXT = CONVERSATION_MUTE
 
     # 会话置顶快捷操作按钮与文本
     CONVERSATION_TOP = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name CONTAINS '置顶'",
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeButton[`visible == 1`][2]",
     )
     CONVERSATION_TOP_ICON = CONVERSATION_TOP
     CONVERSATION_TOP_TEXT = CONVERSATION_TOP
 
     # 会话删除快捷操作按钮与文本
     CONVERSATION_DELETE = (
-        AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name CONTAINS '删除'",
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeButton[`visible == 1`][1]",
     )
     CONVERSATION_DELETE_ICON = CONVERSATION_DELETE
     CONVERSATION_DELETE_TEXT = CONVERSATION_DELETE
@@ -404,13 +416,19 @@ class _HomeLocatorIos(_CommonLocatorIos):
     # 会话草稿状态
     CONVERSATION_DRAFT = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name CONTAINS '草稿'",
+        "type == 'XCUIElementTypeStaticText' AND name BEGINSWITH '[草稿]' AND visible == 1",
     )
 
-    # 会话停用/免打扰状态 (普通会话也有隐藏节点，必须限定 @visible='true')
+    # 会话停用/免打扰状态 (未静音会话也常驻该节点但父容器折叠为 <=1px，需限定父容器尺寸 >1)
     CONVERSATION_DISABLE = (
         AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']//XCUIElementTypeImage[@name='ic_do_not_disturb' and @visible='true']",
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_do_not_disturb']",
+    )
+
+    # 群会议通话中标识图标 (同样常驻于状态图标容器，需限定父容器尺寸 >1)
+    CONVERSATION_MEETING_ICON = (
+        AppiumBy.XPATH,
+        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_message_group_meeting_call_in_progress']",
     )
 
     # 会话未读/已读状态
@@ -419,10 +437,10 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeStaticText' AND name IN {'未读', '已读'}",
     )
 
-    # 会话强提醒前缀标签 (@人的消息、进群验证消息，如 [有人@我], [@所有人], [进群申请])
+    # 会话强提醒前缀标签 (@人的消息、进群验证消息，规避 [密信]/[动态表情] 等普通消息误命中)
     CONVERSATION_USER_NAME = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name BEGINSWITH '['",
+        "type == 'XCUIElementTypeStaticText' AND (name BEGINSWITH '[有人@我]' OR name BEGINSWITH '[@所有人]' OR name BEGINSWITH '[进群申请]') AND visible == 1",
     )
 
     # --------------------------------------------------------------------------
@@ -526,7 +544,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[contains(@name, ':') or contains(@name, '昨天') or contains(@name, '前天') or contains(@name, '月') or contains(@name, '日')]",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/descendant::XCUIElementTypeStaticText[3]",
         )
 
     @classmethod
@@ -535,7 +553,25 @@ class _HomeLocatorIos(_CommonLocatorIos):
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeImage[@name='ic_do_not_disturb' and @visible='true']",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_do_not_disturb']",
+        )
+
+    @classmethod
+    def get_group_icon_by_name(cls, name: str) -> Tuple[str, str]:
+        """精确获取某一个会话条目中的群聊标识图标"""
+        safe_name = name.replace("'", "\\'")
+        return (
+            AppiumBy.XPATH,
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/XCUIElementTypeImage[@name='ic_group_chat']",
+        )
+
+    @classmethod
+    def get_meeting_icon_by_name(cls, name: str) -> Tuple[str, str]:
+        """精确获取某一个会话条目中的群会议通话中标识图标"""
+        safe_name = name.replace("'", "\\'")
+        return (
+            AppiumBy.XPATH,
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_message_group_meeting_call_in_progress']",
         )
 
     @classmethod
@@ -544,7 +580,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[number(@name) > 0 or @name='99+']",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/descendant::XCUIElementTypeStaticText[4]",
         )
 
     @classmethod
@@ -553,7 +589,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[@name='未读' or @name='已读']",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]//XCUIElementTypeStaticText[@name='未读' or @name='已读']",
         )
 
     @classmethod
@@ -567,7 +603,7 @@ class _HomeLocatorIos(_CommonLocatorIos):
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[starts-with(@name, '[')]",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/descendant::XCUIElementTypeStaticText[2][starts-with(@name, '[有人@我]') or starts-with(@name, '[@所有人]') or starts-with(@name, '[进群申请]')]",
         )
 
     @classmethod
@@ -582,11 +618,11 @@ class _HomeLocatorIos(_CommonLocatorIos):
             safe_tag = tag.replace("'", "\\'")
             return (
                 AppiumBy.XPATH,
-                f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[contains(@name, '{safe_tag}')]",
+                f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/descendant::XCUIElementTypeStaticText[2][contains(@name, '{safe_tag}')]",
             )
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]//XCUIElementTypeStaticText[starts-with(@name, '[')]",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/descendant::XCUIElementTypeStaticText[2][starts-with(@name, '[有人@我]') or starts-with(@name, '[@所有人]') or starts-with(@name, '[进群申请]') or starts-with(@name, '[草稿]')]",
         )
 
     @classmethod
@@ -597,23 +633,14 @@ class _HomeLocatorIos(_CommonLocatorIos):
     @classmethod
     def get_mute_action_by_name(cls, name: str) -> Tuple[str, str]:
         """获取指定会话侧滑菜单中的静音操作按钮"""
-        return (
-            AppiumBy.IOS_PREDICATE,
-            "type == 'XCUIElementTypeButton' AND name CONTAINS '静音'",
-        )
+        return cls.CONVERSATION_MUTE
 
     @classmethod
     def get_top_action_by_name(cls, name: str) -> Tuple[str, str]:
         """获取指定会话侧滑菜单中的置顶操作按钮"""
-        return (
-            AppiumBy.IOS_PREDICATE,
-            "type == 'XCUIElementTypeButton' AND name CONTAINS '置顶'",
-        )
+        return cls.CONVERSATION_TOP
 
     @classmethod
     def get_delete_action_by_name(cls, name: str) -> Tuple[str, str]:
         """获取指定会话侧滑菜单中的删除操作按钮"""
-        return (
-            AppiumBy.IOS_PREDICATE,
-            "type == 'XCUIElementTypeButton' AND name CONTAINS '删除'",
-        )
+        return cls.CONVERSATION_DELETE

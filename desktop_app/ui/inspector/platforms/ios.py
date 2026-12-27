@@ -560,12 +560,13 @@ def dump_ios_hierarchy(
                 cache_key = (active_wda_url, sid)
                 need_base_tune = (now_mono - _WDA_TUNED_SESSIONS.get(cache_key, 0.0)) >= _WDA_SETTINGS_TTL_SEC
                 # 严格只下发真机 WDA 已验证 100% 合法的 settings（禁止混入 capability 级键导致整包 400 拒收）
+                # 极速通道已跳过逐节点 visible 碰撞计算，放宽 snapshotMaxChildren 至 500 以防长列表裁掉末尾挂载的侧滑菜单等节点
                 base_settings: Dict[str, Any] = {
                     "waitForIdleTimeout": 0,
                     "animationCoolOffTimeout": 0,
                     "useFirstMatch": True,
                     "snapshotMaxDepth": 20,
-                    "snapshotMaxChildren": 50,
+                    "snapshotMaxChildren": 500,
                     "boundElementsByIndex": True,
                 }
                 if screencast_active:
