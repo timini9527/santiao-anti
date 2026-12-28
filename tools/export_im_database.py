@@ -809,11 +809,11 @@ _SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
 
 
 def _emit_structured_event(prefix: str, payload: Dict[str, Any]) -> None:
-    """向标准输出发射结构化 JSON 协议行（供桌面端实时更新 KPI 与结果明细）。"""
+    """向标准输出发射结构化 JSON 协议行（纯 ASCII 转义传输，免疫跨平台编码异常）。"""
     try:
-        print(f"{prefix}{json.dumps(payload, ensure_ascii=False)}", flush=True)
-    except Exception:
-        pass
+        print(f"{prefix}{json.dumps(payload, ensure_ascii=True)}", flush=True)
+    except Exception as exc:
+        print(f"⚠️ [协议事件发射异常] {prefix}: {exc}", file=sys.stderr, flush=True)
 
 
 def _scan_installed_devices(package_name: str) -> Tuple[List[str], List[Dict[str, Any]]]:
@@ -991,17 +991,24 @@ def main() -> None:
     if "--discover-json" in sys.argv or "--task-json" in sys.argv:
         q_parser = argparse.ArgumentParser(description="三条 IM 本地数据库导出 (桌面端模式)")
         q_parser.add_argument("--discover-json", action="store_true")
+        q_parser.add_argument("--discover-out", type=str, default="")
         q_parser.add_argument("-p", "--package", type=str, default=DEFAULT_PACKAGE_NAME)
         q_parser.add_argument("--task-json", type=str, default="")
         q_args, _ = q_parser.parse_known_args()
         if q_args.discover_json:
             installed_ids, devs_info = _scan_installed_devices(q_args.package)
-            _emit_structured_event(_DISCOVER_LINE_PREFIX, {
+            snap = {
                 "online_devices": [d["device_id"] for d in devs_info],
                 "installed_devices": installed_ids,
                 "devices": devs_info,
                 "package_name": q_args.package,
-            })
+            }
+            if q_args.discover_out:
+                try:
+                    Path(q_args.discover_out).write_text(json.dumps(snap, ensure_ascii=True), encoding="utf-8")
+                except Exception:
+                    pass
+            _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
             sys.exit(0)
         if q_args.task_json:
             try:

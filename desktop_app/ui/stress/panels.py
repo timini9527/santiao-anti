@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -54,12 +55,15 @@ def pill_qss(active: bool) -> str:
 
 
 def form_input_qss() -> str:
-    """统一表单输入控件样式（含可编辑下拉框内部 QLineEdit 重置，杜绝双边框与高度裁切）。"""
+    """统一表单输入控件样式（含无多余微调箭头、可编辑下拉框重置与轻盈现代禁用态）。"""
     return (
         "QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { "
         "background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; "
         "border-radius: 6px; padding: 2px 8px; font-size: 12px; } "
         "QPlainTextEdit { padding: 6px 8px; } "
+        "QSpinBox::up-button, QSpinBox::down-button, "
+        "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { "
+        "width: 0px; height: 0px; border: none; background: transparent; } "
         "QLineEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { "
         "border-color: #94a3b8; } "
         "QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, "
@@ -70,7 +74,13 @@ def form_input_qss() -> str:
         "border-top-right-radius: 5px; border-bottom-right-radius: 5px; background: #ffffff; } "
         "QComboBox:editable QLineEdit, QComboBox QLineEdit { "
         "background: transparent; border: none; padding: 0px 2px; margin: 0px; "
-        "font-size: 12px; color: #0f172a; }"
+        "font-size: 12px; color: #0f172a; } "
+        "QLineEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { "
+        "background: #f8fafc; color: #94a3b8; border: 1px dashed #dbe4ee; } "
+        "QComboBox:disabled { padding: 2px 8px; } "
+        "QComboBox:disabled::drop-down { width: 0px; background: transparent; border-left: none; } "
+        "QComboBox:disabled::down-arrow { image: none; width: 0px; height: 0px; } "
+        "QComboBox:disabled QLineEdit { color: #94a3b8; }"
     )
 
 
@@ -169,8 +179,10 @@ class BaseStressToolPanel(QWidget):
         for w in self.findChildren(QPlainTextEdit):
             w.textChanged.connect(emit)
         for w in self.findChildren(QSpinBox):
+            w.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             w.valueChanged.connect(lambda _v: emit())
         for w in self.findChildren(QDoubleSpinBox):
+            w.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             w.valueChanged.connect(lambda _v: emit())
         for w in self.findChildren(QCheckBox):
             w.toggled.connect(lambda _v: emit())
@@ -971,7 +983,9 @@ class ImSendToolPanel(BaseStressToolPanel):
 
     def on_discover_result(self, snap: Dict[str, Any]) -> Tuple[str, str, str]:
         online_list: List[str] = snap.get("online_devices") or []
-        devices_info: List[Dict[str, Any]] = snap.get("devices") or []
+        devices_info: List[Dict[str, Any]] = [
+            info for info in (snap.get("devices") or []) if info.get("online", True)
+        ]
         targets_count = int(snap.get("targets_count", 0))
         preview_list: List[Dict[str, Any]] = snap.get("targets_preview") or []
 
@@ -982,25 +996,26 @@ class ImSendToolPanel(BaseStressToolPanel):
         self.combo_device.clear()
         for info in devices_info:
             dev_id = str(info.get("device_id", ""))
-            tag = "在线" if info.get("online") else "离线"
+            if not dev_id:
+                continue
             user_name = str(info.get("sender_name") or "")
-            label = f"{dev_id} ({user_name} · {tag})" if user_name else f"{dev_id} ({tag})"
+            label = f"{dev_id} ({user_name} · 在线)" if user_name else f"{dev_id} (在线)"
             self.combo_device.addItem(label, dev_id)
-        # 若原选中设备不在线而后台已自动切至在线真机，同步自动选中该在线设备
-        preferred_dev = prev_dev if (prev_dev and (not online_set or prev_dev in online_set)) else (discovery_dev or prev_dev)
-        if preferred_dev:
+        if not devices_info:
+            self.combo_device.setEditText("")
+        else:
+            preferred_dev = prev_dev if (prev_dev and prev_dev in online_set) else (discovery_dev or online_list[0])
             matched_idx = self.combo_device.findData(preferred_dev)
-            if matched_idx >= 0:
-                self.combo_device.setCurrentIndex(matched_idx)
+            self.combo_device.setCurrentIndex(matched_idx if matched_idx >= 0 else 0)
 
         preview_names = [str(t.get("name", "")) for t in preview_list[:6] if t.get("name")]
         suffix = f" 等 {targets_count} 个会话" if targets_count > len(preview_names) else f" (共 {targets_count} 个)"
         self.lbl_target_preview.setText(
             f"已命中 {targets_count} 个目标会话：" + ("、".join(preview_names) + suffix if preview_names else "无匹配会话")
         )
-        self._append_log(f"🔍 探测完成：在线设备 {len(online_list)} 台，当前场景命中 {targets_count} 个目标会话。")
+        self._append_log(f"🔍 探测完成：实时在线设备 {len(online_list)} 台，当前场景命中 {targets_count} 个目标会话。")
         return (
-            f"{len(online_list)} / {max(len(devices_info), len(online_list))} 台在线",
+            f"{len(online_list)} 台在线",
             "在线 ADB: " + (", ".join(online_list[:3]) if online_list else "无在线设备"),
             "#059669" if online_list else "#dc2626",
         )
@@ -1085,7 +1100,6 @@ class ImGroupToolPanel(BaseStressToolPanel):
     _MODE_ITEMS: Tuple[Tuple[str, str], ...] = (
         ("batch_single", "单机批量递增建群 (batch_single)"),
         ("single", "单机创建单个群聊 (single)"),
-        ("batch_cluster", "多机集群初始化专属群 (batch_cluster)"),
         ("batch_transfer", "批量转让群主 (batch_transfer)"),
         ("batch_quit", "批量退出群聊 (batch_quit)"),
         ("batch_disband", "批量解散群聊 (batch_disband)"),
@@ -1133,10 +1147,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
 
         r2 = QHBoxLayout()
         r2.setSpacing(8)
-        lbl_d = QLabel("执行设备")
-        lbl_d.setFixedWidth(64)
-        lbl_d.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        r2.addWidget(lbl_d)
+        self.lbl_group_device = QLabel("执行设备")
+        self.lbl_group_device.setFixedWidth(64)
+        self.lbl_group_device.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        r2.addWidget(self.lbl_group_device)
         self.combo_device = QComboBox()
         self.combo_device.setEditable(True)
         self.combo_device.setFixedHeight(32)
@@ -1159,32 +1173,46 @@ class ImGroupToolPanel(BaseStressToolPanel):
         sec2 = make_section_box("2. 群参数与好友池 (仅内存传参)")
         s2 = sec2.layout()
 
+        mm_row = QHBoxLayout()
+        mm_row.setSpacing(8)
+        self.lbl_match_mode = QLabel("匹配方式")
+        self.lbl_match_mode.setFixedWidth(64)
+        self.lbl_match_mode.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        mm_row.addWidget(self.lbl_match_mode)
+        self.combo_match_mode = QComboBox()
+        self.combo_match_mode.setFixedHeight(32)
+        self.combo_match_mode.addItem("模糊匹配 (群名包含关键词)", "fuzzy")
+        self.combo_match_mode.addItem("精确匹配 (群名完全一致 / 严格前缀序号)", "exact")
+        _configure_compact_combo(self.combo_match_mode, font_size=12)
+        mm_row.addWidget(self.combo_match_mode, stretch=1)
+        s2.addLayout(mm_row)
+
         g_grid = QGridLayout()
         g_grid.setHorizontalSpacing(8)
         g_grid.setVerticalSpacing(8)
 
-        lbl_pref = QLabel("群名前缀")
-        lbl_pref.setFixedWidth(64)
-        lbl_pref.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_pref, 0, 0)
+        self.lbl_group_prefix = QLabel("群名前缀")
+        self.lbl_group_prefix.setFixedWidth(64)
+        self.lbl_group_prefix.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_group_prefix, 0, 0)
         self.edit_group_prefix = QLineEdit("多会话群")
         self.edit_group_prefix.setFixedHeight(32)
         _compact_grid_input(self.edit_group_prefix, 64)
         g_grid.addWidget(self.edit_group_prefix, 0, 1)
 
-        lbl_single_name = QLabel("单群名称")
-        lbl_single_name.setFixedWidth(56)
-        lbl_single_name.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_single_name, 0, 2)
+        self.lbl_single_name = QLabel("单群名称")
+        self.lbl_single_name.setFixedWidth(56)
+        self.lbl_single_name.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_single_name, 0, 2)
         self.edit_target_group = QLineEdit("正式群001")
         self.edit_target_group.setFixedHeight(32)
         _compact_grid_input(self.edit_target_group, 64)
         g_grid.addWidget(self.edit_target_group, 0, 3)
 
-        lbl_cnt = QLabel("建群数量")
-        lbl_cnt.setFixedWidth(64)
-        lbl_cnt.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_cnt, 1, 0)
+        self.lbl_batch_count = QLabel("建群数量")
+        self.lbl_batch_count.setFixedWidth(64)
+        self.lbl_batch_count.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_batch_count, 1, 0)
         self.spin_batch_count = QSpinBox()
         self.spin_batch_count.setRange(1, 50000)
         self.spin_batch_count.setValue(10)
@@ -1192,10 +1220,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
         _compact_grid_input(self.spin_batch_count, 64)
         g_grid.addWidget(self.spin_batch_count, 1, 1)
 
-        lbl_pad = QLabel("补零位数")
-        lbl_pad.setFixedWidth(56)
-        lbl_pad.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_pad, 1, 2)
+        self.lbl_digits = QLabel("补零位数")
+        self.lbl_digits.setFixedWidth(56)
+        self.lbl_digits.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_digits, 1, 2)
         self.spin_digits = QSpinBox()
         self.spin_digits.setRange(1, 6)
         self.spin_digits.setValue(3)
@@ -1203,10 +1231,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
         _compact_grid_input(self.spin_digits, 64)
         g_grid.addWidget(self.spin_digits, 1, 3)
 
-        lbl_start = QLabel("起始序号")
-        lbl_start.setFixedWidth(64)
-        lbl_start.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_start, 2, 0)
+        self.lbl_start_idx = QLabel("起始序号")
+        self.lbl_start_idx.setFixedWidth(64)
+        self.lbl_start_idx.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_start_idx, 2, 0)
         self.spin_start_idx = QSpinBox()
         self.spin_start_idx.setRange(0, 100000)
         self.spin_start_idx.setValue(1)
@@ -1215,10 +1243,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
         _compact_grid_input(self.spin_start_idx, 64)
         g_grid.addWidget(self.spin_start_idx, 2, 1)
 
-        lbl_end = QLabel("截止序号")
-        lbl_end.setFixedWidth(56)
-        lbl_end.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        g_grid.addWidget(lbl_end, 2, 2)
+        self.lbl_end_idx = QLabel("截止序号")
+        self.lbl_end_idx.setFixedWidth(56)
+        self.lbl_end_idx.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        g_grid.addWidget(self.lbl_end_idx, 2, 2)
         self.spin_end_idx = QSpinBox()
         self.spin_end_idx.setRange(0, 100000)
         self.spin_end_idx.setValue(50)
@@ -1233,10 +1261,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
 
         fp_row = QHBoxLayout()
         fp_row.setSpacing(8)
-        lbl_fp = QLabel("好友池")
-        lbl_fp.setFixedWidth(64)
-        lbl_fp.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        fp_row.addWidget(lbl_fp)
+        self.lbl_friend_profile = QLabel("好友池")
+        self.lbl_friend_profile.setFixedWidth(64)
+        self.lbl_friend_profile.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        fp_row.addWidget(self.lbl_friend_profile)
         self.combo_friend_profile = QComboBox()
         self.combo_friend_profile.setFixedHeight(32)
         _configure_compact_combo(self.combo_friend_profile, font_size=12)
@@ -1244,13 +1272,25 @@ class ImGroupToolPanel(BaseStressToolPanel):
         fp_row.addWidget(self.combo_friend_profile, stretch=1)
         s2.addLayout(fp_row)
 
+        cf_row = QHBoxLayout()
+        cf_row.setSpacing(8)
+        self.lbl_custom_friends = QLabel("指定好友")
+        self.lbl_custom_friends.setFixedWidth(64)
+        self.lbl_custom_friends.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        cf_row.addWidget(self.lbl_custom_friends)
+        self.edit_custom_friends = QLineEdit()
+        self.edit_custom_friends.setFixedHeight(32)
+        self.edit_custom_friends.setPlaceholderText("多个好友用逗号/顿号分隔，如：测试205, A204（支持模糊/精确匹配）")
+        cf_row.addWidget(self.edit_custom_friends, stretch=1)
+        s2.addLayout(cf_row)
+
         tr_grid = QGridLayout()
         tr_grid.setHorizontalSpacing(8)
         tr_grid.setVerticalSpacing(8)
-        lbl_inv = QLabel("拉人上限")
-        lbl_inv.setFixedWidth(64)
-        lbl_inv.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        tr_grid.addWidget(lbl_inv, 0, 0)
+        self.lbl_max_invite = QLabel("拉人上限")
+        self.lbl_max_invite.setFixedWidth(64)
+        self.lbl_max_invite.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        tr_grid.addWidget(self.lbl_max_invite, 0, 0)
         self.spin_max_invite = QSpinBox()
         self.spin_max_invite.setRange(1, 500)
         self.spin_max_invite.setValue(200)
@@ -1258,10 +1298,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
         _compact_grid_input(self.spin_max_invite, 64)
         tr_grid.addWidget(self.spin_max_invite, 0, 1)
 
-        lbl_to = QLabel("转让给")
-        lbl_to.setFixedWidth(56)
-        lbl_to.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
-        tr_grid.addWidget(lbl_to, 0, 2)
+        self.lbl_transfer_to = QLabel("转让给")
+        self.lbl_transfer_to.setFixedWidth(56)
+        self.lbl_transfer_to.setStyleSheet("color: #475569; font-size: 12px; font-weight: 700;")
+        tr_grid.addWidget(self.lbl_transfer_to, 0, 2)
         self.edit_transfer_to = QLineEdit("A0110")
         self.edit_transfer_to.setFixedHeight(32)
         _compact_grid_input(self.edit_transfer_to, 64)
@@ -1337,6 +1377,16 @@ class ImGroupToolPanel(BaseStressToolPanel):
                             fp_map[cur_fp][kf] = int(vf)
                         except ValueError:
                             pass
+                    elif kf == "prefixes":
+                        fp_map[cur_fp]["prefixes"] = []
+                        if vf.startswith("[") and vf.endswith("]"):
+                            items = [x.strip().strip("\"'") for x in vf[1:-1].split(",") if x.strip().strip("\"'")]
+                            fp_map[cur_fp]["prefixes"] = items
+                elif indent >= 6 and cur_fp and stripped.startswith("- "):
+                    if isinstance(fp_map.get(cur_fp, {}).get("prefixes"), list):
+                        item_val = stripped[2:].split("#", 1)[0].strip().strip("\"'")
+                        if item_val:
+                            fp_map[cur_fp]["prefixes"].append(item_val)
         return active_profile, task_map, fp_map
 
     def reload_presets(self) -> None:
@@ -1355,6 +1405,10 @@ class ImGroupToolPanel(BaseStressToolPanel):
             self.combo_friend_profile.addItem(
                 "local_db_all_friends — 本地已导出库全部有效好友 (免YAML · 适配新号)",
                 "local_db_all_friends",
+            )
+            self.combo_friend_profile.addItem(
+                "custom_friends — 手动指定好友建群 (按昵称/备注/手机号模糊或精确匹配)",
+                "custom_friends",
             )
             if self.combo_friend_profile.count() == 1:
                 self.combo_friend_profile.setCurrentIndex(0)
@@ -1402,27 +1456,56 @@ class ImGroupToolPanel(BaseStressToolPanel):
                 self.spin_max_invite.setValue(max(1, min(500, int(meta["max_invite_count"]))))
             except ValueError:
                 pass
+        if key == "prefix_rule_friends":
+            if not self.edit_custom_friends.text().strip():
+                raw_prefixes = meta.get("prefixes") if isinstance(meta, dict) else None
+                if isinstance(raw_prefixes, list) and raw_prefixes:
+                    self.edit_custom_friends.setText(", ".join(str(x).strip() for x in raw_prefixes if str(x).strip()))
+            fuzzy_idx = self.combo_match_mode.findData("fuzzy")
+            if fuzzy_idx >= 0:
+                self.combo_match_mode.setCurrentIndex(fuzzy_idx)
+        self._sync_mode_fields()
 
     def _sync_mode_fields(self) -> None:
         mode = str(self.combo_mode.currentData() or "batch_single")
-        is_create = mode in ("batch_single", "single", "batch_cluster")
+        is_create = mode in ("batch_single", "single")
         is_single_named = mode in ("single", "single_transfer", "single_quit", "single_disband")
         is_transfer = "transfer" in mode
-        is_batch = mode.startswith("batch_") and mode != "batch_cluster"
+        is_batch = mode.startswith("batch_")
+        is_batch_manage = mode in ("batch_transfer", "batch_quit", "batch_disband")
+        fp_key = str(self.combo_friend_profile.currentData() or "")
+        is_friend_filter_editable = is_create and fp_key in ("custom_friends", "prefix_rule_friends")
+        enable_match_mode = (not is_create) or is_friend_filter_editable
 
-        self.combo_device.setEnabled(mode != "batch_cluster")
-        self.edit_group_prefix.setEnabled(not is_single_named)
-        self.edit_target_group.setEnabled(is_single_named)
-        self.spin_batch_count.setEnabled(mode == "batch_single")
-        self.spin_digits.setEnabled(mode == "batch_single")
-        self.spin_start_idx.setEnabled(is_batch)
-        self.spin_end_idx.setEnabled(mode in ("batch_transfer", "batch_quit", "batch_disband"))
-        self.combo_friend_profile.setEnabled(is_create)
-        self.spin_max_invite.setEnabled(is_create)
-        self.edit_transfer_to.setEnabled(is_transfer)
+        self.lbl_group_prefix.setText("群名关键词" if is_batch_manage else "群名前缀")
+        self.lbl_custom_friends.setText("好友前缀" if fp_key == "prefix_rule_friends" else "指定好友")
+
+        field_states: Tuple[Tuple[QWidget, QLabel, bool], ...] = (
+            (self.combo_device, self.lbl_group_device, True),
+            (self.combo_match_mode, self.lbl_match_mode, enable_match_mode),
+            (self.edit_group_prefix, self.lbl_group_prefix, not is_single_named),
+            (self.edit_target_group, self.lbl_single_name, is_single_named),
+            (self.spin_batch_count, self.lbl_batch_count, mode == "batch_single"),
+            (self.spin_digits, self.lbl_digits, mode == "batch_single"),
+            (self.spin_start_idx, self.lbl_start_idx, is_batch),
+            (self.spin_end_idx, self.lbl_end_idx, is_batch_manage),
+            (self.combo_friend_profile, self.lbl_friend_profile, is_create),
+            (self.edit_custom_friends, self.lbl_custom_friends, is_friend_filter_editable),
+            (self.spin_max_invite, self.lbl_max_invite, is_create),
+            (self.edit_transfer_to, self.lbl_transfer_to, is_transfer),
+        )
+        for widget, label, enabled in field_states:
+            widget.setEnabled(enabled)
+            label.setStyleSheet(
+                "color: #334155; font-size: 12px; font-weight: 700;"
+                if enabled
+                else "color: #a1aebf; font-size: 12px; font-weight: 500;"
+            )
 
     def reset_to_config(self) -> str:
         """重新读取 config/im_group_targets.yaml 并恢复全部群治理与好友池参数。"""
+        self.combo_match_mode.setCurrentIndex(0)
+        self.edit_custom_friends.clear()
         self.reload_presets()
         mode = str(self.combo_mode.currentData() or "")
         fp = str(self.combo_friend_profile.currentData() or "")
@@ -1431,6 +1514,7 @@ class ImGroupToolPanel(BaseStressToolPanel):
     def export_state(self) -> Dict[str, Any]:
         return {
             "mode": str(self.combo_mode.currentData() or "batch_single"),
+            "match_mode": str(self.combo_match_mode.currentData() or "fuzzy"),
             "group_prefix": self.edit_group_prefix.text(),
             "target_group_name": self.edit_target_group.text(),
             "batch_count": int(self.spin_batch_count.value()),
@@ -1438,6 +1522,7 @@ class ImGroupToolPanel(BaseStressToolPanel):
             "start_index": int(self.spin_start_idx.value()),
             "end_index": int(self.spin_end_idx.value()),
             "friend_profile": str(self.combo_friend_profile.currentData() or ""),
+            "custom_friends": self.edit_custom_friends.text(),
             "max_invite_count": int(self.spin_max_invite.value()),
             "transfer_owner_to": self.edit_transfer_to.text(),
         }
@@ -1449,10 +1534,18 @@ class ImGroupToolPanel(BaseStressToolPanel):
             m_idx = self.combo_mode.findData(str(state["mode"]))
             if m_idx >= 0:
                 self.combo_mode.setCurrentIndex(m_idx)
+        if "match_mode" in state:
+            mm_idx = self.combo_match_mode.findData(str(state["match_mode"]))
+            if mm_idx >= 0:
+                self.combo_match_mode.setCurrentIndex(mm_idx)
         if "friend_profile" in state:
             fp_idx = self.combo_friend_profile.findData(str(state["friend_profile"]))
             if fp_idx >= 0:
                 self.combo_friend_profile.setCurrentIndex(fp_idx)
+        if "custom_friends" in state:
+            saved_cf = str(state["custom_friends"])
+            if saved_cf.strip() or str(self.combo_friend_profile.currentData() or "") != "prefix_rule_friends":
+                self.edit_custom_friends.setText(saved_cf)
         if "group_prefix" in state:
             self.edit_group_prefix.setText(str(state["group_prefix"]))
         if "target_group_name" in state:
@@ -1483,7 +1576,9 @@ class ImGroupToolPanel(BaseStressToolPanel):
 
     def on_discover_result(self, snap: Dict[str, Any]) -> Tuple[str, str, str]:
         online_list: List[str] = snap.get("online_devices") or []
-        devices_info: List[Dict[str, Any]] = snap.get("devices") or []
+        devices_info: List[Dict[str, Any]] = [
+            info for info in (snap.get("devices") or []) if info.get("online", True)
+        ]
         groups_cnt = int(snap.get("groups_count", 0))
         groups_preview: List[str] = [str(g.get("name", "")) for g in (snap.get("groups_preview") or [])[:6]]
 
@@ -1494,23 +1589,25 @@ class ImGroupToolPanel(BaseStressToolPanel):
         self.combo_device.clear()
         for info in devices_info:
             dev_id = str(info.get("device_id", ""))
-            tag = "在线" if info.get("online") else "离线"
+            if not dev_id:
+                continue
             user_name = str(info.get("sender_name") or "")
-            label = f"{dev_id} ({user_name} · {tag})" if user_name else f"{dev_id} ({tag})"
+            label = f"{dev_id} ({user_name} · 在线)" if user_name else f"{dev_id} (在线)"
             self.combo_device.addItem(label, dev_id)
-        preferred_dev = prev_dev if (prev_dev and (not online_set or prev_dev in online_set)) else (discovery_dev or prev_dev)
-        if preferred_dev:
+        if not devices_info:
+            self.combo_device.setEditText("")
+        else:
+            preferred_dev = prev_dev if (prev_dev and prev_dev in online_set) else (discovery_dev or online_list[0])
             idx = self.combo_device.findData(preferred_dev)
-            if idx >= 0:
-                self.combo_device.setCurrentIndex(idx)
+            self.combo_device.setCurrentIndex(idx if idx >= 0 else 0)
 
         self.lbl_group_preview.setText(
             f"当前设备已发现 {groups_cnt} 个本地群聊："
             + ("、".join(groups_preview) + (f" 等 {groups_cnt} 个" if groups_cnt > len(groups_preview) else "") if groups_preview else "暂无")
         )
-        self._append_log(f"🔍 群拓扑探测完成：在线设备 {len(online_list)} 台，本地发现 {groups_cnt} 个群聊。")
+        self._append_log(f"🔍 群拓扑探测完成：实时在线设备 {len(online_list)} 台，本地发现 {groups_cnt} 个群聊。")
         return (
-            f"{len(online_list)} / {max(len(devices_info), len(online_list))} 台在线",
+            f"{len(online_list)} 台在线",
             "在线 ADB: " + (", ".join(online_list[:3]) if online_list else "无在线设备"),
             "#059669" if online_list else "#dc2626",
         )
@@ -1527,8 +1624,15 @@ class ImGroupToolPanel(BaseStressToolPanel):
             show_app_message(self, "warning", "缺少接收人", "转让群主模式下必须填写接收方昵称 / 手机号 / open_id。")
             return None
 
+        fp_val = str(self.combo_friend_profile.currentData() or "a0110_selected_friends")
+        custom_friends_text = self.edit_custom_friends.text().strip()
+        if mode in ("batch_single", "single") and fp_val == "custom_friends" and not custom_friends_text:
+            show_app_message(self, "warning", "缺少指定好友", "手动指定好友建群模式下，请填写至少一个好友昵称、备注或手机号。")
+            return None
+
         return {
             "mode": mode,
+            "match_mode": str(self.combo_match_mode.currentData() or "fuzzy"),
             "device_id": selected_dev,
             "group_prefix": self.edit_group_prefix.text().strip() or "测试群",
             "target_group_name": self.edit_target_group.text().strip(),
@@ -1536,7 +1640,8 @@ class ImGroupToolPanel(BaseStressToolPanel):
             "digits_padding": int(self.spin_digits.value()),
             "start_index": int(self.spin_start_idx.value()) or None,
             "end_index": int(self.spin_end_idx.value()) or None,
-            "friend_profile": str(self.combo_friend_profile.currentData() or "a0110_selected_friends"),
+            "friend_profile": fp_val,
+            "custom_friends": custom_friends_text,
             "max_invite_count": int(self.spin_max_invite.value()),
             "transfer_owner_to": self.edit_transfer_to.text().strip(),
         }

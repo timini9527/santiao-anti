@@ -374,6 +374,8 @@ class ApiPage(QWidget):
         self._stdout_buf: str = ""
         self._discover_buf: str = ""
         self._temp_task_file: Optional[str] = None
+        self._temp_discover_file: Optional[str] = None
+        self._discover_launch_label: str = ""
         self._active_tool_index: int = 0
         self._running_tool_index: Optional[int] = None
         self._discover_tool_index: Optional[int] = None
@@ -1410,29 +1412,43 @@ class ApiPage(QWidget):
         root = SmartPathResolver.get_project_root()
         return root if root and os.path.isdir(root) else _PROJECT_ROOT
 
+    @staticmethod
+    def _prefer_console_python(py_exe: str) -> str:
+        """Windows 下若定位到无控制台 pythonw.exe，优先替换为同级 python.exe 保障子进程管道输出完整。"""
+        if sys.platform == "win32" and os.path.basename(py_exe).lower() == "pythonw.exe":
+            console_py = os.path.join(os.path.dirname(py_exe), "python.exe")
+            if os.path.isfile(console_py):
+                return console_py
+        return py_exe
+
     def _resolve_python_executable(self) -> Optional[str]:
         """定位可用 Python 解释器（严格调用 SmartPathResolver.discover_python_runtime）。"""
         if not getattr(sys, "frozen", False) and sys.executable and os.path.isfile(sys.executable):
-            return sys.executable
+            return self._prefer_console_python(sys.executable)
         try:
             rt = SmartPathResolver.discover_python_runtime()
             py_exe = rt.get("executable") if isinstance(rt, dict) else None
             if py_exe and os.path.isfile(py_exe):
-                return py_exe
+                return self._prefer_console_python(py_exe)
         except Exception:
             pass
         for cmd in ("python", "python3"):
             found = shutil.which(cmd)
             if found and os.path.isfile(found) and "windowsapps" not in found.lower():
-                return found
+                return self._prefer_console_python(found)
         return None
 
     def _resolve_script_path(self, rel_path: str) -> str:
         return os.path.join(self._get_workspace_root(), rel_path)
 
     def _build_tool_launch_cmd(self, script_path: str, script_args: List[str]) -> Optional[Tuple[str, List[str]]]:
-        """组装工具子进程启动命令：冻结打包态走内置 --internal-tool 自举，源码态走本地 Python。"""
+        """组装工具子进程启动命令：仅当冻结主程序内置 --internal-tool 时走自举，旧打包 exe 热加载源码时自动回退本机 Python。"""
         if getattr(sys, "frozen", False):
+            if getattr(sys, "_SANTIAO_SUPPORTS_INTERNAL_TOOL", False):
+                return sys.executable, ["--internal-tool", script_path, *script_args]
+            py_exe = self._resolve_python_executable()
+            if py_exe:
+                return py_exe, ["-u", script_path, *script_args]
             return sys.executable, ["--internal-tool", script_path, *script_args]
         py_exe = self._resolve_python_executable()
         if not py_exe:
@@ -1448,8 +1464,8 @@ class ApiPage(QWidget):
         old_pp = env.value("PYTHONPATH", "")
         env.insert("PYTHONPATH", f"{ws_root}{os.pathsep}{old_pp}" if old_pp else ws_root)
 
-        # 将内置 bin/ (含 macOS .app/Contents/Resources/bin/adb) 与常见工具目录前置注入 PATH，
-        # 避免 macOS GUI .app 启动时默认 PATH 缺失 adb 导致探测与压测脚本找不到 adb
+        # 冻结态（macOS .app / Windows .exe）将内置 bin/ (adb) 前置注入 PATH；
+        # 源码态仅追加至 PATH 末尾兜底，避免与本机正在运行的 Android SDK adb 版本互杀重启守护进程
         extra_path_dirs: List[str] = []
         ws_bin = os.path.join(ws_root, "bin")
         if os.path.isdir(ws_bin):
@@ -1469,13 +1485,25 @@ class ApiPage(QWidget):
                     extra_path_dirs.append(posix_bin)
         if extra_path_dirs:
             old_path = env.value("PATH", "")
-            prefix = os.pathsep.join(extra_path_dirs)
-            env.insert("PATH", f"{prefix}{os.pathsep}{old_path}" if old_path else prefix)
+            extra_str = os.pathsep.join(extra_path_dirs)
+            if getattr(sys, "frozen", False):
+                env.insert("PATH", f"{extra_str}{os.pathsep}{old_path}" if old_path else extra_str)
+            else:
+                env.insert("PATH", f"{old_path}{os.pathsep}{extra_str}" if old_path else extra_str)
         return env
 
     # ------------------------------------------------------------------
     # 设备与目标探测
     # ------------------------------------------------------------------
+    def _cleanup_temp_discover_file(self) -> None:
+        if self._temp_discover_file:
+            try:
+                if os.path.isfile(self._temp_discover_file):
+                    os.remove(self._temp_discover_file)
+            except Exception:
+                pass
+            self._temp_discover_file = None
+
     def _discover_active_tool(self) -> None:
         if self._discover_process is not None and self._discover_process.state() != QProcess.ProcessState.NotRunning:
             return
@@ -1484,8 +1512,20 @@ class ApiPage(QWidget):
         if not os.path.isfile(script_path):
             show_app_message(self, "error", "缺少执行脚本", f"未找到 {script_path}")
             return
-        launch_cmd = self._build_tool_launch_cmd(script_path, panel.build_discover_args())
+
+        self._cleanup_temp_discover_file()
+        discover_args = list(panel.build_discover_args())
+        try:
+            fd, tmp_discover_path = tempfile.mkstemp(prefix=f"st_discover_{panel.tool_id}_", suffix=".json")
+            os.close(fd)
+            self._temp_discover_file = tmp_discover_path
+            discover_args.extend(["--discover-out", tmp_discover_path])
+        except Exception:
+            self._temp_discover_file = None
+
+        launch_cmd = self._build_tool_launch_cmd(script_path, discover_args)
         if not launch_cmd:
+            self._cleanup_temp_discover_file()
             show_app_message(self, "warning", "未找到 Python 解释器", "无法定位可用的 Python 环境，请先在【环境诊断】页面检查。")
             return
 
@@ -1507,6 +1547,7 @@ class ApiPage(QWidget):
         self._discover_process = proc
 
         prog, args = launch_cmd
+        self._discover_launch_label = os.path.basename(prog)
         proc.start(prog, args)
 
     def _on_discover_output(self) -> None:
@@ -1515,7 +1556,11 @@ class ApiPage(QWidget):
         chunk = bytes(self._discover_process.readAllStandardOutput()).decode("utf-8", errors="replace")
         self._discover_buf += chunk
 
-    def _on_discover_finished(self, _exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
+    def _on_discover_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
+        # 进程结束时强制排空管道中可能尚未触发 readyRead 的尾部字节，避免单行快退出丢快照
+        self._on_discover_output()
+        proc_err = self._discover_process.errorString() if self._discover_process is not None else ""
+
         panel_idx = self._discover_tool_index if self._discover_tool_index is not None else self._active_tool_index
         panel = self._tool_panels[panel_idx]
         if self._discover_spinner is not None:
@@ -1524,19 +1569,41 @@ class ApiPage(QWidget):
         self.btn_discover.setText(self._active_panel().discover_button_text)
 
         snap: Optional[Dict[str, Any]] = None
-        for line in self._discover_buf.splitlines():
-            s = line.strip()
-            if s.startswith(_DISCOVER_LINE_PREFIX):
-                try:
-                    snap = json.loads(s[len(_DISCOVER_LINE_PREFIX):])
-                except Exception:
-                    snap = None
+        # 优先读取原子落盘的快照文件（免疫 Windows GUI 子系统无控制台 stdout 吞输出），再兜底解析 stdout 协议行
+        if self._temp_discover_file and os.path.isfile(self._temp_discover_file):
+            try:
+                with open(self._temp_discover_file, "r", encoding="utf-8") as fh:
+                    raw_file = fh.read().strip()
+                if raw_file:
+                    parsed = json.loads(raw_file)
+                    if isinstance(parsed, dict):
+                        snap = parsed
+            except Exception:
+                snap = None
+        self._cleanup_temp_discover_file()
+
+        if snap is None:
+            for line in self._discover_buf.splitlines():
+                s = line.strip()
+                if s.startswith(_DISCOVER_LINE_PREFIX):
+                    try:
+                        parsed = json.loads(s[len(_DISCOVER_LINE_PREFIX):])
+                        if isinstance(parsed, dict):
+                            snap = parsed
+                    except Exception:
+                        snap = None
 
         if snap is None:
             self.kpi_devices.set_metric("探测失败", "未获取设备快照", "#dc2626")
-            self._append_log("⚠️ 设备与目标探测未返回有效快照，请确认 ADB 正常连接。")
+            runner_tag = f", runner={self._discover_launch_label}" if self._discover_launch_label else ""
+            err_detail = (
+                f" (exit_code={exit_code}, status={exit_status.name}{runner_tag}"
+                + (f", err={proc_err}" if proc_err and proc_err != "Unknown error" else "")
+                + ")"
+            )
+            self._append_log(f"⚠️ 设备与目标探测未返回有效快照{err_detail}，请确认 ADB 正常连接。")
             if self._discover_buf.strip():
-                self._append_log(self._discover_buf.strip()[-400:])
+                self._append_log(self._discover_buf.strip()[-600:])
         else:
             val, sub, color = panel.on_discover_result(snap)
             self.kpi_devices.set_metric(val, sub, color)
@@ -1714,6 +1781,7 @@ class ApiPage(QWidget):
             self.tps_chart.push_point(tps)
 
     def _on_process_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
+        self._on_process_output()
         if self._stdout_buf.strip():
             for remain in self._stdout_buf.splitlines():
                 self._handle_output_line(remain.rstrip("\r"))
@@ -2021,3 +2089,4 @@ class ApiPage(QWidget):
                     proc.waitForFinished(800)
             setattr(self, proc_attr, None)
         self._cleanup_temp_task_file()
+        self._cleanup_temp_discover_file()

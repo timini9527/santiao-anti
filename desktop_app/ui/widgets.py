@@ -868,6 +868,59 @@ def create_console_header(
     return header_card, status_pill
 
 
+_TRACKED_POPUP_COMBOS: "weakref.WeakSet[QComboBox]" = weakref.WeakSet()
+_TRACKED_POPUP_MENUS: "weakref.WeakSet[QMenu]" = weakref.WeakSet()
+_POPUP_APP_GUARD_INSTALLED: bool = False
+
+
+def _on_app_state_changed_dismiss_popups(state: Qt.ApplicationState) -> None:
+    """应用失焦/切换到其他软件时立即收起所有展开的下拉框与浮层菜单，杜绝弹窗浮在其他软件顶部。"""
+    if state == Qt.ApplicationState.ApplicationActive:
+        return
+    for combo in list(_TRACKED_POPUP_COMBOS):
+        try:
+            view = combo.view()
+            if view is not None and view.isVisible():
+                combo.hidePopup()
+        except RuntimeError:
+            pass
+    for menu in list(_TRACKED_POPUP_MENUS):
+        try:
+            if menu.isVisible():
+                menu.close()
+        except RuntimeError:
+            pass
+
+
+def _ensure_popup_app_guard() -> None:
+    """为全局 QApplication 注册一次失焦收起监听，兼容全部窗口切换与多屏点击场景。"""
+    global _POPUP_APP_GUARD_INSTALLED
+    if _POPUP_APP_GUARD_INSTALLED:
+        return
+    app = QApplication.instance()
+    if app is not None:
+        app.applicationStateChanged.connect(_on_app_state_changed_dismiss_popups)
+        _POPUP_APP_GUARD_INSTALLED = True
+
+
+class _ComboPopupDeactivateFilter(QObject):
+    """监听下拉框浮层失焦事件，窗口切换或应用失活时立刻隐藏下拉层。"""
+
+    def __init__(self, combo: QComboBox, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self._combo_ref = weakref.ref(combo)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.ApplicationDeactivate):
+            combo = self._combo_ref()
+            if combo is not None:
+                try:
+                    combo.hidePopup()
+                except RuntimeError:
+                    pass
+        return super().eventFilter(watched, event)
+
+
 class _ComboPopupItemDelegate(QStyledItemDelegate):
     """下拉列表稳定行高委托：防止 Qt6 在父级 QSS 重新生效后按裸字体高度排布导致选项重叠截断"""
 
@@ -906,6 +959,12 @@ def apply_translucent_combo_popup(
         )
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         popup.setStyleSheet("background: transparent; border: none;")
+        deactivate_filter = _ComboPopupDeactivateFilter(combo, parent=popup)
+        popup.installEventFilter(deactivate_filter)
+        setattr(popup, "_santiao_deactivate_filter", deactivate_filter)
+
+    _ensure_popup_app_guard()
+    _TRACKED_POPUP_COMBOS.add(combo)
 
     if list_view.viewport() is not None:
         list_view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -952,6 +1011,8 @@ def apply_translucent_menu_style(
         | Qt.WindowType.FramelessWindowHint
         | Qt.WindowType.NoDropShadowWindowHint
     )
+    _ensure_popup_app_guard()
+    _TRACKED_POPUP_MENUS.add(menu)
     menu.setStyleSheet(f"""
         QMenu {{
             background-color: rgba(255, 255, 255, 226);

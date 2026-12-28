@@ -2703,11 +2703,11 @@ _SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
 
 
 def _emit_structured_event(prefix: str, payload: Dict[str, Any]) -> None:
-    """向标准输出发射结构化 JSON 协议行（供桌面端实时更新 KPI 与设备清单）。"""
+    """向标准输出发射结构化 JSON 协议行（纯 ASCII 转义传输，彻底免疫 Windows 管道编码与孤立代理字符异常）。"""
     try:
-        print(f"{prefix}{json.dumps(payload, ensure_ascii=False)}", flush=True)
-    except Exception:
-        pass
+        print(f"{prefix}{json.dumps(payload, ensure_ascii=True)}", flush=True)
+    except Exception as exc:
+        print(f"⚠️ [协议事件发射异常] {prefix}: {exc}", file=sys.stderr, flush=True)
 
 
 def _discover_snapshot_json(
@@ -2715,43 +2715,43 @@ def _discover_snapshot_json(
     profile_overrides: Optional[Dict[str, Any]] = None,
     device_id: str = "",
 ) -> Dict[str, Any]:
-    """扫描当前在线 ADB 设备与指定场景下的目标会话，返回供桌面端消费的结构化快照。"""
-    online = sorted(SessionTargetManager._get_online_adb_devices())
+    """实时扫描当前真正处于 ADB 在线状态的设备与目标会话（严禁混入未连接的固定离线模拟器）。"""
+    online = sorted(
+        SessionTargetManager._get_online_adb_devices(),
+        key=lambda d: (d.startswith("emulator-") or d.startswith("127.0.0.1:"), d),
+    )
     req_dev = device_id.strip()
-    if req_dev and (not online or req_dev in online):
+    if req_dev and req_dev in online:
         discovery_dev = req_dev
     elif online:
         discovery_dev = online[0]
         if req_dev:
             print(f"🔀 [设备探测] 所选设备 {req_dev} 当前不在线，已自动切换至在线设备 {discovery_dev} 同步会话")
     else:
-        discovery_dev = req_dev or "emulator-5562"
-    dev_cfgs, targets, shard_groups = SessionTargetManager.load_cluster_targets(
-        discovery_device_id=discovery_dev,
-        profile_override=profile_name or None,
-        profile_overrides=profile_overrides,
-    )
-    online_set = set(online)
-    known_ids = {d.device_id for d in dev_cfgs}
+        discovery_dev = ""
+
+    dev_cfg_map: Dict[str, DeviceAccountConfig] = {}
+    targets: List[SessionTarget] = []
+    shard_groups = False
+    if discovery_dev:
+        dev_cfgs, targets, shard_groups = SessionTargetManager.load_cluster_targets(
+            discovery_device_id=discovery_dev,
+            profile_override=profile_name or None,
+            profile_overrides=profile_overrides,
+        )
+        dev_cfg_map = {d.device_id: d for d in dev_cfgs}
+
     devices_info: List[Dict[str, Any]] = []
-    for d in dev_cfgs:
+    for dev_id in online:
+        live = SessionTargetManager.discover_current_user_from_sqlite(dev_id)
+        cfg_d = dev_cfg_map.get(dev_id)
         devices_info.append({
-            "device_id": d.device_id,
-            "sender_cust_id": d.sender_cust_id,
-            "sender_name": d.sender_name,
-            "online": d.device_id in online_set,
-            "dedicated_group": d.dedicated_group.name if d.dedicated_group else "",
+            "device_id": dev_id,
+            "sender_cust_id": (live[0] if live else (cfg_d.sender_cust_id if cfg_d else "")),
+            "sender_name": (live[1] if live else (cfg_d.sender_name if cfg_d else "")),
+            "online": True,
+            "dedicated_group": cfg_d.dedicated_group.name if (cfg_d and cfg_d.dedicated_group) else "",
         })
-    for extra_dev in online:
-        if extra_dev not in known_ids:
-            live = SessionTargetManager.discover_current_user_from_sqlite(extra_dev)
-            devices_info.append({
-                "device_id": extra_dev,
-                "sender_cust_id": live[0] if live else "",
-                "sender_name": live[1] if live else extra_dev,
-                "online": True,
-                "dedicated_group": "",
-            })
     return {
         "online_devices": online,
         "discovery_device": discovery_dev,
@@ -3187,6 +3187,7 @@ async def _run_cli_task(task_cfg: Dict[str, Any]) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="三条 IM 协议发消息与高并发压测引擎")
     parser.add_argument("--discover-json", action="store_true", help="探测在线设备与场景目标会话并输出 JSON")
+    parser.add_argument("--discover-out", type=str, default="", help="将探测快照 JSON 额外写入指定文件路径")
     parser.add_argument("--device", type=str, default="", help="指定探测或执行的目标设备 UDID")
     parser.add_argument("--profile", type=str, default="", help="指定 im_targets.yaml 中的场景名")
     parser.add_argument("--profile-overrides-json", type=str, default="", help="运行期临时覆盖场景策略的 JSON 字符串")
@@ -3207,6 +3208,11 @@ if __name__ == "__main__":
             profile_overrides=ov_dict,
             device_id=cli_args.device,
         )
+        if cli_args.discover_out:
+            try:
+                Path(cli_args.discover_out).write_text(json.dumps(snap, ensure_ascii=True), encoding="utf-8")
+            except Exception:
+                pass
         _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
         sys.exit(0)
 

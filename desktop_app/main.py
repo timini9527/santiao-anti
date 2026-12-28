@@ -125,6 +125,9 @@ if "--internal-tidevice" in sys.argv:
         traceback.print_exc()
         sys.exit(1)
 
+# 标记当前主程序二进制已内置 --internal-tool 自举入口，供冻结态工具面板按能力路由
+setattr(sys, "_SANTIAO_SUPPORTS_INTERNAL_TOOL", True)
+
 # 内置独立工具脚本自举模式：供 macOS .app / Windows .exe 冻结态免外部 Python 直接运行 tools/*.py
 if "--internal-tool" in sys.argv:
     _idx = sys.argv.index("--internal-tool")
@@ -191,6 +194,13 @@ if "--internal-tool" in sys.argv:
         import traceback
         traceback.print_exc()
         sys.exit(1)
+    finally:
+        for _stream in (sys.stdout, sys.stderr):
+            try:
+                if _stream is not None:
+                    _stream.flush()
+            except Exception:
+                pass
     sys.exit(0)
 
 # 内置 iOS WDA 守护进程自举模式：一键启动真机 WDA 与 8100 端口转发

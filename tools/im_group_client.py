@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -660,9 +661,95 @@ class IMGroupClient:
 
     PACKAGE_NAME: str = "com.santiaotalk.im"
 
+    # 服务端单成员风控/状态受限报错关键词（命中后自动识别对应好友并剔除重试，避免整批建群/补邀失败）
+    _MEMBER_RESTRICTION_KEYWORDS: Tuple[str, ...] = (
+        "未进行强实名认证",
+        "未实名认证",
+        "未完成实名认证",
+        "实名认证",
+        "已注销",
+        "已封禁",
+        "被封禁",
+        "被禁用",
+        "账号异常",
+        "黑名单",
+        "拒绝加入",
+        "无法进行该操作",
+    )
+
     def __init__(self, device_id: str = "emulator-5562") -> None:
         self.device_id: str = device_id
         self._bridge: Optional[GroupRuntimeBridge] = None
+        # 本次运行会话内已触发服务端风控拦截的好友 CustID 集合（如未强实名账号），后续建群与补邀自动跳过
+        self._blocked_member_ids: Set[str] = set()
+        self._blocked_member_reasons: Dict[str, str] = {}
+
+    @classmethod
+    def _extract_callback_message(cls, cb_info: str) -> str:
+        """从 STResult(success=false, code=..., message=..., data=...) 回调文本中提取核心错误文案。"""
+        if not cb_info:
+            return ""
+        m = re.search(r"message=(.*?)(?:,\s*data=|\)$)", cb_info)
+        return (m.group(1) if m else cb_info).strip()
+
+    @classmethod
+    def _extract_blocked_members_from_callback(
+        cls,
+        cb_info: str,
+        candidates: List[Dict[str, str]],
+        aliases_by_cust_id: Optional[Dict[str, Tuple[str, ...]]] = None,
+    ) -> Tuple[List[Dict[str, str]], str]:
+        """识别服务端 STResult 错误中点名拦截的受限好友（如未强实名认证），返回 (命中成员列表, 错误文案)。"""
+        msg = cls._extract_callback_message(cb_info)
+        if not msg or not any(kw in msg for kw in cls._MEMBER_RESTRICTION_KEYWORDS):
+            return [], msg
+
+        # 优先提取关键词前缀中的精确称呼（例如 "测试201 未进行强实名认证，无法进行该操作" -> "测试201"）
+        prefix_tokens: Set[str] = set()
+        for kw in cls._MEMBER_RESTRICTION_KEYWORDS:
+            if kw in msg:
+                head = msg.split(kw, 1)[0].strip(" ：:，,、[]【】()（）\"'")
+                if head:
+                    prefix_tokens.add(head)
+                    for seg in re.split(r"[,，、;；\s]+", head):
+                        if seg.strip():
+                            prefix_tokens.add(seg.strip())
+
+        matched: List[Dict[str, str]] = []
+        matched_ids: Set[str] = set()
+
+        # 1. 精确匹配前缀提取出的昵称/备注名
+        if prefix_tokens:
+            for m in candidates:
+                cid = m["cust_id"]
+                names = set(aliases_by_cust_id.get(cid, ()) if aliases_by_cust_id else ())
+                names.add(m.get("name", ""))
+                if any(n and n in prefix_tokens for n in names):
+                    if cid not in matched_ids:
+                        matched.append(m)
+                        matched_ids.add(cid)
+
+        # 2. 若未能按前缀精确切分（例如昵称含空格或特殊符号），按别名长度倒序在错误文案中子串匹配
+        if not matched:
+            scored: List[Tuple[int, Dict[str, str]]] = []
+            for m in candidates:
+                cid = m["cust_id"]
+                names = set(aliases_by_cust_id.get(cid, ()) if aliases_by_cust_id else ())
+                names.add(m.get("name", ""))
+                best_len = 0
+                for n in names:
+                    if n and len(n) >= 2 and n in msg:
+                        best_len = max(best_len, len(n))
+                if best_len > 0:
+                    scored.append((best_len, m))
+            if scored:
+                max_len = max(s[0] for s in scored)
+                for slen, m in scored:
+                    if slen == max_len and m["cust_id"] not in matched_ids:
+                        matched.append(m)
+                        matched_ids.add(m["cust_id"])
+
+        return matched, msg
 
     def _get_bridge(self) -> GroupRuntimeBridge:
         if self._bridge is None:
@@ -825,8 +912,10 @@ class IMGroupClient:
         prefixes_or_names: Optional[List[str]] = None,
         max_count: int = 100,
         exclude_cust_id: Optional[str] = None,
+        match_mode: str = "fuzzy",
+        auto_fill_min: bool = True,
     ) -> List[Dict[str, str]]:
-        """从本地好友库中按前缀或名称列表筛选目标好友。"""
+        """从本地好友库中按昵称/备注/手机号/CustID 筛选目标好友（支持 fuzzy 模糊匹配 / exact 精确匹配）。"""
         all_friends = [
             f for f in self.get_local_friends()
             if not exclude_cust_id or f["cust_id"] != exclude_cust_id
@@ -834,35 +923,50 @@ class IMGroupClient:
         if not all_friends:
             return []
 
-        if not prefixes_or_names:
+        cleaned_patterns = [str(p).strip() for p in (prefixes_or_names or []) if str(p).strip()]
+        if not cleaned_patterns:
             return all_friends[:max_count]
 
+        mode = (match_mode or "fuzzy").strip().lower()
         matched: List[Dict[str, str]] = []
         seen_ids: Set[str] = set()
+        unmatched_patterns: List[str] = []
 
-        for pattern in prefixes_or_names:
+        for pattern in cleaned_patterns:
+            pat_lower = pattern.lower()
+            hit_this_pattern = False
             for f in all_friends:
                 if f["cust_id"] in seen_ids:
                     continue
-                uname = f["username"]
-                disp = f["display_name"]
-                mobile = f["mobile"]
-                remark = f["remark_name"]
-                if (
-                    disp.startswith(pattern)
-                    or uname.startswith(pattern)
-                    or mobile.startswith(pattern)
-                    or remark.startswith(pattern)
-                    or pattern in disp
-                    or pattern in uname
-                ):
+                fields = (
+                    f.get("display_name", ""),
+                    f.get("remark_name", ""),
+                    f.get("username", ""),
+                    f.get("mobile", ""),
+                    f.get("cust_id", ""),
+                )
+                if mode == "exact":
+                    is_hit = any(val and val.lower() == pat_lower for val in fields)
+                else:
+                    is_hit = any(val and pat_lower in val.lower() for val in fields)
+                if is_hit:
                     matched.append(f)
                     seen_ids.add(f["cust_id"])
+                    hit_this_pattern = True
                     if len(matched) >= max_count:
                         return matched
+            if not hit_this_pattern:
+                unmatched_patterns.append(pattern)
 
-        # 若白名单匹配不足 2 人，从其余有效好友自动补齐，确保达到建群门槛
-        if len(matched) < 2:
+        if unmatched_patterns:
+            mode_label = "精确匹配" if mode == "exact" else "模糊匹配"
+            print(
+                f"[{self.device_id}] ⚠️ 按【{mode_label}】未在当前好友表中找到以下 {len(unmatched_patterns)} 项: "
+                f"{', '.join(unmatched_patterns[:10])}{'...' if len(unmatched_patterns) > 10 else ''}"
+            )
+
+        # 仅非手动指定模式下，匹配不足 2 人时自动补齐其余有效好友
+        if auto_fill_min and len(matched) < 2:
             for f in all_friends:
                 if f["cust_id"] not in seen_ids:
                     matched.append(f)
@@ -1035,13 +1139,18 @@ class IMGroupClient:
         members: List[Dict[str, str]],
         batch_size: int = 30,
         interval: float = 0.35,
+        aliases_by_cust_id: Optional[Dict[str, Tuple[str, ...]]] = None,
     ) -> Tuple[int, int]:
-        """自动分批追加邀请好友进群；遇服务端单次人数限制自动折半拆分重试。
+        """自动分批追加邀请好友进群；遇单批人数限制自动折半，遇未强实名等受限好友自动剔除重试。
 
         Returns:
             Tuple[int, int]: (成功入群人数, 失败人数)
         """
         if not members:
+            return 0, 0
+
+        pending = [m for m in members if m["cust_id"] not in self._blocked_member_ids]
+        if not pending:
             return 0, 0
 
         bridge = self._get_bridge()
@@ -1050,25 +1159,27 @@ class IMGroupClient:
         total_fail = 0
         idx = 0
         batch_idx = 0
-        total = len(members)
 
-        while idx < total:
-            chunk = members[idx : idx + step]
+        while idx < len(pending):
+            chunk = [m for m in pending[idx : idx + step] if m["cust_id"] not in self._blocked_member_ids]
+            if not chunk:
+                idx += step
+                continue
             batch_idx += 1
             res = bridge.add_group_members_fast(group_id=group_id, members=chunk)
             if not res.get("success"):
                 print(f"[{self.device_id}] ❌ 第 {batch_idx} 批补邀 RPC 投递失败 ({len(chunk)} 人): {res.get('message')}")
                 total_fail += len(chunk)
-                idx += len(chunk)
+                idx += step
                 continue
 
             cb = bridge.wait_last_callback(timeout=8.0) or ""
             if "success=true" in cb:
                 total_ok += len(chunk)
-                idx += len(chunk)
+                idx += step
                 print(
                     f"[{self.device_id}] ➕ 第 {batch_idx} 批补邀成功: +{len(chunk)} 人 "
-                    f"(累计补邀 {total_ok}/{total})"
+                    f"(累计补邀 {total_ok}/{len(pending)})"
                 )
             elif "一次性邀请人数过多" in cb and len(chunk) > 1:
                 step = max(1, len(chunk) // 2)
@@ -1078,14 +1189,30 @@ class IMGroupClient:
                 )
                 continue
             else:
+                blocked_hit, err_msg = self._extract_blocked_members_from_callback(
+                    cb, chunk, aliases_by_cust_id=aliases_by_cust_id
+                )
+                if blocked_hit:
+                    blocked_ids = {m["cust_id"] for m in blocked_hit}
+                    for bm in blocked_hit:
+                        self._blocked_member_ids.add(bm["cust_id"])
+                        self._blocked_member_reasons[bm["cust_id"]] = err_msg
+                    names_str = "、".join(f"【{bm['name']}】" for bm in blocked_hit)
+                    print(
+                        f"[{self.device_id}] 🛡️ 补邀自动过滤受限/未实名好友 {names_str} ({err_msg})，"
+                        f"已踢出后续拉人名单并立即重试本批剩余好友..."
+                    )
+                    pending = pending[:idx] + [m for m in pending[idx:] if m["cust_id"] not in blocked_ids]
+                    continue
+
                 print(
                     f"[{self.device_id}] ⚠️ 第 {batch_idx} 批补邀异常 ({len(chunk)} 人): "
                     f"{cb or '未收到协程回调'}"
                 )
                 total_fail += len(chunk)
-                idx += len(chunk)
+                idx += step
 
-            if idx < total and interval > 0:
+            if idx < len(pending) and interval > 0:
                 time.sleep(interval)
 
         return total_ok, total_fail
@@ -1098,6 +1225,8 @@ class IMGroupClient:
         timeout: float = 20.0,
         friend_profile: Optional[str] = None,
         invite_batch_size: Optional[int] = None,
+        friend_match_mode: str = "fuzzy",
+        strict_custom_friends: bool = False,
     ) -> Optional[GroupMetadata]:
         """在当前设备上极速创建群聊：超单次上限时自动「首批建群 + 分批补邀入群」。
 
@@ -1125,12 +1254,14 @@ class IMGroupClient:
         existing_groups = {g.chat_id: g for g in self.discover_groups(limit=100)}
         existing_group_nos = self._list_group_table_ids()
 
-        # 3. 优先从 config/im_group_targets.yaml 装载目标好友，显式传 prefixes 时按前缀过滤
+        # 3. 优先从 config/im_group_targets.yaml 装载目标好友，显式传 prefixes 时按模糊/精确匹配筛选
         if target_friend_prefixes:
             target_friends = self.filter_target_friends(
                 prefixes_or_names=target_friend_prefixes,
                 max_count=max_select_count or 100,
                 exclude_cust_id=creator["cust_id"],
+                match_mode=friend_match_mode,
+                auto_fill_min=not strict_custom_friends,
             )
         else:
             target_friends = self.resolve_configured_friends(
@@ -1138,8 +1269,16 @@ class IMGroupClient:
                 max_count=max_select_count,
                 exclude_cust_id=creator["cust_id"],
             )
+        if self._blocked_member_ids:
+            skipped_blocked = [f for f in target_friends if f["cust_id"] in self._blocked_member_ids]
+            target_friends = [f for f in target_friends if f["cust_id"] not in self._blocked_member_ids]
+            if skipped_blocked:
+                skipped_names_str = "、".join(f"【{f['display_name']}】" for f in skipped_blocked[:8])
+                suffix = f" 等 {len(skipped_blocked)} 人" if len(skipped_blocked) > 8 else ""
+                print(f"[{self.device_id}] 🛡️ 已自动跳过本轮已识别的未实名/受限好友: {skipped_names_str}{suffix}")
+
         if not target_friends:
-            print(f"[{self.device_id}] ❌ 未在本地数据库中检索到有效好友，建群终止")
+            print(f"[{self.device_id}] ❌ 过滤受限/未实名好友后已无可用好友，建群终止")
             return None
 
         print(f"[{self.device_id}] 👥 成功装载 {len(target_friends)} 位目标好友 (免 UI 滑动，直接从底库抽取):")
@@ -1150,6 +1289,12 @@ class IMGroupClient:
                 print(f"   ... 已省略中间 {len(target_friends) - 15} 位好友明细 ...")
 
         # 4. 构造受邀成员参数数组，并按单批上限拆分首批建群与后续补邀队列
+        aliases_by_cust_id: Dict[str, Tuple[str, ...]] = {
+            f["cust_id"]: tuple(
+                v for v in (f.get("display_name", ""), f.get("username", ""), f.get("remark_name", ""), f.get("mobile", "")) if v
+            )
+            for f in target_friends
+        }
         members_payload = [
             {
                 "open_id": f["open_id"],
@@ -1163,13 +1308,17 @@ class IMGroupClient:
             invite_batch_size = int((cfg.get("group_task") or {}).get("invite_batch_size", 30))
         batch_limit = max(2, int(invite_batch_size))
 
-        # 5. 通过运行时协议桥建群（若首批人数触发后端上限，自动折半缩容重发建群）
+        # 5. 通过运行时协议桥建群（若首批人数超上限自动折半；若命中未强实名等受限好友自动剔除并重试）
         bridge = self._get_bridge()
         t_start = time.time()
         new_group: Optional[GroupMetadata] = None
         first_batch_count = min(len(members_payload), batch_limit)
 
         while True:
+            if not members_payload:
+                print(f"[{self.device_id}] ❌ 剔除所有未实名/受限好友后无可用成员，建群终止")
+                return None
+            first_batch_count = min(len(members_payload), first_batch_count)
             first_batch = members_payload[:first_batch_count]
             if len(members_payload) > first_batch_count:
                 print(
@@ -1213,6 +1362,22 @@ class IMGroupClient:
                 )
                 continue
 
+            blocked_hit, err_msg = self._extract_blocked_members_from_callback(
+                cb_info, first_batch, aliases_by_cust_id=aliases_by_cust_id
+            )
+            if blocked_hit:
+                blocked_ids = {m["cust_id"] for m in blocked_hit}
+                for bm in blocked_hit:
+                    self._blocked_member_ids.add(bm["cust_id"])
+                    self._blocked_member_reasons[bm["cust_id"]] = err_msg
+                members_payload = [m for m in members_payload if m["cust_id"] not in blocked_ids]
+                names_str = "、".join(f"【{bm['name']}】" for bm in blocked_hit)
+                print(
+                    f"[{self.device_id}] 🛡️ 检测到未实名/受限好友 {names_str} ({err_msg})，"
+                    f"已自动过滤剔除（剩余 {len(members_payload)} 人），立即重试建群..."
+                )
+                continue
+
             if cb_info:
                 print(f"[{self.device_id}] ❌ 规定时间内未捕获到新生成的群聊，建群失败 (底层协程回调: {cb_info})")
             else:
@@ -1250,6 +1415,7 @@ class IMGroupClient:
                 group_id=target_add_gid,
                 members=remaining_members,
                 batch_size=batch_limit,
+                aliases_by_cust_id=aliases_by_cust_id,
             )
             time.sleep(0.5)
             final_cnt = self._get_group_member_count(target_add_gid)
@@ -1297,6 +1463,8 @@ class IMGroupClient:
         max_select_count: Optional[int] = None,
         interval: float = 0.5,
         friend_profile: Optional[str] = None,
+        friend_match_mode: str = "fuzzy",
+        strict_custom_friends: bool = False,
     ) -> List[GroupMetadata]:
         """在当前设备上批量创建名称依次递增的群聊 (如 测试群001, 测试群002 ...).
 
@@ -1338,6 +1506,8 @@ class IMGroupClient:
                 target_friend_prefixes=target_friend_prefixes,
                 max_select_count=max_select_count,
                 friend_profile=friend_profile,
+                friend_match_mode=friend_match_mode,
+                strict_custom_friends=strict_custom_friends,
             )
 
             if new_grp:
@@ -1358,36 +1528,88 @@ class IMGroupClient:
 
         return created_groups
 
-    def get_group_server_id(self, group_name_or_id: str) -> Optional[str]:
-        """根据群名称或会话 ID 获取服务端真实 group_id (如 PfwcWlm189...)。
+    def get_group_server_id(self, group_name_or_id: str, match_mode: str = "exact") -> Optional[str]:
+        """根据群名称或会话 ID 获取服务端真实 group_id（支持 exact 精确匹配 / fuzzy 模糊匹配）。
 
         解析优先级：
-          1. 若输入已是服务端真实 group_id (在 group_table 中存在)，直接返回；
-          2. 从 group_table 按 group_name 精确匹配；
-          3. 若 group_table 未同步该群名，从 conversation 表匹配 conv_name，并将 conv_id 作为兜底。
+          1. 若输入已是服务端真实 group_id 或 conversation.conv_id，直接返回；
+          2. exact 模式：要求 group_name / conv_name 完全一致（同名多命中时拦截防误操作）；
+          3. fuzzy 模式：先尝试精确匹配，否则按名称包含匹配（命中多个时拦截防误操作）。
         """
-        if not group_name_or_id:
+        query = (group_name_or_id or "").strip()
+        if not query:
             return None
+        safe_q = query.replace("'", "''")
+        mode = (match_mode or "exact").strip().lower()
 
         # 1. 检查是否已经是真实 group_id
-        sql_check = f"SELECT group_id FROM group_table WHERE group_id = '{group_name_or_id}' LIMIT 1;"
+        sql_check = f"SELECT group_id FROM group_table WHERE group_id = '{safe_q}' LIMIT 1;"
         res = self._query_sqlite(sql_check)
         if res and res[0]:
             return res[0].strip()
 
-        # 2. 从 group_table 按群名匹配
-        sql_name = f"SELECT group_id FROM group_table WHERE group_name = '{group_name_or_id}' LIMIT 1;"
-        res_name = self._query_sqlite(sql_name)
-        if res_name and res_name[0]:
-            return res_name[0].strip()
+        # 2. 按群名在 group_table 中检索
+        if mode == "fuzzy":
+            sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_name LIKE '%{safe_q}%' LIMIT 50;"
+        else:
+            sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_name = '{safe_q}' LIMIT 50;"
+        gt_rows: List[Tuple[str, str]] = []
+        seen_ids: Set[str] = set()
+        for line in self._query_sqlite(sql_gt):
+            parts = line.split("|")
+            if len(parts) >= 2 and parts[0].strip():
+                gid, gname = parts[0].strip(), parts[1].strip()
+                if gid not in seen_ids:
+                    seen_ids.add(gid)
+                    gt_rows.append((gid, gname))
+
+        exact_gt = [r for r in gt_rows if r[1] == query]
+        if len(exact_gt) == 1:
+            return exact_gt[0][0]
+        if len(exact_gt) > 1:
+            detail = "、".join(f"{r[1]}({r[0]})" for r in exact_gt[:5])
+            print(f"[{self.device_id}] ⚠️ 存在 {len(exact_gt)} 个完全同名的群聊【{query}】，为防误操作已拦截，请直接填 group_id：{detail}")
+            return None
+        if mode == "fuzzy":
+            if len(gt_rows) == 1:
+                print(f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中唯一群聊: 【{gt_rows[0][1]}】 (group_id: {gt_rows[0][0]})")
+                return gt_rows[0][0]
+            if len(gt_rows) > 1:
+                detail = "、".join(f"{r[1]}({r[0]})" for r in gt_rows[:5])
+                print(f"[{self.device_id}] ⚠️ 模糊匹配「{query}」命中 {len(gt_rows)} 个群聊，单群操作已拦截防误操作，请输入更完整群名或 group_id：{detail}")
+                return None
 
         # 3. 兜底从 conversation 表查找 conv_id
-        sql_conv = f"SELECT conv_id FROM conversation WHERE conv_name = '{group_name_or_id}' AND conv_type = 2 LIMIT 1;"
-        res_conv = self._query_sqlite(sql_conv)
-        if res_conv and res_conv[0]:
-            return res_conv[0].strip()
+        if mode == "fuzzy":
+            sql_conv = f"SELECT conv_id, conv_name FROM conversation WHERE conv_type = 2 AND conv_name LIKE '%{safe_q}%' LIMIT 50;"
+        else:
+            sql_conv = f"SELECT conv_id, conv_name FROM conversation WHERE conv_type = 2 AND (conv_name = '{safe_q}' OR conv_id = '{safe_q}') LIMIT 50;"
+        conv_rows: List[Tuple[str, str]] = []
+        seen_cids: Set[str] = set()
+        for line in self._query_sqlite(sql_conv):
+            parts = line.split("|")
+            if len(parts) >= 2 and parts[0].strip():
+                cid, cname = parts[0].strip(), parts[1].strip()
+                if cid not in seen_cids:
+                    seen_cids.add(cid)
+                    conv_rows.append((cid, cname))
 
-        return group_name_or_id
+        exact_conv = [r for r in conv_rows if r[1] == query or r[0] == query]
+        if len(exact_conv) == 1:
+            return exact_conv[0][0]
+        if len(exact_conv) > 1:
+            detail = "、".join(f"{r[1]}({r[0]})" for r in exact_conv[:5])
+            print(f"[{self.device_id}] ⚠️ 会话表存在 {len(exact_conv)} 个同名群聊【{query}】，已拦截防误操作：{detail}")
+            return None
+        if mode == "fuzzy" and len(conv_rows) == 1:
+            print(f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中唯一会话群聊: 【{conv_rows[0][1]}】 (conv_id: {conv_rows[0][0]})")
+            return conv_rows[0][0]
+        if mode == "fuzzy" and len(conv_rows) > 1:
+            detail = "、".join(f"{r[1]}({r[0]})" for r in conv_rows[:5])
+            print(f"[{self.device_id}] ⚠️ 模糊匹配「{query}」命中 {len(conv_rows)} 个会话群聊，已拦截防误操作：{detail}")
+            return None
+
+        return None
 
     def find_friend_open_id(self, target_identifier: str) -> Optional[str]:
         """根据手机号、昵称、备注或 cust_id 智能检索目标好友的唯一 open_id (用于转让群主)."""
@@ -1414,6 +1636,7 @@ class IMGroupClient:
         group_name_or_id: str,
         target_friend_or_openid: str,
         is_force: int = 0,
+        match_mode: str = "exact",
     ) -> bool:
         """通过底层协议运行时微秒 RPC 将群主权限转让给指定好友。
 
@@ -1421,6 +1644,7 @@ class IMGroupClient:
             group_name_or_id: 群名称或真实 group_id / conv_id。
             target_friend_or_openid: 新群主的标识 (手机号/昵称/备注/open_id)。
             is_force: 是否强制转让 (默认 0)。
+            match_mode: 群名称匹配模式 ("exact" 精确匹配 / "fuzzy" 模糊匹配)。
 
         Returns:
             bool: 成功返回 True，失败返回 False。
@@ -1436,9 +1660,9 @@ class IMGroupClient:
                 return False
 
         # 2. 解析服务端群 ID
-        target_group_id = self.get_group_server_id(group_name_or_id)
+        target_group_id = self.get_group_server_id(group_name_or_id, match_mode=match_mode)
         if not target_group_id:
-            print(f"[{self.device_id}] ❌ 未在本地数据库中检索到群聊 【{group_name_or_id}】！")
+            print(f"[{self.device_id}] ❌ 未在本地数据库中匹配到唯一群聊 【{group_name_or_id}】 (匹配模式: {match_mode})！")
             return False
 
         print(f"[{self.device_id}] 👑 [转让群主] 正在将群聊 【{group_name_or_id}】 (ID: {target_group_id}) 转让给 OpenID: 【{new_open_id[:8]}...】")
@@ -1457,62 +1681,98 @@ class IMGroupClient:
         prefix: str,
         start_index: Optional[int] = None,
         end_index: Optional[int] = None,
+        match_mode: str = "fuzzy",
     ) -> List[GroupMetadata]:
-        """根据名称关键字以及起始/截止序号范围对群列表进行精准切片过滤。
+        """按模糊匹配 / 精确匹配及可选起止序号范围对群列表进行过滤。
 
-        支持两种命名格式：
-          1. 前缀+序号: 如 prefix="离线群", 匹配 "离线群001" ~ "离线群050"
-          2. 序号+后缀: 如 prefix="群", 匹配 "1群", "2群", "3群" ~ "50群"
+        - exact（精确匹配）：
+          1) 群名完全等于 prefix；
+          2) 或群名严格为 `prefix + 纯数字序号` / `纯数字序号 + prefix` 且序号落在 [start_index, end_index] 内。
+        - fuzzy（模糊匹配）：
+          群名包含 prefix（不区分大小写）即命中；若提取到前缀/后缀序号且指定了起止区间，则按序号范围过滤；
+          不含纯数字序号的普通含关键词群在模糊模式下保留命中。
         """
+        kw = (prefix or "").strip()
+        if not kw:
+            return []
+        kw_lower = kw.lower()
+        mode = (match_mode or "fuzzy").strip().lower()
+
         filtered: List[Tuple[int, GroupMetadata]] = []
         for g in groups:
+            gname = (g.name or "").strip()
+            if not gname:
+                continue
+
             idx: Optional[int] = None
-            if g.name.startswith(prefix):
-                suffix = g.name[len(prefix):].strip()
-                digits = ""
-                for ch in suffix:
-                    if ch.isdigit():
-                        digits += ch
-                    else:
-                        break
-                if digits:
-                    idx = int(digits)
-            elif g.name.endswith(prefix):
-                head = g.name[:-len(prefix)].strip()
+            is_exact_match = False
+
+            if gname == kw:
+                is_exact_match = True
+            elif gname.startswith(kw):
+                suffix = gname[len(kw):].strip()
+                if suffix.isdigit():
+                    idx = int(suffix)
+                    is_exact_match = True
+                elif mode == "fuzzy":
+                    digits = ""
+                    for ch in suffix:
+                        if ch.isdigit():
+                            digits += ch
+                        else:
+                            break
+                    if digits:
+                        idx = int(digits)
+            elif gname.endswith(kw):
+                head = gname[:-len(kw)].strip()
                 if head.isdigit():
                     idx = int(head)
-            else:
-                continue
+                    is_exact_match = True
 
-            if start_index is None and end_index is None:
-                filtered.append((idx if idx is not None else 0, g))
-                continue
-
-            if idx is not None:
-                if start_index is not None and idx < start_index:
+            if mode == "exact":
+                if not is_exact_match:
                     continue
-                if end_index is not None and idx > end_index:
-                    continue
-                filtered.append((idx, g))
+                if idx is not None:
+                    if start_index is not None and idx < start_index:
+                        continue
+                    if end_index is not None and idx > end_index:
+                        continue
+                    filtered.append((idx, g))
+                else:
+                    # 完全等于 kw 的无序号群在 exact 模式下直接命中
+                    filtered.append((0, g))
             else:
-                if start_index is None:
+                if kw_lower not in gname.lower():
+                    continue
+                if idx is not None:
+                    if start_index is not None and idx < start_index:
+                        continue
+                    if end_index is not None and idx > end_index:
+                        continue
+                    filtered.append((idx, g))
+                else:
                     filtered.append((0, g))
 
         filtered.sort(key=lambda x: (x[0], x[1].name))
         return [item[1] for item in filtered]
 
-    def _get_all_candidate_groups(self, limit: int = 200) -> List[GroupMetadata]:
-        """合并读取 conversation 会话表与 group_table 群组表，确保未产生会话的群聊 (如 1群~49群) 也能完整命中。"""
+    def _get_all_candidate_groups(self, limit: int = 500) -> List[GroupMetadata]:
+        """合并读取 group_table 群组表与 conversation 会话表，按真实群 ID 去重，保留同名多群完整列表。"""
         merged: Dict[str, GroupMetadata] = {}
-        for g in self.discover_groups(limit=limit):
-            if g.name and g.name not in merged:
-                merged[g.name] = g
+        seen_names_from_gt: Set[str] = set()
 
-        sql_gt = f"SELECT group_id, group_name FROM group_table LIMIT {limit};"
+        sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_status = 1 AND group_name != '' AND group_name != 'default1' LIMIT {limit};"
         for r in self._query_sqlite(sql_gt):
             p = r.split("|")
-            if len(p) >= 2 and p[1] and p[1] not in merged:
-                merged[p[1]] = GroupMetadata(chat_id=p[0], name=p[1])
+            if len(p) >= 2 and p[0].strip() and p[1].strip():
+                gid, gname = p[0].strip(), p[1].strip()
+                if gid not in merged:
+                    merged[gid] = GroupMetadata(chat_id=gid, name=gname)
+                    seen_names_from_gt.add(gname)
+
+        for g in self.discover_groups(limit=limit):
+            if g.name and g.chat_id and g.chat_id not in merged and g.name not in seen_names_from_gt:
+                merged[g.chat_id] = g
 
         return list(merged.values())
 
@@ -1522,33 +1782,30 @@ class IMGroupClient:
         target_friend_or_openid: str,
         start_index: Optional[int] = None,
         end_index: Optional[int] = None,
-        limit: int = 200,
+        limit: int = 500,
         delay: float = 0.2,
+        match_mode: str = "fuzzy",
     ) -> Dict[str, Any]:
-        """批量转让名称匹配指定前缀/后缀和范围的群聊群主给指定好友。
-
-        Args:
-            prefix: 群名称匹配关键字 (如 "离线群"、"批量群" 或 "群")。
-            target_friend_or_openid: 新群主标识 (手机号/昵称/备注/open_id)。
-            start_index: 起始序号 (例如 1 表示从 1群 / 离线群001 开始)。
-            end_index: 截止序号 (例如 50 表示到 50群 / 离线群050 结束)。
-            limit: 最大处理群数量。
-            delay: 每群间隔时间 (秒)，保护服务端防高频风暴。
-        """
+        """批量转让名称匹配指定关键词/范围的群聊群主给指定好友（支持模糊/精确匹配）。"""
         all_groups = self._get_all_candidate_groups(limit=limit)
-        groups = self._filter_by_range(all_groups, prefix, start_index, end_index)
+        groups = self._filter_by_range(all_groups, prefix, start_index, end_index, match_mode=match_mode)
 
+        mode_label = "精确匹配" if match_mode == "exact" else "模糊匹配"
         range_desc = f" [{start_index} ~ {end_index}]" if start_index or end_index else ""
         print(f"\n[{self.device_id}] ==================================================")
-        print(f"[{self.device_id}] 🚀 开始批量转让群主: 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
+        print(f"[{self.device_id}] 🚀 开始批量转让群主 ({mode_label}): 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
         print(f"[{self.device_id}] 🎯 接收新群主: 【{target_friend_or_openid}】")
         print(f"[{self.device_id}] ==================================================")
 
         success_count = 0
         fail_count = 0
         for idx, g in enumerate(groups, 1):
-            print(f"[{idx:02d}/{len(groups):02d}] 正在处理群聊: 【{g.name}】...")
-            ok = self.transfer_owner(group_name_or_id=g.name, target_friend_or_openid=target_friend_or_openid)
+            print(f"[{idx:02d}/{len(groups):02d}] 正在处理群聊: 【{g.name}】 (ID: {g.chat_id})...")
+            ok = self.transfer_owner(
+                group_name_or_id=g.chat_id,
+                target_friend_or_openid=target_friend_or_openid,
+                match_mode="exact",
+            )
             if ok:
                 success_count += 1
             else:
@@ -1564,18 +1821,11 @@ class IMGroupClient:
         print(f"\n[{self.device_id}] 🎉 批量转让完成: 总计 {len(groups)} 个, 成功 {success_count} 个, 失败 {fail_count} 个。\n")
         return summary
 
-    def quit_group(self, group_name_or_id: str) -> bool:
-        """通过底层协议运行时微秒 RPC 退出指定群聊。
-
-        Args:
-            group_name_or_id: 群名称或真实 group_id / conv_id。
-
-        Returns:
-            bool: 成功返回 True，失败返回 False。
-        """
-        target_group_id = self.get_group_server_id(group_name_or_id)
+    def quit_group(self, group_name_or_id: str, match_mode: str = "exact") -> bool:
+        """通过底层协议运行时微秒 RPC 退出指定群聊（支持模糊/精确匹配）。"""
+        target_group_id = self.get_group_server_id(group_name_or_id, match_mode=match_mode)
         if not target_group_id:
-            print(f"[{self.device_id}] ❌ 未在本地数据库中检索到群聊 【{group_name_or_id}】！")
+            print(f"[{self.device_id}] ❌ 未在本地数据库中匹配到唯一群聊 【{group_name_or_id}】 (匹配模式: {match_mode})！")
             return False
 
         print(f"[{self.device_id}] 🚪 [退出群聊] 正在退出群聊: 【{group_name_or_id}】 (ID: {target_group_id})...")
@@ -1593,30 +1843,24 @@ class IMGroupClient:
         prefix: str,
         start_index: Optional[int] = None,
         end_index: Optional[int] = None,
-        limit: int = 200,
+        limit: int = 500,
         delay: float = 0.2,
+        match_mode: str = "fuzzy",
     ) -> Dict[str, Any]:
-        """批量退出名称匹配指定前缀/后缀和范围的所有群聊。
-
-        Args:
-            prefix: 群名称匹配关键字 (如 "离线群"、"批量群" 或 "群")。
-            start_index: 起始序号 (例如 1 表示从 1群 / 离线群001 开始)。
-            end_index: 截止序号 (例如 50 表示到 50群 / 离线群050 结束)。
-            limit: 最大处理群数量。
-            delay: 每群间隔时间 (秒)。
-        """
+        """批量退出名称匹配指定关键词/范围的所有群聊（支持模糊/精确匹配）。"""
         all_groups = self._get_all_candidate_groups(limit=limit)
-        groups = self._filter_by_range(all_groups, prefix, start_index, end_index)
+        groups = self._filter_by_range(all_groups, prefix, start_index, end_index, match_mode=match_mode)
+        mode_label = "精确匹配" if match_mode == "exact" else "模糊匹配"
         range_desc = f" [{start_index} ~ {end_index}]" if start_index or end_index else ""
         print(f"\n[{self.device_id}] ==================================================")
-        print(f"[{self.device_id}] 🚪 开始批量退出群聊: 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
+        print(f"[{self.device_id}] 🚪 开始批量退出群聊 ({mode_label}): 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
         print(f"[{self.device_id}] ==================================================")
 
         success_count = 0
         fail_count = 0
         for idx, g in enumerate(groups, 1):
-            print(f"[{idx:02d}/{len(groups):02d}] 正在退出群聊: 【{g.name}】...")
-            ok = self.quit_group(group_name_or_id=g.name)
+            print(f"[{idx:02d}/{len(groups):02d}] 正在退出群聊: 【{g.name}】 (ID: {g.chat_id})...")
+            ok = self.quit_group(group_name_or_id=g.chat_id, match_mode="exact")
             if ok:
                 success_count += 1
             else:
@@ -1632,18 +1876,11 @@ class IMGroupClient:
         print(f"\n[{self.device_id}] 🎉 批量退群完成: 总计 {len(groups)} 个, 成功 {success_count} 个, 失败 {fail_count} 个。\n")
         return summary
 
-    def disband_group(self, group_name_or_id: str) -> bool:
-        """通过底层协议运行时微秒 RPC 解散指定群聊 (群主专属清理能力).
-
-        Args:
-            group_name_or_id: 群名称或真实 group_id / conv_id。
-
-        Returns:
-            bool: 成功返回 True，失败返回 False。
-        """
-        target_group_id = self.get_group_server_id(group_name_or_id)
+    def disband_group(self, group_name_or_id: str, match_mode: str = "exact") -> bool:
+        """通过底层协议运行时微秒 RPC 解散指定群聊 (群主专属清理能力，支持模糊/精确匹配)。"""
+        target_group_id = self.get_group_server_id(group_name_or_id, match_mode=match_mode)
         if not target_group_id:
-            print(f"[{self.device_id}] ❌ 未在本地数据库中检索到群聊 【{group_name_or_id}】！")
+            print(f"[{self.device_id}] ❌ 未在本地数据库中匹配到唯一群聊 【{group_name_or_id}】 (匹配模式: {match_mode})！")
             return False
 
         print(f"[{self.device_id}] 💥 [解散群聊] 正在解散群聊: 【{group_name_or_id}】 (ID: {target_group_id})...")
@@ -1661,30 +1898,24 @@ class IMGroupClient:
         prefix: str,
         start_index: Optional[int] = None,
         end_index: Optional[int] = None,
-        limit: int = 200,
+        limit: int = 500,
         delay: float = 0.2,
+        match_mode: str = "fuzzy",
     ) -> Dict[str, Any]:
-        """批量解散名称匹配指定前缀/后缀和范围的所有群聊 (测试群一键彻底销毁清理).
-
-        Args:
-            prefix: 群名称匹配关键字 (如 "离线群"、"批量群" 或 "群")。
-            start_index: 起始序号 (例如 1 表示从 1群 / 离线群001 开始)。
-            end_index: 截止序号 (例如 50 表示到 50群 / 离线群050 结束)。
-            limit: 最大处理群数量。
-            delay: 每群间隔时间 (秒)。
-        """
+        """批量解散名称匹配指定关键词/范围的所有群聊（支持模糊/精确匹配）。"""
         all_groups = self._get_all_candidate_groups(limit=limit)
-        groups = self._filter_by_range(all_groups, prefix, start_index, end_index)
+        groups = self._filter_by_range(all_groups, prefix, start_index, end_index, match_mode=match_mode)
+        mode_label = "精确匹配" if match_mode == "exact" else "模糊匹配"
         range_desc = f" [{start_index} ~ {end_index}]" if start_index or end_index else ""
         print(f"\n[{self.device_id}] ==================================================")
-        print(f"[{self.device_id}] 💥 开始批量解散群聊: 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
+        print(f"[{self.device_id}] 💥 开始批量解散群聊 ({mode_label}): 发现 {len(groups)} 个匹配 【{prefix}】{range_desc} 的群聊")
         print(f"[{self.device_id}] ==================================================")
 
         success_count = 0
         fail_count = 0
         for idx, g in enumerate(groups, 1):
-            print(f"[{idx:02d}/{len(groups):02d}] 正在解散群聊: 【{g.name}】...")
-            ok = self.disband_group(group_name_or_id=g.name)
+            print(f"[{idx:02d}/{len(groups):02d}] 正在解散群聊: 【{g.name}】 (ID: {g.chat_id})...")
+            ok = self.disband_group(group_name_or_id=g.chat_id, match_mode="exact")
             if ok:
                 success_count += 1
             else:
@@ -1790,43 +2021,36 @@ class ClusterTopologyManager:
 # 4. 桌面端统一结构化 CLI 桥接 (--discover-json / --task-json)
 # ---------------------------------------------------------------------------
 def _discover_group_snapshot_json(device_id: str = "") -> Dict[str, Any]:
-    """探测在线 ADB 设备及指定设备本地已有群聊预览，供桌面端消费。"""
-    online = sorted(SessionTargetManager._get_online_adb_devices())
+    """实时探测当前真正处于 ADB 在线状态的设备及目标设备本地群聊预览（不混入固定离线模拟器）。"""
+    online = sorted(
+        SessionTargetManager._get_online_adb_devices(),
+        key=lambda d: (d.startswith("emulator-") or d.startswith("127.0.0.1:"), d),
+    )
     online_set = set(online)
     req_dev = device_id.strip()
-    if req_dev and (not online or req_dev in online_set):
+    if req_dev and req_dev in online_set:
         target_dev = req_dev
     elif online:
         target_dev = online[0]
     else:
-        target_dev = req_dev or "emulator-5562"
-    dev_cfgs = _get_default_cluster_devices(discovery_device_id=target_dev)
-    known_ids = {d.device_id for d in dev_cfgs}
+        target_dev = ""
 
     devices_info: List[Dict[str, Any]] = []
-    for d in dev_cfgs:
+    for dev_id in online:
+        live = SessionTargetManager.discover_current_user_from_sqlite(dev_id)
         devices_info.append({
-            "device_id": d.device_id,
-            "sender_cust_id": d.sender_cust_id,
-            "sender_name": d.sender_name,
-            "online": d.device_id in online_set,
+            "device_id": dev_id,
+            "sender_cust_id": live[0] if live else "",
+            "sender_name": live[1] if live else "",
+            "online": True,
         })
-    for extra_dev in online:
-        if extra_dev not in known_ids:
-            live = SessionTargetManager.discover_current_user_from_sqlite(extra_dev)
-            devices_info.append({
-                "device_id": extra_dev,
-                "sender_cust_id": live[0] if live else "",
-                "sender_name": live[1] if live else extra_dev,
-                "online": True,
-            })
 
     groups_preview: List[Dict[str, str]] = []
     groups_count = 0
-    if target_dev in online_set:
+    if target_dev and target_dev in online_set:
         try:
             client = IMGroupClient(device_id=target_dev)
-            all_groups = client._get_all_candidate_groups(limit=200)
+            all_groups = client._get_all_candidate_groups(limit=500)
             groups_count = len(all_groups)
             groups_preview = [
                 {"name": g.name, "chat_id": g.chat_id}
@@ -1869,8 +2093,20 @@ def _run_group_cli_task(task_cfg: Dict[str, Any]) -> int:
     raw_end = task_cfg.get("end_index")
     end_index: Optional[int] = int(raw_end) if raw_end not in (None, "", 0) else None
     friend_profile = str(task_cfg.get("friend_profile", "a0110_selected_friends")).strip() or "a0110_selected_friends"
+    raw_custom_friends = str(task_cfg.get("custom_friends", "")).strip()
+    custom_friends_list = [
+        seg.strip()
+        for seg in re.split(r"[,，、;；\r\n]+", raw_custom_friends)
+        if seg.strip()
+    ]
+    use_custom_friends = (friend_profile == "custom_friends") or (
+        friend_profile == "prefix_rule_friends" and bool(custom_friends_list)
+    )
     max_invite_count = max(1, int(task_cfg.get("max_invite_count", 200)))
     transfer_owner_to = str(task_cfg.get("transfer_owner_to", "A0110")).strip()
+    match_mode = str(task_cfg.get("match_mode", "fuzzy")).strip().lower()
+    if match_mode not in ("fuzzy", "exact"):
+        match_mode = "fuzzy"
 
     online = sorted(SessionTargetManager._get_online_adb_devices())
     if not device_id:
@@ -1923,8 +2159,11 @@ def _run_group_cli_task(task_cfg: Dict[str, Any]) -> int:
                 prefix=group_prefix,
                 start_index=start_index,
                 digits=digits_padding,
+                target_friend_prefixes=custom_friends_list if use_custom_friends else None,
                 max_select_count=max_invite_count,
-                friend_profile=friend_profile,
+                friend_profile=None if use_custom_friends else friend_profile,
+                friend_match_mode=match_mode,
+                strict_custom_friends=use_custom_friends,
             )
             total_cnt = batch_count
             succ_cnt = len(created)
@@ -1936,8 +2175,11 @@ def _run_group_cli_task(task_cfg: Dict[str, Any]) -> int:
             total_cnt = 1
             grp = client.create_group(
                 group_name=target_group_name,
+                target_friend_prefixes=custom_friends_list if use_custom_friends else None,
                 max_select_count=max_invite_count,
-                friend_profile=friend_profile,
+                friend_profile=None if use_custom_friends else friend_profile,
+                friend_match_mode=match_mode,
+                strict_custom_friends=use_custom_friends,
             )
             if grp:
                 succ_cnt = 1
@@ -1952,49 +2194,56 @@ def _run_group_cli_task(task_cfg: Dict[str, Any]) -> int:
                 target_friend_or_openid=transfer_owner_to,
                 start_index=start_index,
                 end_index=end_index,
+                match_mode=match_mode,
             )
             total_cnt = int(res.get("total", 0))
             succ_cnt = int(res.get("success", 0))
             fail_cnt = int(res.get("fail", 0))
-            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", transfer_owner_to, "批量转让群主", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", transfer_owner_to, f"批量转让群主({match_mode})", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
         elif mode == "batch_quit":
             res = client.batch_quit_groups(
                 prefix=group_prefix,
                 start_index=start_index,
                 end_index=end_index,
+                match_mode=match_mode,
             )
             total_cnt = int(res.get("total", 0))
             succ_cnt = int(res.get("success", 0))
             fail_cnt = int(res.get("fail", 0))
-            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", "批量退群", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", f"批量退群({match_mode})", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
         elif mode == "batch_disband":
             res = client.batch_disband_groups(
                 prefix=group_prefix,
                 start_index=start_index,
                 end_index=end_index,
+                match_mode=match_mode,
             )
             total_cnt = int(res.get("total", 0))
             succ_cnt = int(res.get("success", 0))
             fail_cnt = int(res.get("fail", 0))
-            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", "批量解散", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", f"批量解散({match_mode})", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
         elif mode in ("single_transfer", "transfer"):
             total_cnt = 1
-            ok = client.transfer_owner(group_name_or_id=target_group_name, target_friend_or_openid=transfer_owner_to)
+            ok = client.transfer_owner(
+                group_name_or_id=target_group_name,
+                target_friend_or_openid=transfer_owner_to,
+                match_mode=match_mode,
+            )
             succ_cnt = 1 if ok else 0
             fail_cnt = 0 if ok else 1
-            rows.append([device_id, target_group_name, transfer_owner_to, "单群转让", "成功" if ok else "失败"])
+            rows.append([device_id, target_group_name, transfer_owner_to, f"单群转让({match_mode})", "成功" if ok else "失败"])
         elif mode in ("single_quit", "quit"):
             total_cnt = 1
-            ok = client.quit_group(group_name_or_id=target_group_name)
+            ok = client.quit_group(group_name_or_id=target_group_name, match_mode=match_mode)
             succ_cnt = 1 if ok else 0
             fail_cnt = 0 if ok else 1
-            rows.append([device_id, target_group_name, "-", "单群退出", "成功" if ok else "失败"])
+            rows.append([device_id, target_group_name, "-", f"单群退出({match_mode})", "成功" if ok else "失败"])
         elif mode in ("single_disband", "disband"):
             total_cnt = 1
-            ok = client.disband_group(group_name_or_id=target_group_name)
+            ok = client.disband_group(group_name_or_id=target_group_name, match_mode=match_mode)
             succ_cnt = 1 if ok else 0
             fail_cnt = 0 if ok else 1
-            rows.append([device_id, target_group_name, "-", "单群解散", "成功" if ok else "失败"])
+            rows.append([device_id, target_group_name, "-", f"单群解散({match_mode})", "成功" if ok else "失败"])
         else:
             print(f"❌ 不支持的群拓扑任务模式: {mode}", flush=True)
             return 2
@@ -2062,11 +2311,17 @@ if __name__ == "__main__":
     if "--discover-json" in sys.argv or "--task-json" in sys.argv:
         quick_parser = argparse.ArgumentParser(description="三条 IM 群组拓扑治理引擎 (桌面端模式)")
         quick_parser.add_argument("--discover-json", action="store_true")
+        quick_parser.add_argument("--discover-out", type=str, default="")
         quick_parser.add_argument("--device", type=str, default="")
         quick_parser.add_argument("--task-json", type=str, default="")
         q_args, _ = quick_parser.parse_known_args()
         if q_args.discover_json:
             snap = _discover_group_snapshot_json(device_id=q_args.device)
+            if q_args.discover_out:
+                try:
+                    Path(q_args.discover_out).write_text(json.dumps(snap, ensure_ascii=True), encoding="utf-8")
+                except Exception:
+                    pass
             _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
             sys.exit(0)
         if q_args.task_json:
