@@ -45,7 +45,9 @@ pyreadline3; sys_platform == "win32"
 pymobiledevice3>=11.48.0
 av>=19.0.0
 
-# 9. IM 底层长连接注入与协议桥接压测引擎
-frida==16.5.9
-frida-tools==13.7.1
+# 9. IM 底层长连接注入、免 Root Gadget 注包与群 ID 还原引擎
+frida==17.32.3
+frida-tools==14.13.2
+lief>=1.0.0
+pycryptodome>=3.23.0
 

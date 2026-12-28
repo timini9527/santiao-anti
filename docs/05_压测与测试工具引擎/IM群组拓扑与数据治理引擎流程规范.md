@@ -244,3 +244,15 @@ adb -s emulator-5562 shell "sqlite3 <meta_db_path> \"SELECT conv_id, conv_name, 
 ```
 
 * 核验通过后，将最新生成的 `conv_id`（即 `chat_id`）同步至 [`config/im_targets.yaml`](file:///d:/projects/santiao-anti/config/im_targets.yaml) 的 `static_targets` 段落，并通过 `SessionTargetManager.load_cluster_targets()` 完成最终动态自发现联调确认。
+
+---
+
+## 🖥️ 六、桌面端集成、ID 体系边界与免 Root / Frida 17 适配
+
+1. **两类群 ID 边界规范（重要避坑）**：
+   - `STGroup` 群管理接口（改名 `updateGroup`、转让 `transferOwner`、退群 `quitGroup`、解散 `disbandGroup`、拉人 `addGroupMembers`）使用 `group_table.group_id`（**32 位 Base64URL DES-CBC 密文 OpenGroupId**，例如 `LQtvE_uzteJymctCD293FhG35KzZUJd9`）；
+   - `WebSocketManager.sendTextMessage` 发消息接口使用 `conversation.conv_id`（**19 位数字 Snowflake `chat_id`**，例如 `1594488310074490880`）；
+   - 两者在客户端内通过 `com.network.lib.mobile.LocalIdentityConverter`（`DES/CBC/PKCS5Padding`，`key=iv=b"klohjmz_"`）双向互转，跨工具联动时切勿混用。
+2. **桌面端工作台接入**：`tools/im_group_client.py` 已接入桌面端【接口与压测工作台 → 群组与造数 → 协议批量建群】，支持 `--discover-json`（在线设备与好友池探测）与 `--task-json <tmp_json>`（内存传参执行，不改写 [`config/im_group_targets.yaml`](file:///d:/projects/santiao-anti/config/im_group_targets.yaml)），任务结束后输出 `__IM_SUMMARY__` 战报与 `yaml_snippet` 供一键复制。
+3. **Frida 16/17 自动版本切换与免 Root Gadget 回退**：`GroupRuntimeBridge._ensure_frida_server_running()` 已统一复用 `AppRuntimeBridge.ensure_device_frida_server()`——Root 模拟器/真机自动按本机 Frida 版本同步 `frida-server`；未 Root 真机自动清理残留占位进程并直连内嵌 Frida Gadget（`27042`），断开时自动释放 ADB 端口转发。
+4. **免 Root 本地库好友池**：当设备端直连 SQLite 不可用时，`_query_sqlite()` 自动回退只读查询 `local_databases/<UDID>/` 导出库，并内置 `local_db_all_friends` 全量好友池选项，方便新号零配置批量拉人建群。

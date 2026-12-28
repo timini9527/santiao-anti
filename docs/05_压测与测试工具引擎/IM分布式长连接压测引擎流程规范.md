@@ -16,8 +16,8 @@ flowchart TD
     end
 
     subgraph Layer2["2. 会话管理与集群调度中心"]
-        STM["SessionTargetManager (动态自发现 / 静态切片 / 自然数排序)"]
-        CLUSTER["IMClientCluster (5 台模拟器集群协同编排器)"]
+        STM["SessionTargetManager (run-as/Root实时查库 + group_table DES-CBC还原 + 自然数排序)"]
+        CLUSTER["IMClientCluster (单机/多机集群协同编排器 + 桌面端三栏工作台接入)"]
     end
 
     subgraph Layer3["3. 单机并发控制核心 (IMClient)"]
@@ -27,7 +27,7 @@ flowchart TD
     end
 
     subgraph Layer4["4. 运行时协议桥接层 (AppRuntimeBridge)"]
-        DAEMON["Frida 守护自愈 / 崩溃重连 (reconnect) / 版本自适应 (16/17)"]
+        DAEMON["Root 自动切换 frida-server / 非 Root 自动清占位直连 Gadget (16/17自适应)"]
         RPC["Frida JS RPC Bridge (16条分片 Java.perform + 全链路免落库 Hook)"]
     end
 
@@ -66,22 +66,22 @@ sequenceDiagram
 
     Note over Main,STM: 【阶段一：会话策略加载与分片】
     Main->>STM: load_cluster_targets()
-    STM->>STM: 解析 active_profile (如 offline_groups)
-    alt 动态发现 (auto)
-        STM->>STM: 查询各设备 SQLite conversation 表
+    STM->>STM: 解析 active_profile 与内存 profile_overrides
+    alt 动态发现 (auto / local_db)
+        STM->>STM: Root直连或 run-as 实时读库 (conversation + group_table DES-CBC 还原 19位 chat_id)
     else 静态配置 (static)
-        STM->>STM: 从 YAML 读取 50 个群聊静态 ID 并自然数排序
+        STM->>STM: 从 YAML 读取静态目标池并自然数排序
     end
-    STM-->>Main: 返回 5 台设备实例与分配的目标会话 (每机 10 群)
+    STM-->>Main: 返回在线设备实例与真实目标会话列表
 
-    Note over Main,Bridge: 【阶段二：集群初始化与守护唤醒】
+    Note over Main,Bridge: 【阶段二：集群初始化与双通道挂载】
     Main->>Cluster: start()
     loop 每台已连接设备
         Cluster->>Client: start()
         Client->>Bridge: connect()
-        Bridge->>Bridge: 检查/拉起 frida-server 守护进程
-        Bridge->>Bridge: pidof 动态探测 App 主进程
-        Bridge->>Bridge: 注入 JS 桥接脚本并获取 RPC Exports
+        Bridge->>Bridge: ensure_device_frida_server (Root自动同步版本 / 非Root清占位直连Gadget)
+        Bridge->>Bridge: pidof 探测或拉起 App 主进程
+        Bridge->>Bridge: 按 Frida 16/17 自适应组装脚本并获取 RPC Exports
     end
 
     Note over Main,Netty: 【阶段三：离线消息积压排空 (可选)】
@@ -168,11 +168,50 @@ sequenceDiagram
   - `sendBatchTextMessage` 在 JS 侧按 **16 条/片** 进出 `Java.perform`，及时释放 JNI LocalFrame，大幅降低与 Android ART `MarkCompact` 并发 GC 扫帧碰撞导致的 `SIGSEGV` 闪退风险；
   - 监听 Frida 会话 `detached` 事件，一旦遇到 `script has been destroyed` / `terminated` 等进程退出异常，自动轮询等待新进程（必要时通过 `adb shell monkey` 唤醒 App）、重新 `attach` 注入并恢复 `_skip_db_write_enabled` 与长连接就绪状态，实现断点续发（单批最多自愈重连 2 次）。
 
-### 6. Frida 16 / 17 版本对齐与自适应加载
-* **标准配套版本**：本机与全集群模拟器统一锁定为 `frida==17.24.3` + `frida-tools==14.11.0`（对应 [requirements.txt](file:///d:/projects/santiao-anti/requirements.txt#L50-L51)）。
+### 6. Frida 16 / 17 版本对齐、Android 17 适配与免 Root Gadget 通道
+* **标准配套版本**：
+  - 面对 **Android 15 / 16 / 17 (API 35~37)** 新真机，本机必须升级至 **Frida 17+**（如 `frida 17.32.3` + `frida-tools 14.13.2`）；老版本 `frida 16.5.9` 在 Android 17 ART 上执行 `Java.perform` 会触发进程崩溃断开（`reason=connection-terminated` / `script has been destroyed`）。
+  - Root 模拟器/真机通过共享类方法 `AppRuntimeBridge.ensure_device_frida_server(device_id)`（发消息与批量建群共用）自动探测 `uid=0` 与远端 `frida-server` 版本：版本不一致时自动下载推送匹配架构的 `frida-server-<major>` 并无缝重启，无需人工干预。
+* **未 Root 真机免 Root 协议注入方案（Frida Gadget）**：
+  - 未 Root 设备无法运行外部 `frida-server`（非 Root 进程会报 `unable to access process with pid` 且霸占 `27042` 端口导致 `unable to find process with name 'system_server'`）。
+  - `ensure_device_frida_server()` 检测到设备无 `uid=0` 时**严禁拉起 `frida-server`**，自动清理后台残留的非 Root `frida-server`，随后直连 App 内嵌的 Frida Gadget（`adb forward tcp:<空闲端口> tcp:27042` → `add_remote_device(...).attach("Gadget")`），并在会话断开/退出时自动释放转发端口。
+  - **一键无损注包与运维工具**：[`tools/patch_apk_frida_gadget.py`](file:///d:/projects/santiao-anti/tools/patch_apk_frida_gadget.py)（免 apktool，使用 `lief` 直接向启动必加载的 `libmmkv.so` 注入 `DT_NEEDED: libfrida-gadget.so`，写入非阻塞配置 `on_load="resume"`，`ZIP_STORED` + `zipalign -p -f 4` + 固定本地调试证书 V1/V2/V3 重签；注包完成后自动体检并输出包类型与内置 `API / Socket` 域名；重复注包升级 Gadget 版本时保持原 ELF 不二次改写且证书不变，支持 `adb install -r` 无损覆盖安装不丢登录态）：
+  - **母包选型原则（Debug 包 vs Release 包）**：
+    - **推荐 Debug 母包（`developmentDebug`）**：自带 `android:debuggable="true"` 与 `com.bm.santiaotalk.environment.DebugEnvironment` 切环境模块，注包后**一包通吃测试/灰度/正式三套环境**，且支持免 Root `run-as` 实时读库与数据库导出；
+    - **Release 单环境包**：编译时已裁剪 `DebugEnvironment` 且关闭 `debuggable="false"`，无法使用 `--switch-env` 动态切环境，也无法通过 `run-as` 读取本地数据库；若必须测 Release 包，需按测试/灰度/正式分别拿对应环境 Release APK 单独注包安装。
+    ```powershell
+    # 1. 从真机拉取原签名 Debug 包并注入与本机同版本的 Frida Gadget（确认输出 "Debug 可切环境包"）
+    python tools/patch_apk_frida_gadget.py --from-device <UDID>
+
+    # 2. 首次切换签名：卸载原签名包，安装刚生成的 Gadget 注入包
+    adb -s <UDID> uninstall com.santiaotalk.im
+    adb -s <UDID> install outputs\gadget_apks\com.santiaotalk.im_<UDID>_orig_gadget_signed.apk
+
+    # 3. 免 Root 切换并持久化业务环境（重签名后不再用手机端切换器，走 run-as 0.2s 直写 santiao_environment.xml）
+    python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env dev       # 测试服
+    python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env gray      # 灰度服
+    python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env official  # 正式服
+
+    # 4. 原地升级已注包 APK 内的 Gadget 版本并无损覆盖安装（保留环境配置与登录态）
+    python tools/patch_apk_frida_gadget.py outputs\gadget_apks\<旧包>.apk -o outputs\gadget_apks\<新包>.apk
+    adb -s <UDID> install -r outputs\gadget_apks\<新包>.apk
+
+    # 5. 诊断真机 Android 版本、Gadget 连通性与 Java.perform 兼容性（3/3 全绿即就绪）
+    python tools/patch_apk_frida_gadget.py --device <UDID> --check-gadget
+    ```
 * **双版本兼容组装 (`_assemble_script_source`)**：
-  - 当检测到 `frida < 17` 时直接使用内核内置 `Java` 全局对象，避免拼接 `java.js` 并尝试覆盖只读全局 `Java` 属性触发 `TypeError: no setter for property`；
+  - 当检测到 `frida < 17` 时直接使用内核内置 `Java` 全局对象；
   - 当检测到 `frida >= 17` 时读取 `frida_tools/bridges/java.js`，通过 IIFE 参数 `(function(Java) { ... })(bridge)` 局部注入；同时注册 `_on_script_message` 实时透传 JS 异常堆栈。
+
+### 7. 桌面端可扩展三栏压测与数据工作台（`desktop_app/ui/api_page.py`）
+* **三栏插件化架构**：左侧分组可检索工具目录（`消息与压测` / `群组与造数` / `数据与核验`，单击展开）+ 中间配置舱（统一 `32px` 表单控件、`保存配置` 本地持久化至 `config/desktop_settings.json` 的 `api.stress_workbench` 键、`重置参数` 按 YAML 复位、短面板无多余滚动空间）+ 右侧监控战报舱（原生 `QPainter` 实时 TPS 曲线、实时日志每次启动自动清空前一次日志并剥离 ANSI 转义码、结构化结果明细、现代化历史战报卡片流与 HTML/CSV/Markdown 导出及双战报基线对比）。
+* **参数内存覆盖与打包零依赖**：桌面端界面修改的参数通过 `--task-json` / `--profile-overrides-json` 仅在内存中覆盖 YAML（例如本地 YAML 保持 `static`，桌面端仍可实时用 `auto` 跑真机库，互不改写源文件）；[`desktop_app/ui/stress/`](file:///d:/projects/santiao-anti/desktop_app/ui/stress/panels.py) 严禁硬依赖 `utils.*`、`core.*`、`yaml`、`colorlog`，100% 兼容 PyInstaller 冻结打包态。
+* **引擎 CLI 与结构化协议契约**（供新增插件与外围自动化集成复用）：
+  - **CLI 入参**：`--discover-json [--device <UDID>] [--profile <name>] [--profile-overrides-json <json>]`（在线探测设备与命中会话）、`--task-json <tmp_json_path>`（按临时 JSON 执行任务并输出遥测）；
+  - **标准输出协议行**：
+    - `__IM_DISCOVER__<json>`：返回 `online_devices`、`discovery_device`、`devices`、`targets_count`、`targets_preview`；
+    - `__IM_METRICS__<json>`：实时推送 `ready_devices`、`completed`、`total`、`success`、`fail`、`retried`、`tps`、`inflight`、`round`、`elapsed`；
+    - `__IM_SUMMARY__<json>`：任务结束自动归档至 `reports/stress_history/<timestamp>_<tool_id>_<rand>.json`（含 `status`、`headline`、`metrics`、`columns`、`rows`、`tps_series`、`config_snapshot`）。
 
 ---
 
@@ -229,9 +268,17 @@ python tools/im_client.py
   - `SessionTargetManager._get_active_meta_db_path()` 通过 `ls -dt .../meta-wal .../meta` 按 WAL 日志最新修改时间锁定当前真实活跃账号库。
   - `SessionTargetManager.discover_current_user_from_sqlite()` 在线探测设备上当前登录账号，直查本地 `user` 表的 `(cust_id, username, mobile)` 自动覆盖静态兜底配置。
 
-### 2. 已解散群聊软删除脏读拦截 (`state=1` 活跃态过滤)
-* **常见问题**：通过 `im_group_client.py --disband-groups` 解散旧群后，群记录会从 `group_table` 移除，但 `conversation` 表中的历史会话不会物理删除，而是转为 `state=2`（活跃会话为 `state=1`）。此前 `discover_groups_from_sqlite()` 仅按 `conv_type=2` 与群名前缀过滤，导致已解散旧群的 `conv_id` 在 `auto` 自发现时重新混入目标池。
-* **解决机制**：在 [`SessionTargetManager.discover_groups_from_sqlite`](file:///d:/projects/santiao-anti/tools/im_client.py#L1565) 中强制限定 `conv_type=2 AND state=1`，彻底隔离已解散残留群聊。
+### 2. 已解散/占位符僵尸群过滤、通讯录全量群还原与三模式严格隔离
+* **问题 1（已解散与占位符僵尸群）**：解散后的群在 `conversation` 表中可能保留 `state=2`，或 `state=1` 但 `conv_name='default1'`、`last_msg_content` 含 `已解散该群聊`。在留空群名匹配时极易因字母 `d` 排序靠前被误选，导致发送报「群不存在」。
+* **问题 2（通讯录群聊 32 位密文 ID）**：冷启动/新装包后 `conversation` 表仅有近期会话，账号通讯录中全部群聊存在 `group_table` 中且 `group_id` 为 32 位 DES-CBC 密文。
+* **解决机制**（[`SessionTargetManager.discover_groups_from_sqlite`](file:///d:/projects/santiao-anti/tools/im_client.py)）：
+  - `conversation` 强制过滤 `conv_type=2 AND state=1 AND status=1 AND conv_name != '' AND conv_name != 'default1'` 及解散/移出提示；留空关键词时按 `last_msg_time DESC` 优先最近活跃群；
+  - 联合查询 `group_table (group_status=1)` 并通过 `_decode_open_id_to_chat_id()`（`DES/CBC/PKCS5Padding`，`key=iv=b"klohjmz_"`，明文字节 `| 0x30`）还原全部 19 位数字 `chat_id` 后去重合并；
+  - **三模式严格隔离**：
+    - `auto`：优先在线库（Root `adb sqlite3` 或未 Root `run-as` 实时拉取活跃 `meta`），仅当在线库不可达时回退 `local_databases/<UDID>/`；**在线库可达但未命中关键词时，严禁静默串读旧导出库或回退 YAML `static_targets`**，直接提示当前账号真实存在的群聊名称示例；
+    - `local_db`：直接只读查询 `local_databases/<UDID>/` 本地导出库；
+    - `static`：显式读取 `config/im_targets.yaml` 的 `static_targets` 静态池。
+  - **探测自动切换在线真机**：`_discover_snapshot_json()` 当默认选中的 `emulator-5562` 不在线而真机在线时，自动切至在线真机拉取会话并同步更新桌面端设备下拉框。
 
 ### 3. 账号/群组变更后的配置同步与自检闭环
 ```mermaid
@@ -256,10 +303,14 @@ flowchart LR
 | :--- | :--- | :--- |
 | `unable to connect to remote frida-server: closed` | 设备重启或异常退出后 `/data/local/tmp/frida-server` 守护进程未运行 | 通过下方 ADB 命令以 `root` 身份后台拉起 `frida-server` 并确认进程存活后重试 |
 | `unable to access process with pid <PID>` | 未先执行 `adb root`，导致 `frida-server` 以普通 `shell`（uid=2000）身份运行，无权 `ptrace` 附加 App 进程 | 先执行 `adb -s <设备号> root`，杀掉旧的 `shell` 属主 `frida-server` 后以 `root` 权限重新拉起，并核对 `ps -Af` 第一列属主为 `root` |
-| `unable to communicate with remote frida-server` | 本机 Python `frida` 与模拟器 `/data/local/tmp/frida-server` 主版本不一致（如 16 vs 17） | 统一本机与全集群模拟器至相同 `frida` 主版本（当前基线 `frida==16.5.9`）并重启设备端 `frida-server` |
+| `unable to communicate with remote frida-server` | 本机 Python `frida` 与模拟器 `/data/local/tmp/frida-server` 主版本不一致（如 16 vs 17） | Root 设备运行 `im_client.py` / `im_group_client.py` 时会由 `ensure_device_frida_server()` 自动拉取切换至本机同版本（推荐统一升级至 Frida 17+，如 `frida 17.32.3` + `frida-tools 14.13.2`）；未 Root Gadget 真机需重新原地替换包内 `libfrida-gadget.so` 后 `adb install -r` |
 | `TypeError: no setter for property` / `unable to find method 'init'` | 在 Frida 16 下尝试覆写全局只读 `Java` 属性导致脚本加载中断 | 已由 `_assemble_script_source()` 按主版本自适应处理（`<17` 直用内置 `Java`，`>=17` 闭包注入 `bridge`） |
 | `expected return value compatible with java.lang.Object` | Frida `java.js` 在 Hook `finally` 块自动 `$dispose()` 返回值句柄，复用全局实例（含 `Java.retain`）会在第 2 次回调失效 | Hook 返回 `java.lang.Object` 时必须每次现取新包装器（`unitCls.INSTANCE.value` / `booleanCls.TRUE.value`） |
 | `script has been destroyed` / `SIGSEGV` 闪退重启 | 单次 `Java.perform` 内 JNI 局部引用过多与 ART `MarkCompact` GC 扫帧冲突 | 已启用 16 条分片进出 `Java.perform` + `reconnect()` 自动唤醒重连；必要时可调小外层 `batch_size` 并放宽 `delay_between_batches` |
+| `unable to find process with name 'system_server'` | 未 Root 真机后台残留了非 Root 属主的 `frida-server` 霸占 `27042` 端口，导致 Gadget 绑定冲突且 ADB 转发连到了无权枚举进程的 `frida-server` | 已由 `ensure_device_frida_server()` 与 `patch_apk_frida_gadget.py` 自动检测并清理残留非 Root `frida-server` 后重启 App 释放 `27042` 端口 |
+| Android 15/16/17 真机执行 `Java.perform` 报 `script has been destroyed` (`connection-terminated`) | 本机与包内 Gadget 为老版本 `frida 16.5.9`，不兼容 Android 17 (API 37) ART 内存结构 | 升级本机 `pip install -U frida frida-tools` 至 Frida 17+，用 `patch_apk_frida_gadget.py` 原地替换 Gadget 后 `adb install -r` 无损覆盖安装，再用 `--check-gadget` 确认 `[3/3]` 全绿 |
+| 真机发消息提示「群不存在」或气泡出现在左侧灰头像 | ① 误选 `static` 静态旧群或命中 `default1` 已解散僵尸群；② 直接传了 `group_table` 未解密的 32 位 `group_id`；③ 未读到当前登录号 `cust_id` | 已升级 `run-as` 实时查库、`default1`/已解散过滤、`group_table` DES-CBC 还原 19 位 `chat_id` 及 `auto` 模式禁回退静态池；桌面端选 `auto` 并留空/填真实群名关键词即可 |
+| `--switch-env` 报 `ClassNotFoundException: com.bm.santiaotalk.environment.DebugEnvironment` | 手机当前安装的是 **Release 单环境包**（编译时裁剪了切环境模块且 `debuggable="false"`，不支持 `run-as` 与动态切环境） | 如需一包自由切换测试/灰度/正式服并免 Root 实时读库，请换用 **Debug 母包**按第 3.6 节重注安装；若必须测 Release 包，则需分别使用对应环境的 Release APK 注包安装 |
 | 发送若干条后长连接断开、无网络 | 高并发触发网关防刷限流、或电脑 Clash TUN 模式虚拟 DNS (`198.18.0.2`) 接管模拟器长连接超时断流 | 关闭 Clash TUN 模式或将测试服域名设为 `DIRECT`；适当增大批间延时，依赖 `wait_for_channel_ready()` 等待重连恢复 |
 
 * **`frida-server` 手动恢复与状态核查命令（PowerShell）**：

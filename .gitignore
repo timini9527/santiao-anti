@@ -87,3 +87,7 @@ node_modules/
 config/desktop_settings.json
 # Inno Setup 动态生成的本地打包脚本（含宿主机路径）
 desktop_app/installer.iss
+# 本地实验目录（不推送至 Git）
+smart_qa_agent/
+# 本地临时导出与免 Root Gadget 注包产物（APK 等大文件不入仓）
+outputs/

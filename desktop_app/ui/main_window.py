@@ -670,6 +670,13 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+        api_pg = getattr(self, "page_api", None)
+        if api_pg is not None and hasattr(api_pg, "shutdown"):
+            try:
+                api_pg.shutdown()
+            except Exception:
+                pass
+
         pm = getattr(self, "page_mobile", None)
         if pm is not None:
             if hasattr(pm, "_cancel_live_sync"):

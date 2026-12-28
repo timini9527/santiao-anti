@@ -28,15 +28,26 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import frida
-import frida_tools
-
 # 动态确保项目根目录在 sys.path 中
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from tools.im_client import DeviceAccountConfig, CLUSTER_DEVICES
+from tools.im_client import (
+    AppRuntimeBridge,
+    CLUSTER_DEVICES,
+    DeviceAccountConfig,
+    SessionTargetManager,
+    _DISCOVER_LINE_PREFIX,
+    _GADGET_REMOTE_PORT,
+    _METRICS_LINE_PREFIX,
+    _SUMMARY_LINE_PREFIX,
+    _attach_via_frida_gadget,
+    _emit_structured_event,
+    _release_gadget_forward,
+    _require_frida,
+    _require_frida_tools,
+)
 from utils.file_reader.data_loader import load_yaml_data
 
 
@@ -55,9 +66,28 @@ def load_group_targets_config(config_file: str = DEFAULT_GROUP_CONFIG_FILE) -> D
 
 
 # ===========================================================================
-# 🎯 集群 5 台模拟器默认设备基准配置 (与 im_client.py 完全共享单一定义)
+# 🎯 集群 5 台模拟器默认设备基准配置 (惰性解析，避免 import 时触发同步 ADB 阻塞)
 # ===========================================================================
 DEFAULT_CLUSTER_DEVICES: List[DeviceAccountConfig] = CLUSTER_DEVICES
+
+
+def _get_default_cluster_devices(discovery_device_id: str = "emulator-5562") -> List[DeviceAccountConfig]:
+    """按需惰性装配集群设备配置，确保 im_client 惰性化后不会出现空列表越界。"""
+    if DEFAULT_CLUSTER_DEVICES:
+        return list(DEFAULT_CLUSTER_DEVICES)
+    try:
+        devs, _, _ = SessionTargetManager.load_cluster_targets(discovery_device_id=discovery_device_id)
+        if devs:
+            return devs
+    except Exception as exc:
+        print(f"⚠️ [集群设备解析] 动态装载失败，使用默认 5 台模拟器兜底: {exc}")
+    return [
+        DeviceAccountConfig("emulator-5562", "1500692599256551424", "测试050", "19200000050"),
+        DeviceAccountConfig("emulator-5564", "1500692599583707136", "测试051", "19200000051"),
+        DeviceAccountConfig("emulator-5566", "1500692599990554624", "测试052", "19200000052"),
+        DeviceAccountConfig("emulator-5568", "1500692600422567936", "测试053", "19200000053"),
+        DeviceAccountConfig("emulator-5572", "1500692600787472384", "测试054", "19200000054"),
+    ]
 
 
 @dataclass
@@ -379,6 +409,7 @@ class GroupRuntimeBridge:
         self.device_id: str = device_id
         self._session: Optional[Any] = None
         self._script: Optional[Any] = None
+        self._gadget_local_port: Optional[int] = None
         self._is_ready: bool = False
 
     def _run_shell(self, cmd: str, timeout: float = 3.0) -> str:
@@ -394,26 +425,9 @@ class GroupRuntimeBridge:
         except Exception:
             return ""
 
-    def _ensure_frida_server_running(self) -> None:
-        """检查并确保目标设备上的 frida-server 处于运行状态。"""
-        out = self._run_shell("shell ps -A", timeout=2.0)
-        if "frida-server" not in out:
-            subprocess.run(f"adb -s {self.device_id} root", shell=True, capture_output=True, timeout=2.0)
-            time.sleep(0.3)
-            subprocess.run(
-                f"adb -s {self.device_id} shell chmod 755 /data/local/tmp/frida-server",
-                shell=True,
-                capture_output=True,
-                timeout=2.0,
-            )
-            subprocess.Popen(
-                f"adb -s {self.device_id} shell /data/local/tmp/frida-server -D",
-                shell=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            time.sleep(0.8)
+    def _ensure_frida_server_running(self) -> Tuple[bool, bool]:
+        """复用 AppRuntimeBridge 的 Root 探测、残留清理与 frida-server 版本自动切换逻辑。"""
+        return AppRuntimeBridge.ensure_device_frida_server(self.device_id)
 
     def _find_target_pid(self) -> Optional[int]:
         """通过 pidof 精准匹配 App 进程 PID。"""
@@ -433,11 +447,13 @@ class GroupRuntimeBridge:
 
     def _assemble_script_source(self) -> str:
         """自适应 Frida 16/17 组装桥接脚本：16 直接使用内置 Java，17 注入 frida_tools 的 java.js。"""
-        major_ver = int(str(getattr(frida, "__version__", "16")).split(".")[0])
+        frida_mod = _require_frida()
+        major_ver = int(str(getattr(frida_mod, "__version__", "16")).split(".")[0])
         if major_ver < 17:
             return self._BRIDGE_JS
 
-        bridges_dir = Path(frida_tools.__file__).parent / "bridges"
+        frida_tools_mod = _require_frida_tools()
+        bridges_dir = Path(frida_tools_mod.__file__).parent / "bridges"
         java_js_file = bridges_dir / "java.js"
         if not java_js_file.exists():
             raise FileNotFoundError(f"未找到 Frida Java 桥接库: {java_js_file}")
@@ -465,11 +481,19 @@ class GroupRuntimeBridge:
         return None
 
     def connect(self) -> bool:
-        """挂接目标 App 运行时。"""
+        """挂接目标 App 运行时（Root 设备走 USB frida-server，未 Root 真机直连免 Root Gadget）。"""
         if self._is_ready:
             return True
         try:
-            self._ensure_frida_server_running()
+            is_root, killed_stale = self._ensure_frida_server_running()
+            if killed_stale:
+                subprocess.run(
+                    ["adb", "-s", self.device_id, "shell", "am", "force-stop", self.PACKAGE_NAME],
+                    capture_output=True,
+                    timeout=5.0,
+                )
+                time.sleep(0.5)
+
             target_pid = self._find_target_pid()
             if target_pid is None:
                 target_pid = self._launch_target_app()
@@ -477,8 +501,35 @@ class GroupRuntimeBridge:
                 print(f"[{self.device_id}] ❌ 未找到 {self.PACKAGE_NAME} 运行进程，请确保 App 已启动并在前台")
                 return False
 
-            device = frida.get_device_manager().get_device_matching(lambda d: d.id == self.device_id)
-            self._session = device.attach(target_pid)
+            if not is_root:
+                try:
+                    self._session, self._gadget_local_port = _attach_via_frida_gadget(self.device_id)
+                    print(
+                        f"[{self.device_id}] ✨ 已通过免 Root Frida Gadget 通道连接真机 "
+                        f"(127.0.0.1:{self._gadget_local_port} -> {_GADGET_REMOTE_PORT})"
+                    )
+                except Exception as gadget_err:
+                    raise RuntimeError(
+                        f"未 Root 真机免 Root Gadget 通道未就绪 ({gadget_err})。"
+                        f"请确认设备已安装注入包并在前台运行（注包命令：python tools/patch_apk_frida_gadget.py --from-device {self.device_id}）"
+                    ) from gadget_err
+            else:
+                frida_mod = _require_frida()
+                try:
+                    device = frida_mod.get_device_manager().get_device_matching(lambda d: d.id == self.device_id)
+                    self._session = device.attach(target_pid)
+                except Exception as attach_err:
+                    try:
+                        self._session, self._gadget_local_port = _attach_via_frida_gadget(self.device_id)
+                        print(
+                            f"[{self.device_id}] ✨ 已通过免 Root Frida Gadget 通道连接真机 "
+                            f"(127.0.0.1:{self._gadget_local_port} -> {_GADGET_REMOTE_PORT})"
+                        )
+                    except Exception as gadget_err:
+                        raise RuntimeError(
+                            f"{attach_err}；免 Root Gadget 通道亦未就绪 ({gadget_err})"
+                        ) from attach_err
+
             full_source = self._assemble_script_source()
             self._script = self._session.create_script(full_source)
             self._script.load()
@@ -587,6 +638,9 @@ class GroupRuntimeBridge:
         self._session = None
         self._script = None
         self._is_ready = False
+        if self._gadget_local_port:
+            _release_gadget_forward(self.device_id, self._gadget_local_port)
+            self._gadget_local_port = None
 
 
 # ---------------------------------------------------------------------------
@@ -637,31 +691,36 @@ class IMGroupClient:
             return ""
 
     def _query_sqlite(self, sql: str, timeout: float = 5.0) -> List[str]:
-        """通过标准输入管道 (stdin) 将 SQL 注入 sqlite3 执行，彻底杜绝任何 Shell 嵌套引号转义与语法崩溃。"""
+        """优先直连设备 sqlite3；未 Root debuggable 真机自动走 run-as 实时快照；仅在线不可达时回退 local_databases/<UDID>/。"""
         self._ensure_adb_root()
         db_path = self._get_active_db_path()
-        if not db_path:
-            return []
+        if db_path:
+            formatted_sql = sql.strip().rstrip(";") + ";\n"
+            cmd = ["adb", "-s", self.device_id, "shell", f"sqlite3 {db_path}"]
+            try:
+                res = subprocess.run(
+                    cmd,
+                    input=formatted_sql.encode("utf-8"),
+                    capture_output=True,
+                    timeout=timeout,
+                )
+                out = res.stdout.decode("utf-8", errors="replace").strip()
+                if not out and res.stderr:
+                    err = res.stderr.decode("utf-8", errors="replace").strip()
+                    if "Permission denied" in err:
+                        self._ensure_adb_root()
+                        res = subprocess.run(cmd, input=formatted_sql.encode("utf-8"), capture_output=True, timeout=timeout)
+                        out = res.stdout.decode("utf-8", errors="replace").strip()
+                if res.returncode == 0:
+                    return [line.strip() for line in out.splitlines() if line.strip()]
+            except Exception:
+                pass
 
-        formatted_sql = sql.strip().rstrip(";") + ";\n"
-        cmd = ["adb", "-s", self.device_id, "shell", f"sqlite3 {db_path}"]
-        try:
-            res = subprocess.run(
-                cmd,
-                input=formatted_sql.encode("utf-8"),
-                capture_output=True,
-                timeout=timeout,
-            )
-            out = res.stdout.decode("utf-8", errors="replace").strip()
-            if not out and res.stderr:
-                err = res.stderr.decode("utf-8", errors="replace").strip()
-                if "Permission denied" in err:
-                    self._ensure_adb_root()
-                    res = subprocess.run(cmd, input=formatted_sql.encode("utf-8"), capture_output=True, timeout=timeout)
-                    out = res.stdout.decode("utf-8", errors="replace").strip()
-            return [line.strip() for line in out.splitlines() if line.strip()]
-        except Exception:
-            return []
+        live_meta = SessionTargetManager._pull_live_meta_db_via_run_as(self.device_id, package=self.PACKAGE_NAME)
+        if live_meta is not None:
+            return SessionTargetManager._query_local_sqlite_file(live_meta, sql)
+
+        return SessionTargetManager.query_local_exported_sqlite(self.device_id, sql)
 
     def _get_active_db_path(self) -> Optional[str]:
         """获取当前登录账号的底层 SQLite meta 数据库路径 (按最新修改时间排序，兼容多账号切换目录)。"""
@@ -679,7 +738,7 @@ class IMGroupClient:
 
     def get_current_user(self) -> Optional[Dict[str, str]]:
         """直读 App 本地 SQLite user 表，获取当前登录账号的身份元数据 (作为建群创建者)."""
-        sql = "SELECT cust_id, open_id, nickname, username, mobile FROM user LIMIT 1;"
+        sql = "SELECT cust_id, open_id, nickname, username, mobile FROM user WHERE cust_id != '' LIMIT 1;"
         lines = self._query_sqlite(sql)
         for line in lines:
             parts = line.split("|")
@@ -819,10 +878,20 @@ class IMGroupClient:
         max_count: Optional[int] = None,
         exclude_cust_id: Optional[str] = None,
     ) -> List[Dict[str, str]]:
-        """从 config/im_group_targets.yaml 解析目标好友池，并与当前登录账号本地 SQLite 实时对齐。"""
+        """解析目标好友池：支持 local_db_all_friends 免 YAML 全量好友模式及 im_group_targets.yaml 预设。"""
         cfg = load_group_targets_config()
         profiles = cfg.get("friend_profiles") or {}
         active_key = profile_name or cfg.get("active_profile") or ""
+
+        if active_key == "local_db_all_friends":
+            limit = int(max_count if max_count is not None else 200)
+            all_friends = [
+                f for f in self.get_local_friends(limit=max(limit + 50, 500))
+                if not exclude_cust_id or f["cust_id"] != exclude_cust_id
+            ]
+            print(f"✨ [本地库好友池] 从设备 {self.device_id} 装载 {min(len(all_friends), limit)} 位真实有效好友（免 YAML）")
+            return all_friends[:limit]
+
         profile = profiles.get(active_key) if isinstance(profiles, dict) else None
         if not isinstance(profile, dict):
             return self.filter_target_friends(
@@ -1642,12 +1711,13 @@ class ClusterTopologyManager:
     """
 
     @classmethod
-    def inspect_cluster(cls, device_configs: List[DeviceAccountConfig] = DEFAULT_CLUSTER_DEVICES) -> None:
+    def inspect_cluster(cls, device_configs: Optional[List[DeviceAccountConfig]] = None) -> None:
         """巡检当前集群所有设备上的群聊状态看板。"""
+        resolved_devices = device_configs if device_configs else _get_default_cluster_devices()
         print("\n==================================================")
         print("🔍 [集群设备群聊拓扑巡检看板]")
         print("==================================================")
-        for i, cfg in enumerate(device_configs, 1):
+        for i, cfg in enumerate(resolved_devices, 1):
             client = IMGroupClient(device_id=cfg.device_id)
             groups = client.discover_groups(limit=10)
             assigned_group = cfg.dedicated_group.name if cfg.dedicated_group else "未配置"
@@ -1665,7 +1735,7 @@ class ClusterTopologyManager:
     @classmethod
     def batch_init_groups(
         cls,
-        device_configs: List[DeviceAccountConfig] = DEFAULT_CLUSTER_DEVICES,
+        device_configs: Optional[List[DeviceAccountConfig]] = None,
         group_prefix: str = "测试群",
         target_friend_prefixes: Optional[List[str]] = None,
         max_select_count: Optional[int] = None,
@@ -1676,12 +1746,13 @@ class ClusterTopologyManager:
         Returns:
             List[Tuple[设备ID, 群名称, 生成的ChatID]]
         """
+        resolved_devices = device_configs if device_configs else _get_default_cluster_devices()
         results: List[Tuple[str, str, str]] = []
         print("\n==================================================")
-        print(f"🚀 开始为集群 {len(device_configs)} 台设备批量创建专属群...")
+        print(f"🚀 开始为集群 {len(resolved_devices)} 台设备批量创建专属群...")
         print("==================================================")
 
-        for i, cfg in enumerate(device_configs, 1):
+        for i, cfg in enumerate(resolved_devices, 1):
             target_name = f"{group_prefix}{i:03d}"
             client = IMGroupClient(device_id=cfg.device_id)
 
@@ -1716,9 +1787,298 @@ class ClusterTopologyManager:
 
 
 # ---------------------------------------------------------------------------
-# 4. 入口直接执行：配置驱动 (config/im_group_targets.yaml) + CLI 按需覆盖
+# 4. 桌面端统一结构化 CLI 桥接 (--discover-json / --task-json)
+# ---------------------------------------------------------------------------
+def _discover_group_snapshot_json(device_id: str = "") -> Dict[str, Any]:
+    """探测在线 ADB 设备及指定设备本地已有群聊预览，供桌面端消费。"""
+    online = sorted(SessionTargetManager._get_online_adb_devices())
+    online_set = set(online)
+    req_dev = device_id.strip()
+    if req_dev and (not online or req_dev in online_set):
+        target_dev = req_dev
+    elif online:
+        target_dev = online[0]
+    else:
+        target_dev = req_dev or "emulator-5562"
+    dev_cfgs = _get_default_cluster_devices(discovery_device_id=target_dev)
+    known_ids = {d.device_id for d in dev_cfgs}
+
+    devices_info: List[Dict[str, Any]] = []
+    for d in dev_cfgs:
+        devices_info.append({
+            "device_id": d.device_id,
+            "sender_cust_id": d.sender_cust_id,
+            "sender_name": d.sender_name,
+            "online": d.device_id in online_set,
+        })
+    for extra_dev in online:
+        if extra_dev not in known_ids:
+            live = SessionTargetManager.discover_current_user_from_sqlite(extra_dev)
+            devices_info.append({
+                "device_id": extra_dev,
+                "sender_cust_id": live[0] if live else "",
+                "sender_name": live[1] if live else extra_dev,
+                "online": True,
+            })
+
+    groups_preview: List[Dict[str, str]] = []
+    groups_count = 0
+    if target_dev in online_set:
+        try:
+            client = IMGroupClient(device_id=target_dev)
+            all_groups = client._get_all_candidate_groups(limit=200)
+            groups_count = len(all_groups)
+            groups_preview = [
+                {"name": g.name, "chat_id": g.chat_id}
+                for g in all_groups[:20]
+            ]
+        except Exception as exc:
+            print(f"⚠️ [群聊探测] 读取设备 {target_dev} 群列表异常: {exc}", flush=True)
+
+    return {
+        "online_devices": online,
+        "discovery_device": target_dev,
+        "devices": devices_info,
+        "groups_count": groups_count,
+        "groups_preview": groups_preview,
+    }
+
+
+def _build_group_yaml_snippet(items: List[Tuple[str, str]]) -> str:
+    """将新建成功的 (群名, ChatID) 列表拼装为可直接贴入 config/im_targets.yaml 的片段。"""
+    if not items:
+        return ""
+    lines = [
+        f'  - {{ name: "{name}", chat_type: "GROUP", to_cust_id: "0", chat_id: "{cid}", is_top: false }}'
+        for name, cid in items
+        if cid
+    ]
+    return "\n".join(lines)
+
+
+def _run_group_cli_task(task_cfg: Dict[str, Any]) -> int:
+    """根据桌面端下发的 JSON 配置执行群创建/转让/退群/解散任务，并回报统一结构化战报。"""
+    mode = str(task_cfg.get("mode", "batch_single")).strip()
+    device_id = str(task_cfg.get("device_id", "")).strip()
+    group_prefix = str(task_cfg.get("group_prefix", "测试群")).strip() or "测试群"
+    target_group_name = str(task_cfg.get("target_group_name", "正式群001")).strip()
+    batch_count = max(1, int(task_cfg.get("batch_count", 10)))
+    digits_padding = max(1, int(task_cfg.get("digits_padding", 3)))
+    raw_start = task_cfg.get("start_index")
+    start_index: Optional[int] = int(raw_start) if raw_start not in (None, "", 0) else None
+    raw_end = task_cfg.get("end_index")
+    end_index: Optional[int] = int(raw_end) if raw_end not in (None, "", 0) else None
+    friend_profile = str(task_cfg.get("friend_profile", "a0110_selected_friends")).strip() or "a0110_selected_friends"
+    max_invite_count = max(1, int(task_cfg.get("max_invite_count", 200)))
+    transfer_owner_to = str(task_cfg.get("transfer_owner_to", "A0110")).strip()
+
+    online = sorted(SessionTargetManager._get_online_adb_devices())
+    if not device_id:
+        devs = _get_default_cluster_devices(discovery_device_id=online[0] if online else "emulator-5562")
+        device_id = online[0] if online else (devs[0].device_id if devs else "emulator-5562")
+
+    started_at_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    t0 = time.time()
+
+    _emit_structured_event(_METRICS_LINE_PREFIX, {
+        "ready_devices": len(online) if mode == "batch_cluster" else (1 if device_id in online else 0),
+        "total_devices": len(_get_default_cluster_devices()) if mode == "batch_cluster" else 1,
+        "completed": 0,
+        "total": batch_count if mode == "batch_single" else 1,
+        "success": 0,
+        "fail": 0,
+        "retried": 0,
+        "tps": 0.0,
+        "inflight": 0,
+        "round": 1,
+        "elapsed": 0.0,
+    })
+
+    rows: List[List[Any]] = []
+    columns: List[str] = ["设备", "群名称", "ChatID / 对象", "动作", "结果"]
+    yaml_pairs: List[Tuple[str, str]] = []
+    total_cnt = 0
+    succ_cnt = 0
+    fail_cnt = 0
+
+    if mode == "batch_cluster":
+        cluster_res = ClusterTopologyManager.batch_init_groups(
+            group_prefix=group_prefix,
+            max_select_count=max_invite_count,
+            friend_profile=friend_profile,
+        )
+        total_cnt = len(cluster_res)
+        for dev_id, g_name, cid in cluster_res:
+            ok = bool(cid)
+            succ_cnt += 1 if ok else 0
+            fail_cnt += 0 if ok else 1
+            if ok:
+                yaml_pairs.append((g_name, cid))
+            rows.append([dev_id, g_name, cid or "-", "集群建群", "成功" if ok else "失败"])
+    else:
+        client = IMGroupClient(device_id=device_id)
+        if mode == "batch_single":
+            created = client.batch_create_groups(
+                count=batch_count,
+                prefix=group_prefix,
+                start_index=start_index,
+                digits=digits_padding,
+                max_select_count=max_invite_count,
+                friend_profile=friend_profile,
+            )
+            total_cnt = batch_count
+            succ_cnt = len(created)
+            fail_cnt = max(0, total_cnt - succ_cnt)
+            for grp in created:
+                yaml_pairs.append((grp.name, grp.chat_id))
+                rows.append([device_id, grp.name, grp.chat_id, "批量建群", "成功"])
+        elif mode == "single":
+            total_cnt = 1
+            grp = client.create_group(
+                group_name=target_group_name,
+                max_select_count=max_invite_count,
+                friend_profile=friend_profile,
+            )
+            if grp:
+                succ_cnt = 1
+                yaml_pairs.append((grp.name, grp.chat_id))
+                rows.append([device_id, grp.name, grp.chat_id, "单群创建", "成功"])
+            else:
+                fail_cnt = 1
+                rows.append([device_id, target_group_name, "-", "单群创建", "失败"])
+        elif mode == "batch_transfer":
+            res = client.batch_transfer_owners(
+                prefix=group_prefix,
+                target_friend_or_openid=transfer_owner_to,
+                start_index=start_index,
+                end_index=end_index,
+            )
+            total_cnt = int(res.get("total", 0))
+            succ_cnt = int(res.get("success", 0))
+            fail_cnt = int(res.get("fail", 0))
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", transfer_owner_to, "批量转让群主", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+        elif mode == "batch_quit":
+            res = client.batch_quit_groups(
+                prefix=group_prefix,
+                start_index=start_index,
+                end_index=end_index,
+            )
+            total_cnt = int(res.get("total", 0))
+            succ_cnt = int(res.get("success", 0))
+            fail_cnt = int(res.get("fail", 0))
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", "批量退群", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+        elif mode == "batch_disband":
+            res = client.batch_disband_groups(
+                prefix=group_prefix,
+                start_index=start_index,
+                end_index=end_index,
+            )
+            total_cnt = int(res.get("total", 0))
+            succ_cnt = int(res.get("success", 0))
+            fail_cnt = int(res.get("fail", 0))
+            rows.append([device_id, f"{group_prefix} ({start_index or '*'}~{end_index or '*'})", "-", "批量解散", f"成功 {succ_cnt} / 失败 {fail_cnt}"])
+        elif mode in ("single_transfer", "transfer"):
+            total_cnt = 1
+            ok = client.transfer_owner(group_name_or_id=target_group_name, target_friend_or_openid=transfer_owner_to)
+            succ_cnt = 1 if ok else 0
+            fail_cnt = 0 if ok else 1
+            rows.append([device_id, target_group_name, transfer_owner_to, "单群转让", "成功" if ok else "失败"])
+        elif mode in ("single_quit", "quit"):
+            total_cnt = 1
+            ok = client.quit_group(group_name_or_id=target_group_name)
+            succ_cnt = 1 if ok else 0
+            fail_cnt = 0 if ok else 1
+            rows.append([device_id, target_group_name, "-", "单群退出", "成功" if ok else "失败"])
+        elif mode in ("single_disband", "disband"):
+            total_cnt = 1
+            ok = client.disband_group(group_name_or_id=target_group_name)
+            succ_cnt = 1 if ok else 0
+            fail_cnt = 0 if ok else 1
+            rows.append([device_id, target_group_name, "-", "单群解散", "成功" if ok else "失败"])
+        else:
+            print(f"❌ 不支持的群拓扑任务模式: {mode}", flush=True)
+            return 2
+
+    elapsed = max(0.01, time.time() - t0)
+    rate = round(succ_cnt / elapsed, 2)
+    success_rate = (succ_cnt / total_cnt * 100.0) if total_cnt > 0 else 0.0
+    if total_cnt > 0 and fail_cnt == 0:
+        status = "passed"
+        headline = f"验收通过：模式 {mode} 完成 {succ_cnt}/{total_cnt} 个群操作（耗时 {elapsed:.2f}s）"
+    elif succ_cnt > 0:
+        status = "partial"
+        headline = f"部分失败：模式 {mode} 成功 {succ_cnt}/{total_cnt}，失败 {fail_cnt}"
+    else:
+        status = "failed"
+        headline = f"执行失败：模式 {mode} 成功 0/{total_cnt}，请检查设备登录态与日志"
+
+    _emit_structured_event(_METRICS_LINE_PREFIX, {
+        "ready_devices": len(online) if mode == "batch_cluster" else (1 if device_id in online else 0),
+        "total_devices": len(_get_default_cluster_devices()) if mode == "batch_cluster" else 1,
+        "completed": total_cnt,
+        "total": total_cnt,
+        "success": succ_cnt,
+        "fail": fail_cnt,
+        "retried": 0,
+        "tps": rate,
+        "inflight": 0,
+        "round": 1,
+        "elapsed": round(elapsed, 2),
+    })
+
+    _emit_structured_event(_SUMMARY_LINE_PREFIX, {
+        "tool_id": "im_group",
+        "tool_name": "协议批量建群与治理",
+        "status": status,
+        "headline": headline,
+        "started_at": started_at_str,
+        "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "duration_seconds": round(elapsed, 2),
+        "metrics": [
+            {"label": "成功 / 总量", "value": f"{succ_cnt} / {total_cnt}"},
+            {"label": "成功率", "value": f"{success_rate:.1f}%"},
+            {"label": "处理速率", "value": f"{rate:.2f} 群/秒"},
+            {"label": "总耗时", "value": f"{elapsed:.2f}s"},
+        ],
+        "columns": columns,
+        "rows": rows,
+        "tps_series": [],
+        "yaml_snippet": _build_group_yaml_snippet(yaml_pairs),
+        "config_snapshot": {
+            "mode": mode,
+            "device_id": device_id,
+            "group_prefix": group_prefix,
+            "friend_profile": friend_profile,
+        },
+    })
+    return 0 if status != "failed" else 1
+
+
+# ---------------------------------------------------------------------------
+# 5. 入口直接执行：配置驱动 (config/im_group_targets.yaml) + CLI 按需覆盖
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
+    # 桌面端结构化 CLI 快捷入口（免打印冗余横幅，便于 JSON 协议解析）
+    if "--discover-json" in sys.argv or "--task-json" in sys.argv:
+        quick_parser = argparse.ArgumentParser(description="三条 IM 群组拓扑治理引擎 (桌面端模式)")
+        quick_parser.add_argument("--discover-json", action="store_true")
+        quick_parser.add_argument("--device", type=str, default="")
+        quick_parser.add_argument("--task-json", type=str, default="")
+        q_args, _ = quick_parser.parse_known_args()
+        if q_args.discover_json:
+            snap = _discover_group_snapshot_json(device_id=q_args.device)
+            _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
+            sys.exit(0)
+        if q_args.task_json:
+            try:
+                payload = json.loads(Path(q_args.task_json).read_text(encoding="utf-8"))
+                sys.exit(_run_group_cli_task(payload))
+            except (KeyboardInterrupt, SystemExit):
+                sys.exit(0)
+            except Exception as exc:
+                print(f"❌ [群拓扑任务异常] {exc}", flush=True)
+                sys.exit(1)
+
     print("==================================================")
     print("🚀 三条 IM 自动化群组拓扑与测试数据治理引擎 (微秒协议版)")
     print("==================================================")
@@ -1741,10 +2101,12 @@ if __name__ == "__main__":
     MAX_INVITE_COUNT = int(profile_meta.get("max_invite_count", 200))
     INVITE_BATCH_SIZE = int(task_cfg.get("invite_batch_size", 30))
 
+    resolved_cluster_devices = _get_default_cluster_devices()
+    safe_idx = max(0, min(TARGET_DEVICE_INDEX, len(resolved_cluster_devices) - 1))
     default_device_id = (
         CONFIGURED_DEVICE_ID
         if CONFIGURED_DEVICE_ID
-        else DEFAULT_CLUSTER_DEVICES[TARGET_DEVICE_INDEX].device_id
+        else resolved_cluster_devices[safe_idx].device_id
     )
 
     print(

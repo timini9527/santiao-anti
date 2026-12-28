@@ -155,27 +155,58 @@ sequenceDiagram
 #### 2. 群聊场景中 `chat_id` 的获取（两条核心提取路径）
 群聊在底层属于**多播广播模式（Multicast Fan-out）**，网关必须依靠 `chat_id` 作为群主键来拉取全群在线成员并分发，因此必须填写真实的群 GroupID。
 
-* **路径 A（最常用）：从主页活跃会话表 `conversation` 中动态提取**
-  - **适用场景**：当前主页列表中能看到的群会话。
-  - **SQL 提取语句**：
+* **路径 A（活跃会话优先）：从主页活跃会话表 `conversation` 中提取**
+  - **适用场景**：当前主页列表中已产生消息的活跃群会话。
+  - **SQL 提取语句（必须过滤 `default1` 与已解散僵尸群）**：
     ```sql
-    SELECT conv_id, conv_name FROM conversation WHERE conv_type = 2;
+    SELECT conv_id, conv_name, is_top
+    FROM conversation
+    WHERE conv_type = 2 AND state = 1 AND status = 1
+      AND conv_name != '' AND conv_name != 'default1'
+      AND last_msg_content NOT LIKE '%已解散该群聊%'
+      AND last_msg_content NOT LIKE '%移出群%'
+    ORDER BY last_msg_time DESC;
     ```
-  - **映射关系**：当 `conv_type == 2` 时，数据库主键 `conv_id` **100% 完全等价于群聊的 `chat_id`**！
-  - **真实案例**：主页上的【测试群001】，其在 `conversation` 表中的 `conv_id` 为 `1558306114846638080`，该值即为直投发送时所需的 `chat_id`。
+  - **映射关系**：当 `conv_type == 2` 时，19 位数字主键 `conv_id` **100% 完全等价于群聊的 `chat_id`**。
+  - **僵尸群避坑**：部分已解散群聊在 `conversation` 表中 `state` 仍保持 `1`，但 `conv_name` 会被置为占位符 `default1`（App 端显示为空白群名），必须显式过滤，否则向其发消息会被网关拒收并提示「群不存在」。
 
-* **路径 B（冷启动防丢失）：从通讯录群组资料库 `group_table` / `group_data` 中静态提取**
-  - **适用场景**：主页聊天记录被清空，或新拉入群但主页尚未产生会话项。
-  - **底层数据库路径**：`/data/data/com.santiaotalk.im/databases/IM_Data/<openId>/meta`
+* **路径 B（通讯录全量群聊还原）：从 `group_table` 提取并解密还原 19 位 `chat_id`**
+  - **适用场景**：新装包、清缓存或冷启动后，主页 `conversation` 表只有少量近期群聊，而通讯录（创建/管理/加入的全部群聊）完整保存在 `group_table` 表中。
+  - **关键逆向发现（重要纠正）**：`group_table.group_id` **不是** 19 位数字 `chat_id`，而是 **32 位 Base64URL 编码的 DES-CBC 密文（OpenGroupId）**，例如 `LQtvE_uzteJymctCD293FhG35KzZUJd9`。若直接把该 32 位密文传入 `WebSocketManager.sendTextMessage(chatId, ...)`，服务端会直接拒收并报「群不存在」！
+  - **精确还原算法（对齐客户端 `com.network.lib.mobile.LocalIdentityConverter`）**：
+    - 加密算法：`DES/CBC/PKCS5Padding`，密钥与 IV 均为 8 字节 ASCII `b"klohjmz_"`；
+    - 明文还原：Base64URL 解码 → DES-CBC 解密 → 去除 PKCS5 填充后得到 19 个原始数字字节（值域 `0x00 ~ 0x09`），每字节与 `0x30`（`ord('0')`）做按位或/异或即还原为精确的 19 位数字 `chat_id`：
+      ```python
+      import base64
+      from Crypto.Cipher import DES
+
+      def decode_open_id_to_chat_id(open_id: str) -> str:
+          raw = base64.urlsafe_b64decode(open_id + "=" * (-len(open_id) % 4))
+          key = b"klohjmz_"
+          pt = DES.new(key, DES.MODE_CBC, iv=key).decrypt(raw)
+          pad = pt[-1]
+          if 1 <= pad <= 8 and pt[-pad:] == bytes([pad]) * pad:
+              pt = pt[:-pad]
+          return bytes(b | 0x30 for b in pt).decode("ascii")
+      ```
+    - **真机实测核对样本（147 / 147 命中率 100%）**：
+
+      | 群名称 | `group_table.group_id`（32 位密文） | 还原后的 19 位 `chat_id`（与 `conversation.conv_id` 一致） |
+      | :--- | :--- | :--- |
+      | `离线` | `LQtvE_uzteJymctCD293FhG35KzZUJd9` | `1594488310074490880` |
+      | `离线- iOS` | `zPMNOXWKjyLpPfeIeGQuW0XzC18EBHWl` | `1594481948498116608` |
+      | `大群` | `7cJQXGNMLLipa4p51to0T0XHMFmJqHLL` | `1173766288888086528` |
   - **SQL 提取语句**：
     ```sql
-    -- 方式 1：从群组元数据表提取 (按群名称检索)
-    SELECT group_id, group_name FROM group_table WHERE group_name = '测试群001';
-    
-    -- 方式 2：从群组资料表提取
-    SELECT group_no, group_name FROM group_data WHERE group_name = '测试群001';
+    SELECT group_id, group_name
+    FROM group_table
+    WHERE group_status = 1 AND group_name != '' AND group_name != 'default1'
+    ORDER BY updated_time DESC, id DESC;
     ```
-  - **映射关系**：查询返回的 `group_id` 或 `group_no` 即为目标群真实的 `chat_id`。
+  - **双表联合去重策略**（已落地于 [`SessionTargetManager.discover_groups_from_sqlite`](file:///d:/projects/santiao-anti/tools/im_client.py)）：优先读取 `conversation` 活跃群聊，再合并 `group_table` 经 `_decode_open_id_to_chat_id()` 还原出的全量群聊并按 19 位数字 `chat_id` 去重，确保通讯录内全部真实群聊（含未在首页出现过的群）均可直接投递。
+
+* **免 Root 真机实时 `run-as` 取库链路**：
+  - 在未 Root 的 `debuggable=true` 真机上，普通 `adb shell sqlite3 /data/data/...` 无权直读沙箱；`SessionTargetManager._pull_live_meta_db_via_run_as()` 通过 `adb shell "run-as com.santiaotalk.im ls -t databases/IM_Data/*/meta-wal databases/IM_Data/*/meta"` 定位最新活跃账号库，并通过 `adb exec-out run-as com.santiaotalk.im cat ...` 将 `meta`、`-wal`、`-shm` 拉取到临时目录用本机 Python `sqlite3` 毫秒级只读查询（10 秒内复用缓存），确保实时读取当前登录账号的 `cust_id`（`WHERE cust_id != ''`）、全量群聊与好友，且在在线库可达但未命中关键词时不回退至过期导出库或静态假群。
 
 #### 3. `chat_id` 与 `to_cust_id` 对偶互补矩阵
 
@@ -210,7 +241,7 @@ sequenceDiagram
       String richContent,          // 富媒体结构体 (填 null)
       String contentJson,          // 扩展 JSON (填 null)
       List<String> atCustIds,      // @提醒成员列表 (填 null)
-      boolean isBurnAfterReading,  // 阅后即焚标识 (填 false)
+      boolean prepareNotified,     // 是否跳过发送前本地落库准备链（免落库极速模式填 true，首条建会话填 false）
       boolean isGroupNotify        // 群提示消息 (填 false)
   );
   ```
@@ -414,7 +445,32 @@ if (completed - last_report_count >= report_interval) or (last_report_count == 0
 
 ---
 
-## 🎯 七、技术方案总结
+## 🎯 七、端侧 4 套业务环境持久化结构与免 Root 切环境机制
+
+通过解析 `com.santiaotalk.im` 的 `AndroidManifest.xml` 与 `com.bm.santiaotalk.environment` 字节码，确认三条 IM 客户端内部通过 `DebugEnvironment` 与 `DebugEnvironmentStore` 管理业务环境覆盖：
+
+* **持久化文件**：`/data/data/com.santiaotalk.im/shared_prefs/santiao_environment.xml`（App 启动阶段由 `EnvironmentOverrideProvider`（`initOrder=100`）最优先加载）。
+* **Debug 包 vs Release 包边界**：`DebugEnvironment` 与 `EnvironmentOverrideProvider` **仅编译进 Debug 包（如 `developmentDebug`）**；**Release 单环境包**在编译期会裁剪上述切环境类并关闭 `android:debuggable="false"`，8 个域名写死在 `AndroidManifest.xml` 的 `com.santiao.domain.*` `<meta-data>`（供 `UrlConfig` 直接读取），因此 Release 包既不支持 `--switch-env` 动态切环境，也不支持 `run-as` 实时读库。
+* **外部切换工具失效原因**：`EnvironmentSwitchActivity` 声明了 `android:protectionLevel="signature"` 权限（`com.santiaotalk.im.permission.SWITCH_ENVIRONMENT`），重签名注入 Frida Gadget 后的 APK 因证书变更无法被原版「三条环境切换器」唤起，卸载重装后会回退至 Manifest 默认测试服。
+* **4 套官方环境精确参数表（共 9 个 SharedPreferences 键）**：
+
+| 环境枚举 (`DebugEnvironment`) | `name` | `api_base_url` | `socket_host` | `file_base_url` / `file_host` | `h5_base_url` | `endpoint_fallback_enabled` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: |
+| **`DEVELOPMENT`**（测试） | `development` | `http://27.155.82.46:45966` | `27.155.82.46` | `http://121.204.228.20` / `121.204.228.20` | `http://27.155.82.48:30011` | `false` |
+| **`GRAY_SCALE`**（灰度） | `grayScale` | `https://api.3tai.vip` | `blows.3tai.vip` | `https://3tai.vip` / `3tai.vip` | `https://apph5.3tai.vip` | `false` |
+| **`OFFICIAL`**（正式） | `official` | `https://gateway.3ts.xin` | `blows.3ts.xin` | `https://3ts.xin` / `3ts.xin` | `https://apph5.baimokeji.cn` | `true` |
+| **`STORE`**（商店） | `store` | `https://gateway.3ts.xin` | `blows.3ts.xin` | `https://3ts.xin` / `3ts.xin` | `https://apph5.baimokeji.cn` | `true` |
+
+> 其余 2 个公共字段均为：`api_encryption_enabled = true`、`oss_endpoint_config_url = "https://v06xlyjw.oss-cn-beijing.aliyuncs.com/logo.png"`。
+
+* **免 Root 一键切环境命令**（已集成至 [`tools/patch_apk_frida_gadget.py`](file:///d:/projects/santiao-anti/tools/patch_apk_frida_gadget.py)，先 `am force-stop` 再通过 `run-as` Base64 直写官方 XML 并回读校验、自动拉起 App）：
+  ```powershell
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env official   # 可选 official / gray / dev / store
+  ```
+
+---
+
+## 🎯 八、技术方案总结
 
 1. **零 UI 干扰**：不受界面弹窗、软键盘弹出、输入法卡顿、界面未渲染等任何 UI 因素影响；
 2. **免登录握手开销**：直连真机进程内已经完成 TCP TLS 握手与心跳保活的 `WebSocketManager` 单例，100% 模拟真实已鉴权会话；

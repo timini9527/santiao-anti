@@ -3,8 +3,8 @@
 =======================================================
 三条 IM 自动化测试控制台 (原生桌面端) - 配置与持久化管理
 =======================================================
-负责所有选择状态、设备端口、UDID、聊天好友昵称、测试视角等参数的本地持久化记忆，
-确保软件关闭或切换页面后 100% 保持上一次的配置，绝不重置。
+负责所有选择状态、设备端口、聊天好友昵称、测试视角等参数的本地持久化记忆，
+确保软件关闭或切换页面后 100% 保持上一次的配置，绝不重置（实时设备 UDID 除外）。
 """
 import os
 import re
@@ -48,11 +48,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "device2_platform": "",
         "device3_platform": "",
         "remote_appium": "127.0.0.1:4723",
-        "remote_udid": "",
         "remote_appium2": "127.0.0.1:4724",
-        "remote_udid2": "",
         "remote_appium3": "127.0.0.1:4725",
-        "remote_udid3": "",
         "appium_urls_expanded": False,
         "private_chat_name": "",
         "group_chat_name": "",
@@ -105,6 +102,24 @@ class DesktopConfigManager:
     def __init__(self):
         self._settings = self._load()
 
+    @staticmethod
+    def _strip_transient_device_fields(settings: Dict[str, Any]) -> None:
+        """清理无需本地持久化的实时设备 UDID 字段，防止历史旧设备号残留。"""
+        mobile_cfg = settings.get("mobile")
+        if isinstance(mobile_cfg, dict):
+            for key in ("remote_udid", "remote_udid2", "remote_udid3"):
+                mobile_cfg.pop(key, None)
+
+        api_cfg = settings.get("api")
+        if isinstance(api_cfg, dict):
+            workbench = api_cfg.get("stress_workbench")
+            if isinstance(workbench, dict):
+                panels = workbench.get("panels")
+                if isinstance(panels, dict):
+                    for panel_state in panels.values():
+                        if isinstance(panel_state, dict):
+                            panel_state.pop("device_id", None)
+
     def _load(self) -> Dict[str, Any]:
         if os.path.exists(CONFIG_FILE):
             try:
@@ -117,6 +132,7 @@ class DesktopConfigManager:
                             merged[k].update(v)
                         else:
                             merged[k] = v
+                    self._strip_transient_device_fields(merged)
                     return merged
             except Exception as e:
                 print(f"[Config] 加载本地配置异常: {e}")
@@ -125,6 +141,7 @@ class DesktopConfigManager:
     def save(self):
         """将当前内存中的配置保存至本地磁盘"""
         try:
+            self._strip_transient_device_fields(self._settings)
             os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
             with open(CONFIG_FILE, "w", encoding="utf-8") as f:
                 json.dump(self._settings, f, ensure_ascii=False, indent=2)

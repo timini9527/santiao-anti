@@ -106,7 +106,8 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip uv
           .venv/bin/uv pip install --python .venv/bin/python --only-binary=cryptography "cryptography==43.0.3"
-          .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio
+          .venv/bin/uv pip install --python .venv/bin/python PyQt6 PyInstaller Pillow pytest pytest-check pytest-rerunfailures allure-pytest Appium-Python-Client selenium hmnextauto lxml requests PyYAML colorlog ImageHash pypinyin python-dateutil psutil "opencv-python-headless<5.0" numpy setuptools tidevice uiautomator2 grpcio "frida==17.32.3" "frida-tools==14.13.2" "pycryptodome>=3.23.0"
+          .venv/bin/uv pip install --python .venv/bin/python "lief>=1.0.0" || echo "提示: 可选 APK 注包依赖 lief 跳过"
           # 避免 rapidocr-onnxruntime 拉入完整 GUI 版 opencv-python 与 PyQt6 的 Qt Cocoa 库冲突；
           # 固定 onnxruntime==1.23.2 同时兼容 macOS arm64 与 x86_64 (cp313)
           .venv/bin/uv pip install --python .venv/bin/python "onnxruntime==1.23.2" pyclipper shapely six
@@ -166,8 +167,16 @@ jobs:
           APP_BIN="dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
           test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/allure-cli/bin/allure"
           test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/adb"
+          test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/im_client.py"
+          test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/im_group_client.py"
+          test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/export_im_database.py"
+          test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/docs"
+          test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/outputs"
           echo "执行打包产物内置自举 pytest 收集自检 (验证 cv2/rapidocr/config 零异常)..."
           "${APP_BIN}" --internal-pytest --collect-only -q tests/smoke_test/test_smoke_chat.py::TestSmokeChatCore::test_send_text_message
+          echo "执行打包产物内置自举 tools 自检 (验证 --internal-tool / frida / pycryptodome 零异常)..."
+          "${APP_BIN}" --internal-tool tools/export_im_database.py --help >/dev/null
+          "${APP_BIN}" --internal-tool tools/im_client.py --help >/dev/null
 
       - name: 上传最终生成的 macOS DMG 安装包至 GitHub 页面 (${{ matrix.arch }})
         uses: actions/upload-artifact@v4

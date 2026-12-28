@@ -59,13 +59,13 @@
 
 ## ⚙️ 六、05_压测与测试工具引擎
 
-> 对应 `tools/im_client.py` 与 `tools/im_group_client.py` 的底层架构与运维 SOP。
+> 对应 `tools/im_client.py`、`tools/im_group_client.py`、`tools/patch_apk_frida_gadget.py`、`tools/export_im_database.py` 与桌面端三栏压测工作台（`desktop_app/ui/api_page.py`、`desktop_app/ui/stress/`）的底层架构与运维 SOP。
 
 | 文档名称 | 文件路径 | 核心作用与适用场景 |
 | :--- | :--- | :--- |
-| **IM 分布式长连接压测引擎流程规范** | [IM分布式长连接压测引擎流程规范.md](05_压测与测试工具引擎/IM分布式长连接压测引擎流程规范.md) | 详述 `tools/im_client.py` 的 Frida RPC 协议直投、两阶段建会话、背压流控、语料缓存与脏数据隔离 SOP |
-| **IM 群组拓扑与数据治理引擎流程规范** | [IM群组拓扑与数据治理引擎流程规范.md](05_压测与测试工具引擎/IM群组拓扑与数据治理引擎流程规范.md) | 详述 `tools/im_group_client.py` 的极速建群、退群、群主转让、一键解散与 `state=2` 识别治理流程 |
-| **IM 端侧元数据逆向与长连接直投规范** | [IM端侧元数据逆向与长连接直投规范.md](05_压测与测试工具引擎/IM端侧元数据逆向与长连接直投规范.md) | 说明如何从 Android 沙箱 SQLite 提取 `cust_id`/`openId`/`chat_id` 并直连 Netty 长连接网关 |
+| **IM 分布式长连接压测引擎流程规范** | [IM分布式长连接压测引擎流程规范.md](05_压测与测试工具引擎/IM分布式长连接压测引擎流程规范.md) | 详述 `tools/im_client.py` 与桌面端压测工作台的 Frida 17 / 免 Root Gadget 协议直投、两阶段建会话、背压流控、全量群还原与排障 SOP |
+| **IM 群组拓扑与数据治理引擎流程规范** | [IM群组拓扑与数据治理引擎流程规范.md](05_压测与测试工具引擎/IM群组拓扑与数据治理引擎流程规范.md) | 详述 `tools/im_group_client.py` 的极速建群、退群、群主转让、一键解散、免 Root 本地库好友池与桌面端集成流程 |
+| **IM 端侧元数据逆向与长连接直投规范** | [IM端侧元数据逆向与长连接直投规范.md](05_压测与测试工具引擎/IM端侧元数据逆向与长连接直投规范.md) | 说明如何从 Android 沙箱 SQLite（含免 Root `run-as` 与 `group_table` 32 位密文群 ID 的 DES-CBC 还原）提取元数据、4 套环境持久化结构及直连 Netty 网关 |
 
 ---
 

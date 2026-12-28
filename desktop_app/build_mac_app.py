@@ -179,7 +179,7 @@ def trigger_github_cloud_build():
     try:
         # 仅暂存已追踪文件的修改以及项目核心目录的新文件，跳过临时数据库
         subprocess.run(["git", "add", "-u"], cwd=PROJECT_ROOT, capture_output=True, timeout=10)
-        for track_dir in ["desktop_app", "config", "tests", "pages", "locators", "core", "utils", "scripts", ".github"]:
+        for track_dir in ["desktop_app", "config", "tests", "pages", "locators", "core", "utils", "scripts", "tools", ".github"]:
             dir_path = os.path.join(PROJECT_ROOT, track_dir)
             if os.path.exists(dir_path):
                 subprocess.run(["git", "add", track_dir], cwd=PROJECT_ROOT, capture_output=True, timeout=10)
@@ -483,6 +483,9 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=desktop_app.ui.mobile_page",
         "--hidden-import=desktop_app.ui.web_page",
         "--hidden-import=desktop_app.ui.api_page",
+        "--hidden-import=desktop_app.ui.stress.panels",
+        "--hidden-import=desktop_app.ui.stress.report_builder",
+        "--hidden-import=desktop_app.ui.stress.tps_chart",
         "--hidden-import=desktop_app.ui.devices_page",
         "--hidden-import=desktop_app.ui.reports_page",
         "--hidden-import=desktop_app.ui.inspector_page",
@@ -593,6 +596,21 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
 
     if importlib.util.find_spec("av") is not None:
         cmd.extend(["--hidden-import=av", "--collect-all=av", "--copy-metadata=av"])
+
+    # 压测/建群/免 Root Gadget 与密文群 ID 解密依赖（frida 17 + frida_tools/bridges/java.js + pycryptodome + lief）
+    if importlib.util.find_spec("frida") is not None:
+        cmd.extend(["--hidden-import=frida", "--collect-all=frida", "--copy-metadata=frida"])
+    if importlib.util.find_spec("frida_tools") is not None:
+        cmd.extend(["--hidden-import=frida_tools", "--collect-all=frida_tools", "--copy-metadata=frida-tools"])
+    if importlib.util.find_spec("Crypto") is not None:
+        cmd.extend([
+            "--hidden-import=Crypto",
+            "--hidden-import=Crypto.Cipher",
+            "--hidden-import=Crypto.Cipher.DES",
+            "--collect-all=Crypto",
+        ])
+    if importlib.util.find_spec("lief") is not None:
+        cmd.extend(["--hidden-import=lief", "--collect-all=lief"])
 
     if importlib.util.find_spec("pymobiledevice3") is not None:
         import importlib.metadata as _ilm

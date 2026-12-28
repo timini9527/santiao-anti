@@ -11,6 +11,7 @@
 """
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -45,13 +47,13 @@ BASE_DATABASES_DIR: Path = (
 ).resolve()
 
 
-def get_timestamp_output_dir() -> Path:
-    """动态生成当前精确时刻的时间戳导出目录路径。"""
-    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return (BASE_DATABASES_DIR / timestamp_str).resolve()
+def format_device_dir_name(device_id: str) -> str:
+    """将手机 UDID / ADB 序列号清洗为安全文件夹名（保留字母/数字/-/_/.，替换 : 等非法字符）。"""
+    clean = re.sub(r'[\x00-\x1f\\/:*?"<>|\r\n\t]+', "_", str(device_id or "").strip()).strip(" .")
+    return clean or "unknown_device"
 
 
-# 本地数据库导出的目标路径 (若设为 None 则每次执行时自动调用 get_timestamp_output_dir() 动态生成隔离目录)
+# 本地数据库导出的目标根目录 (若设为 None 则默认保存至 ./local_databases/<设备UDID>/)
 DEFAULT_OUTPUT_DIR: Optional[str] = None
 
 # 目标应用包名
@@ -60,14 +62,11 @@ DEFAULT_PACKAGE_NAME: str = "com.santiaotalk.im"
 # 是否自动为缺少后缀的库补全 .db 扩展名镜像
 GENERATE_DB_ALIAS: bool = True
 
-# 是否自动在 local_databases/latest/ 同步维护最新一份数据的镜像
-UPDATE_LATEST_MIRROR: bool = True
+# 按 UDID 单目录覆写模式（每台设备只保留最新一份，无需再额外复制冗余 latest 镜像）
+UPDATE_LATEST_MIRROR: bool = False
 
 # 当检测到多台在线可用设备且未显式指定某台设备时，是否默认全量导出所有设备数据库
 AUTO_EXPORT_ALL_DEVICES: bool = True
-
-# 最多保留的历史时间戳备份文件夹数量 (超过则自动轮转回收最旧目录，防止磁盘爆满)
-MAX_HISTORY_BACKUPS: int = 20
 
 
 
@@ -107,12 +106,14 @@ class IMDatabaseExtractor:
         else:
             self.device_id = self._select_best_device(online_devices)
 
-        # 动态解析目标输出目录：优先传入 -> 全局静态指定 -> 动态生成当前时间戳子目录
+        # 按手机 UDID 命名唯一目标目录：优先使用用户指定根目录/<UDID>，否则 ./local_databases/<UDID>
+        safe_udid = format_device_dir_name(self.device_id)
         target_dir = output_dir or DEFAULT_OUTPUT_DIR
         if target_dir:
-            self.output_dir = Path(target_dir).resolve()
+            base_path = Path(target_dir).resolve()
+            self.output_dir = base_path if base_path.name == safe_udid else (base_path / safe_udid)
         else:
-            self.output_dir = get_timestamp_output_dir()
+            self.output_dir = (BASE_DATABASES_DIR / safe_udid).resolve()
 
     def _run_adb_cmd(
         self, cmd_args: List[str], check: bool = True
@@ -233,7 +234,6 @@ class IMDatabaseExtractor:
         if not self.verify_debuggable_access():
             return False, self.output_dir, {}
 
-        self.output_dir.mkdir(parents=True, exist_ok=True)
         device_temp_dir = f"/data/local/tmp/im_db_export_{os.getpid()}"
 
         print(f"\n📦 正在从设备沙盒流式克隆全部数据库至设备暂存区: {device_temp_dir} ...")
@@ -262,13 +262,20 @@ class IMDatabaseExtractor:
             print(f"❌ 设备端打包暂存失败: {clone_res.stderr}")
             return False, self.output_dir, {}
 
+        final_output_dir = self.output_dir
+        self._final_output_dir = final_output_dir
+        final_output_dir.parent.mkdir(parents=True, exist_ok=True)
+        safe_dev_tag = re.sub(r'[^a-zA-Z0-9_]', '_', self.device_id or "device")
+        temp_staging_dir = final_output_dir.parent / f"._staging_{safe_dev_tag}_{os.getpid()}"
+        build_dir = final_output_dir.parent / f"._build_{safe_dev_tag}_{os.getpid()}"
+
         try:
             # 2. 原生 CRC 高速直拉到本地独立纯 ASCII 暂存区 (彻底规避 Windows 下 ADB 遭遇 Emoji/中文路径抛 Illegal byte sequence 的底层缺陷)
-            safe_dev_tag = re.sub(r'[^a-zA-Z0-9_]', '_', self.device_id or "device")
-            temp_staging_dir = BASE_DATABASES_DIR / f"_staging_{safe_dev_tag}_{os.getpid()}"
-            if temp_staging_dir.exists():
-                shutil.rmtree(temp_staging_dir, ignore_errors=True)
+            for tmp_d in (temp_staging_dir, build_dir):
+                if tmp_d.exists():
+                    shutil.rmtree(tmp_d, ignore_errors=True)
             temp_staging_dir.mkdir(parents=True, exist_ok=True)
+            build_dir.mkdir(parents=True, exist_ok=True)
 
             print(f"🚀 正在拉取沙盒数据库至安全中转区: {temp_staging_dir.name} ...")
             source_on_device = f"{device_temp_dir}/databases/."
@@ -279,69 +286,33 @@ class IMDatabaseExtractor:
             )
             if pull_res.returncode != 0:
                 print(f"❌ ADB 数据拉取失败: {pull_res.stderr}")
-                shutil.rmtree(temp_staging_dir, ignore_errors=True)
-                return False, self.output_dir, {}
+                return False, final_output_dir, {}
 
-            print("✅ 数据库底层数据传输完成，正在迁移入库...")
+            print("✅ 数据库底层数据传输完成，正在整理并替换最新目录...")
 
-            # 3. 将中转数据迁移至目标目录并由 Python 原生支持的 Unicode 引擎接管
-            self.output_dir.mkdir(parents=True, exist_ok=True)
-            raw_sandbox_dir = self.output_dir / "raw_databases"
-            if raw_sandbox_dir.exists():
-                shutil.rmtree(raw_sandbox_dir, ignore_errors=True)
+            # 3. 先在独立构建区完成整理与索引（确认成功后才删旧换新，避免中途失败误删旧库）
+            raw_sandbox_dir = build_dir / "raw_databases"
             shutil.move(str(temp_staging_dir), str(raw_sandbox_dir))
-
-            # 4. 智能解析账号身份、重构清晰目录结构并生成全景索引清单
+            self.output_dir = build_dir
             stats = self._organize_and_index_databases(raw_sandbox_dir)
 
-            # 4. 同步维护 local_databases/latest/ 最新镜像 (供下游工具免换路径读取)
-            if UPDATE_LATEST_MIRROR:
-                self._update_latest_mirror()
+            # 4. 彻底删除该 UDID 原有旧数据库目录并替换为本次最新结果
+            if final_output_dir.exists():
+                print(f"🧹 正在清理旧版数据库目录: {final_output_dir}")
+                shutil.rmtree(final_output_dir)
+            shutil.move(str(build_dir), str(final_output_dir))
+            self.output_dir = final_output_dir
+            print(f"📌 已保存最新数据库至设备专属目录: {final_output_dir}")
 
-            # 5. 自动清理超额历史备份，保持磁盘健康
-            self._cleanup_old_backups()
-
-            return True, self.output_dir, stats
+            return True, final_output_dir, stats
 
         finally:
-            # 6. 清理真机临时目录，杜绝设备存储堆积
+            self.output_dir = final_output_dir
+            for tmp_d in (temp_staging_dir, build_dir):
+                if tmp_d.exists():
+                    shutil.rmtree(tmp_d, ignore_errors=True)
+            # 清理真机临时目录，杜绝设备存储堆积
             self._run_adb_cmd(["shell", f"rm -rf {device_temp_dir}"], check=False)
-
-    def _update_latest_mirror(self) -> None:
-        """在 local_databases/latest/ 维护最新一次导出的镜像副本与指针。"""
-        latest_dir = BASE_DATABASES_DIR / "latest"
-        try:
-            if latest_dir.exists():
-                shutil.rmtree(latest_dir, ignore_errors=True)
-            shutil.copytree(self.output_dir, latest_dir)
-            # 写入指针说明文件
-            pointer_file = BASE_DATABASES_DIR / "latest_backup_path.txt"
-            pointer_file.write_text(str(self.output_dir), encoding="utf-8")
-            print(f"📌 已同步更新快捷镜像至: {latest_dir}")
-        except Exception as e:
-            print(f"⚠️ 更新 latest 镜像提示: {e}")
-
-    def _cleanup_old_backups(self) -> None:
-        """自动清理超过 MAX_HISTORY_BACKUPS 的历史时间戳目录，防止磁盘爆满。"""
-        if not BASE_DATABASES_DIR.exists():
-            return
-        # 扫描形如 20261023_153326 的时间戳目录
-        history_dirs: List[Path] = []
-        for d in BASE_DATABASES_DIR.iterdir():
-            if d.is_dir() and d.name != "latest" and "_" in d.name and len(d.name) >= 15:
-                history_dirs.append(d)
-
-        # 按目录名称（时间戳）倒序排序
-        history_dirs.sort(key=lambda x: x.name, reverse=True)
-        if len(history_dirs) > MAX_HISTORY_BACKUPS:
-            expired_dirs = history_dirs[MAX_HISTORY_BACKUPS:]
-            print(f"🧹 检测到历史备份超过 {MAX_HISTORY_BACKUPS} 个，自动清理最旧的 {len(expired_dirs)} 个备份...")
-            for exp in expired_dirs:
-                try:
-                    shutil.rmtree(exp, ignore_errors=True)
-                    print(f"   🗑️ 已清理: {exp.name}")
-                except Exception:
-                    pass
 
     @staticmethod
     def _sanitize_filename(name: str) -> str:
@@ -602,6 +573,7 @@ class IMDatabaseExtractor:
         """生成专业可视化全景索引清单 Markdown 报告。"""
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         total_msgs = sum(a.get("msg_count", 0) for a in accounts)
+        display_dir = getattr(self, "_final_output_dir", self.output_dir)
 
         lines: List[str] = [
             "# 📋 三条 IM 客户端全量数据库架构与账号透视报告",
@@ -615,7 +587,7 @@ class IMDatabaseExtractor:
             f"- **导出执行时间**：`{now_str}`",
             f"- **检测到历史账号总数**：`{len(accounts)}` 个",
             f"- **累计聊天消息总量**：`{total_msgs:,}` 条",
-            f"- **存储根目录绝对路径**：`{self.output_dir}`",
+            f"- **存储根目录绝对路径**：`{display_dir}`",
             "",
             "---",
             "",
@@ -645,7 +617,7 @@ class IMDatabaseExtractor:
             "## 🗂️ 目录分层架构说明",
             "",
             "```text",
-            f"{self.output_dir.name}/",
+            f"{display_dir.name}/",
             "├── 📋_账号与数据库全量索引清单.md          # 🌟 [当前文档] 账号与数据库全景导航报告",
             "├── 👤_用户账号数据/                        # 🌟 核心业务数据库归档目录",
             "│   ├── ⭐_当前活跃账号_[手机号_昵称]_消息xx条/  # 当前设备主要登录活跃账号 (重点排查目标)",
@@ -684,7 +656,7 @@ class IMDatabaseExtractor:
 
         try:
             md_path.write_text("\n".join(lines), encoding="utf-8")
-            print(f"📄 已生成全景可视化索引清单: {md_path}")
+            print(f"📄 已生成全景可视化索引清单: {display_dir / md_path.name}")
         except Exception as e:
             print(f"⚠️ 生成 Markdown 索引清单提示: {e}")
 
@@ -693,11 +665,12 @@ class IMDatabaseExtractor:
         total_msgs = sum(a.get("msg_count", 0) for a in accounts)
         primary = next((a for a in accounts if a.get("category") == "⭐ 当前主活跃账号"), None)
 
+        display_dir = getattr(self, "_final_output_dir", self.output_dir)
         print("\n" + "=" * 80)
         print("🎉 【三条 IM 数据库智能规整与提权导出报告】")
         print("=" * 80)
         print(f"📱 目标设备 : {self.device_id}")
-        print(f"📂 产物路径 : {self.output_dir}")
+        print(f"📂 产物路径 : {display_dir}")
         print(f"📑 索引报告 : {md_path.name}")
         print(f"👥 账号总数 : 检测到 {len(accounts)} 个账号，累计聊天记录: {total_msgs:,} 条")
         if primary:
@@ -758,22 +731,21 @@ def export_cluster_databases(
     base_output_dir: Optional[Path] = None,
     generate_db_alias: bool = True,
 ) -> Tuple[bool, Path]:
-    """批量导出多台设备数据库至同一集群批次目录下，并生成集群全景汇总报告。"""
-    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-    cluster_root = base_output_dir or (BASE_DATABASES_DIR / f"{timestamp_str}_集群全量导出_{len(device_ids)}台设备")
+    """批量导出多台设备数据库：每台设备固定按 UDID 命名目录，每次删旧存新仅保留最新一份。"""
+    cluster_root = (base_output_dir or BASE_DATABASES_DIR).resolve()
     cluster_root.mkdir(parents=True, exist_ok=True)
 
     print("\n" + "=" * 80)
-    print(f"🚀 开始执行集群多设备全量数据库导出 (共 {len(device_ids)} 台设备)")
-    print(f"📂 批次汇总目录: {cluster_root}")
+    print(f"🚀 开始执行集群多设备全量数据库导出 (共 {len(device_ids)} 台设备，按 UDID 覆写最新库)")
+    print(f"📂 数据库根目录: {cluster_root}")
     print("=" * 80)
 
     device_results: List[Dict[str, Any]] = []
     overall_ok = True
 
     for idx, dev in enumerate(device_ids, 1):
-        safe_dev_name = dev.replace(":", "_").replace("-", "_")
-        dev_out_dir = cluster_root / f"设备_{safe_dev_name}"
+        safe_udid = format_device_dir_name(dev)
+        dev_out_dir = cluster_root / safe_udid
         print(f"\n[{idx}/{len(device_ids)}] 正在导出设备: {dev} -> {dev_out_dir.name} ...")
 
         try:
@@ -825,69 +797,222 @@ def export_cluster_databases(
             print(f"⚠️ 设备 [{dev}] 发生异常，已隔离保护，继续下一台设备！")
             continue
 
-    # 生成集群多设备全景汇总清单
-    cluster_md = cluster_root / "📋_集群多设备全量汇总报告.md"
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    md_lines = [
-        "# 🌐 三条 IM 集群多设备全量数据库导出汇总报告",
-        "",
-        "> ⚡ **系统说明**：当前系统处于多设备集群测试模式，已将所有在线测试设备的私有数据库完整拉取、结构化规整并归集于本目录。",
-        "",
-        "## 📌 集群导出概览",
-        "",
-        f"- **导出执行时间**：`{now_str}`",
-        f"- **集群设备总数**：`{len(device_ids)}` 台",
-        f"- **目标应用包名**：`{package_name}`",
-        f"- **存储批次根目录**：`{cluster_root}`",
-        "",
-        "---",
-        "",
-        "## 📱 各设备导出成果对照表",
-        "",
-        "| 序号 | 设备序列号 | 导出状态 | 主要活跃账号与业务指标 | 对应设备数据库目录 |",
-        "| :---: | :--- | :---: | :--- | :--- |",
-    ]
-
-    for idx, r in enumerate(device_results, 1):
-        rel_link = f"[`{r['dir_name']}`](./{r['dir_name']})"
-        md_lines.append(f"| {idx} | `{r['device']}` | {r['status']} | {r['primary_info']} | {rel_link} |")
-
-    md_lines.extend([
-        "",
-        "---",
-        "",
-        "## 💡 快速浏览指引",
-        "- 点击上方表格中对应的设备目录链接，即可直接进入该设备的独立数据库空间；",
-        "- 每个设备目录下均包含专属的 `📋_账号与数据库全量索引清单.md` 以及重命名后的 `💬_聊天记录_*.db` 和 `👥_通讯录与好友会话.db`。",
-    ])
-
-    try:
-        cluster_md.write_text("\n".join(md_lines), encoding="utf-8")
-        print(f"\n📑 已生成集群多设备全景汇总清单: {cluster_md}")
-    except Exception as e:
-        print(f"⚠️ 生成集群报告提示: {e}")
-
-    # 同步维护 latest 镜像为整个集群目录
-    if UPDATE_LATEST_MIRROR:
-        latest_dir = BASE_DATABASES_DIR / "latest"
-        try:
-            if latest_dir.exists():
-                shutil.rmtree(latest_dir, ignore_errors=True)
-            shutil.copytree(cluster_root, latest_dir)
-            pointer_file = BASE_DATABASES_DIR / "latest_backup_path.txt"
-            pointer_file.write_text(str(cluster_root), encoding="utf-8")
-            print(f"📌 已同步将整个集群导出镜像更新至: {latest_dir}")
-        except Exception as e:
-            print(f"⚠️ 更新 latest 镜像提示: {e}")
-
     print("\n" + "=" * 80)
-    print(f"🎉 集群多设备全量导出完毕！所有产物已集中就绪在: {cluster_root}")
+    print(f"🎉 多设备全量导出完毕！各设备最新数据库已就绪在: {cluster_root}/<UDID>/")
     print("=" * 80 + "\n")
     return overall_ok, cluster_root
 
 
+_DISCOVER_LINE_PREFIX = "__IM_DISCOVER__"
+_METRICS_LINE_PREFIX = "__IM_METRICS__"
+_SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
+
+
+def _emit_structured_event(prefix: str, payload: Dict[str, Any]) -> None:
+    """向标准输出发射结构化 JSON 协议行（供桌面端实时更新 KPI 与结果明细）。"""
+    try:
+        print(f"{prefix}{json.dumps(payload, ensure_ascii=False)}", flush=True)
+    except Exception:
+        pass
+
+
+def _scan_installed_devices(package_name: str) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """扫描当前在线 ADB 设备，并标注是否安装了目标应用包。"""
+    online = IMDatabaseExtractor.list_online_devices()
+    devices_info: List[Dict[str, Any]] = []
+    installed_ids: List[str] = []
+    for dev in online:
+        installed = False
+        try:
+            chk = subprocess.run(
+                ["adb", "-s", dev, "shell", f"pm list packages {package_name}"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=3,
+            )
+            installed = package_name in (chk.stdout or "")
+        except Exception:
+            installed = False
+        if installed:
+            installed_ids.append(dev)
+        devices_info.append({"device_id": dev, "installed": installed, "online": True})
+    return installed_ids, devices_info
+
+
+def _collect_exported_db_rows(root_dir: Path, scan_dirs: Optional[List[Path]] = None) -> Tuple[List[List[Any]], int, float]:
+    """扫描本次导出的设备目录收集已提取的 SQLite 数据库文件清单与总大小(MB)。"""
+    rows: List[List[Any]] = []
+    total_bytes = 0
+    targets = [d for d in (scan_dirs or [root_dir]) if d.is_dir()]
+    if not targets:
+        return rows, 0, 0.0
+    db_files: List[Path] = []
+    for d in targets:
+        for p in d.rglob("*"):
+            if p.is_file() and (p.suffix.lower() == ".db" or p.name in ("meta", "global_search")):
+                db_files.append(p)
+    db_files.sort(key=lambda p: p.stat().st_size, reverse=True)
+    for fp in db_files:
+        sz = fp.stat().st_size
+        total_bytes += sz
+        try:
+            rel = fp.relative_to(root_dir).as_posix()
+        except ValueError:
+            rel = fp.name
+        size_str = f"{sz / (1024 * 1024):.2f} MB" if sz >= 1024 * 1024 else f"{sz / 1024:.1f} KB"
+        rows.append([fp.name, size_str, rel, "成功"])
+    return rows, len(db_files), round(total_bytes / (1024 * 1024), 2)
+
+
+def _run_db_export_cli_task(task_cfg: Dict[str, Any]) -> int:
+    """执行桌面端下发的本地数据库导出任务并回报结构化战报。"""
+    export_scope = str(task_cfg.get("export_scope", "all")).strip().lower()
+    device_id = str(task_cfg.get("device_id", "")).strip()
+    package_name = str(task_cfg.get("package_name", DEFAULT_PACKAGE_NAME)).strip() or DEFAULT_PACKAGE_NAME
+    output_dir_raw = str(task_cfg.get("output_dir", "")).strip()
+    generate_db_alias = bool(task_cfg.get("generate_db_alias", True))
+
+    started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    t0 = time.time()
+
+    installed_ids, _ = _scan_installed_devices(package_name)
+    if not installed_ids:
+        print(f"❌ 当前在线设备中未检测到安装了 [{package_name}] 的 Android 设备。", flush=True)
+        _emit_structured_event(_SUMMARY_LINE_PREFIX, {
+            "tool_id": "im_db_export",
+            "tool_name": "导出本地数据库",
+            "status": "failed",
+            "headline": f"执行失败：未检测到已安装 {package_name} 的在线 Android 设备",
+            "started_at": started_at,
+            "finished_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "duration_seconds": round(max(0.01, time.time() - t0), 2),
+            "metrics": [
+                {"label": "目标设备数", "value": "0 台"},
+                {"label": "导出库文件", "value": "0 个"},
+                {"label": "总文件体积", "value": "0.00 MB"},
+                {"label": "总耗时", "value": f"{time.time() - t0:.2f}s"},
+            ],
+            "columns": ["文件名", "体积", "相对路径", "状态"],
+            "rows": [],
+            "tps_series": [],
+        })
+        return 1
+
+    use_cluster = export_scope == "all" and len(installed_ids) > 1
+    target_devices = installed_ids if use_cluster else [device_id if device_id in installed_ids else installed_ids[0]]
+
+    _emit_structured_event(_METRICS_LINE_PREFIX, {
+        "ready_devices": len(target_devices),
+        "total_devices": len(installed_ids),
+        "completed": 0,
+        "total": len(target_devices),
+        "success": 0,
+        "fail": 0,
+        "retried": 0,
+        "tps": 0.0,
+        "inflight": len(target_devices),
+        "round": 1,
+        "elapsed": 0.0,
+    })
+
+    if use_cluster:
+        base_out = Path(output_dir_raw).resolve() if output_dir_raw else None
+        ok, out_root = export_cluster_databases(
+            device_ids=target_devices,
+            package_name=package_name,
+            base_output_dir=base_out,
+            generate_db_alias=generate_db_alias,
+        )
+        scan_dirs = [out_root / format_device_dir_name(d) for d in target_devices]
+    else:
+        ok, out_root, _ = export_im_database(
+            device_id=target_devices[0],
+            package_name=package_name,
+            output_dir=output_dir_raw or None,
+            generate_db_alias=generate_db_alias,
+        )
+        scan_dirs = [out_root]
+
+    elapsed = max(0.01, time.time() - t0)
+    rows, file_cnt, total_mb = _collect_exported_db_rows(out_root, scan_dirs=scan_dirs)
+    status = "passed" if (ok and file_cnt > 0) else ("partial" if file_cnt > 0 else "failed")
+    headline = (
+        f"导出完成：共提取 {len(target_devices)} 台设备 / {file_cnt} 个库文件（{total_mb:.2f} MB）"
+        if status == "passed"
+        else f"导出异常：提取到 {file_cnt} 个文件，请检查日志"
+    )
+
+    _emit_structured_event(_METRICS_LINE_PREFIX, {
+        "ready_devices": len(target_devices),
+        "total_devices": len(installed_ids),
+        "completed": len(target_devices),
+        "total": len(target_devices),
+        "success": len(target_devices) if ok else 0,
+        "fail": 0 if ok else len(target_devices),
+        "retried": 0,
+        "tps": round(total_mb / elapsed, 2),
+        "inflight": 0,
+        "round": 1,
+        "elapsed": round(elapsed, 2),
+    })
+
+    _emit_structured_event(_SUMMARY_LINE_PREFIX, {
+        "tool_id": "im_db_export",
+        "tool_name": "导出本地数据库",
+        "status": status,
+        "headline": headline,
+        "started_at": started_at,
+        "finished_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "duration_seconds": round(elapsed, 2),
+        "output_dir": str(out_root),
+        "metrics": [
+            {"label": "导出设备数", "value": f"{len(target_devices)} 台"},
+            {"label": "库文件数量", "value": f"{file_cnt} 个"},
+            {"label": "总文件体积", "value": f"{total_mb:.2f} MB"},
+            {"label": "导出耗时", "value": f"{elapsed:.2f}s"},
+        ],
+        "columns": ["文件名", "体积", "相对路径", "状态"],
+        "rows": rows[:200],
+        "tps_series": [],
+        "config_snapshot": {
+            "export_scope": export_scope,
+            "package_name": package_name,
+            "output_dir": str(out_root),
+            "generate_db_alias": generate_db_alias,
+        },
+    })
+    return 0 if status != "failed" else 1
+
+
 def main() -> None:
     """命令行入口函数。"""
+    # 桌面端结构化 CLI 快捷入口
+    if "--discover-json" in sys.argv or "--task-json" in sys.argv:
+        q_parser = argparse.ArgumentParser(description="三条 IM 本地数据库导出 (桌面端模式)")
+        q_parser.add_argument("--discover-json", action="store_true")
+        q_parser.add_argument("-p", "--package", type=str, default=DEFAULT_PACKAGE_NAME)
+        q_parser.add_argument("--task-json", type=str, default="")
+        q_args, _ = q_parser.parse_known_args()
+        if q_args.discover_json:
+            installed_ids, devs_info = _scan_installed_devices(q_args.package)
+            _emit_structured_event(_DISCOVER_LINE_PREFIX, {
+                "online_devices": [d["device_id"] for d in devs_info],
+                "installed_devices": installed_ids,
+                "devices": devs_info,
+                "package_name": q_args.package,
+            })
+            sys.exit(0)
+        if q_args.task_json:
+            try:
+                payload = json.loads(Path(q_args.task_json).read_text(encoding="utf-8"))
+                sys.exit(_run_db_export_cli_task(payload))
+            except (KeyboardInterrupt, SystemExit):
+                sys.exit(0)
+            except Exception as exc:
+                print(f"❌ [数据库导出异常] {exc}", flush=True)
+                sys.exit(1)
+
     parser = argparse.ArgumentParser(
         description="三条 IM 客户端全量数据库导出工具 (免 Root 沙盒穿透 & 多设备集群支持)",
         formatter_class=argparse.RawDescriptionHelpFormatter,

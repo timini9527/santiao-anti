@@ -125,6 +125,74 @@ if "--internal-tidevice" in sys.argv:
         traceback.print_exc()
         sys.exit(1)
 
+# 内置独立工具脚本自举模式：供 macOS .app / Windows .exe 冻结态免外部 Python 直接运行 tools/*.py
+if "--internal-tool" in sys.argv:
+    _idx = sys.argv.index("--internal-tool")
+    _tool_argv = sys.argv[_idx + 1:]
+    if not _tool_argv:
+        print("❌ [内置工具引擎] 缺少目标脚本路径参数")
+        sys.exit(2)
+    try:
+        import importlib.machinery
+        import importlib.util
+        import runpy
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        _root = SmartPathResolver.get_project_root()
+        if _root:
+            if _root not in sys.path:
+                sys.path.insert(0, _root)
+            os.chdir(_root)
+
+            if getattr(sys, "frozen", False):
+                _tool_top_mods = frozenset({
+                    "config", "core", "pages", "locators", "common",
+                    "business_helpers", "utils", "tests", "apis",
+                    "strategy", "data", "performance", "tools", "scripts",
+                })
+
+                class _ToolProjectRootPriorityFinder:
+                    @classmethod
+                    def find_spec(cls, fullname, path=None, target=None):
+                        if fullname.split(".", 1)[0] not in _tool_top_mods:
+                            return None
+                        search_paths = list(path) if path is not None else [_root]
+                        return importlib.machinery.PathFinder.find_spec(fullname, search_paths, target)
+
+                sys.meta_path.insert(0, _ToolProjectRootPriorityFinder)
+
+            for _mod_k in list(sys.modules.keys()):
+                if _mod_k == "config" or _mod_k == "core" or _mod_k.startswith("core."):
+                    sys.modules.pop(_mod_k, None)
+
+            _cfg_candidates = [os.path.join(_root, "config.py")]
+            _meipass = getattr(sys, "_MEIPASS", "")
+            if _meipass:
+                _cfg_candidates.append(os.path.join(_meipass, "config.py"))
+            for _root_cfg_py in _cfg_candidates:
+                if os.path.isfile(_root_cfg_py):
+                    _spec = importlib.util.spec_from_file_location("config", _root_cfg_py)
+                    if _spec and _spec.loader:
+                        _cfg_mod = importlib.util.module_from_spec(_spec)
+                        _spec.loader.exec_module(_cfg_mod)
+                        if hasattr(_cfg_mod, "CONFIG_DIR"):
+                            sys.modules["config"] = _cfg_mod
+                            break
+
+        _raw_script = _tool_argv[0]
+        _resolved_script = (
+            _raw_script if os.path.isabs(_raw_script) else os.path.join(_root or os.getcwd(), _raw_script)
+        )
+        sys.argv = [_resolved_script] + _tool_argv[1:]
+        runpy.run_path(_resolved_script, run_name="__main__")
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+    sys.exit(0)
+
 # 内置 iOS WDA 守护进程自举模式：一键启动真机 WDA 与 8100 端口转发
 if "--internal-wda" in sys.argv:
     try:

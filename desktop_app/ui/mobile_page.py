@@ -2815,13 +2815,10 @@ class MobilePage(QWidget):
         self.combo_appium2.setEditText(ap2)
         self.combo_appium3.setEditText(ap3)
 
-        # 启动阶段先恢复上次记录的 UDID，待异步在线真机扫描完成后自动按平台对齐在线列表
-        u1 = self._extract_clean_udid(cfg.get("remote_udid", ""))
-        u2 = self._extract_clean_udid(cfg.get("remote_udid2", ""))
-        u3 = self._extract_clean_udid(cfg.get("remote_udid3", ""))
-        self.combo_udid1.setEditText(u1)
-        self.combo_udid2.setEditText(u2)
-        self.combo_udid3.setEditText(u3)
+        # 实时设备 UDID 不做本地持久化，启动保持空态，完全交由异步在线真机扫描按平台实时填入
+        self.combo_udid1.setEditText("")
+        self.combo_udid2.setEditText("")
+        self.combo_udid3.setEditText("")
 
         urls_expanded = bool(cfg.get("appium_urls_expanded", False))
         self.appium_urls_container.setVisible(urls_expanded)
@@ -2909,9 +2906,6 @@ class MobilePage(QWidget):
         desktop_config.set("mobile", "remote_appium", self.combo_appium1.currentText().strip())
         desktop_config.set("mobile", "remote_appium2", self.combo_appium2.currentText().strip())
         desktop_config.set("mobile", "remote_appium3", self.combo_appium3.currentText().strip())
-        desktop_config.set("mobile", "remote_udid", self._extract_clean_udid(self.combo_udid1.currentText()))
-        desktop_config.set("mobile", "remote_udid2", self._extract_clean_udid(self.combo_udid2.currentText()))
-        desktop_config.set("mobile", "remote_udid3", self._extract_clean_udid(self.combo_udid3.currentText()))
         desktop_config.set("mobile", "private_chat_name", self.edit_private_chat.text().strip())
         desktop_config.set("mobile", "group_chat_name", self.edit_group_chat.text().strip())
         desktop_config.set("mobile", "debug_mode", self.chk_debug_mode.isChecked())
@@ -5023,18 +5017,84 @@ class MobilePage(QWidget):
                     ("下载并安装 鸿蒙驱动 (harmonyos)", ["bash", "-c", _mac_driver_cmd("appium driver install harmonyos")], True)
                 )
 
-            # 4. 附加检测：Allure CLI / Java (JDK) / 鸿蒙 hdc 就绪状态
-            allure_info = SmartPathResolver.discover_allure_cli(force_refresh=True)
-            if allure_info.get("executable"):
-                ready_items.append("Allure 报告 CLI (已内置/就绪)")
-            else:
-                advisory_items.append("Allure CLI 未就绪（如需命令行编译 HTML 报告可执行: brew install allure）")
-
+            # 4. 自动检测并补齐 Java 17 (便携 JDK) 与 Allure CLI（免 Homebrew / 免管理员）
             java_home = SmartPathResolver.discover_java_home(force_refresh=True)
             if java_home:
                 ready_items.append("Java 运行环境 JDK (已安装)")
             else:
-                advisory_items.append("未检测到 Java (JDK)，编译独立 HTML 报告需执行: brew install openjdk")
+                missing_items.append("便携 Java 17 JDK (Allure 报告 & keytool)")
+                install_mac_jdk_cmd = (
+                    'set -e; '
+                    'ARCH=$(uname -m); '
+                    'if [ "$ARCH" = "arm64" ]; then JDK_ARCH="aarch64"; else JDK_ARCH="x64"; fi; '
+                    'TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/santiao_jdk.XXXXXX"); '
+                    'TMP_TGZ="$TMP_DIR/temurin17.tar.gz"; '
+                    'trap \'rm -rf "$TMP_DIR"\' EXIT; '
+                    'DL_OK=0; '
+                    'for BASE in '
+                    '"https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/${JDK_ARCH}/mac/" '
+                    '"https://mirrors.nju.edu.cn/adoptium/17/jdk/${JDK_ARCH}/mac/" '
+                    '"https://mirrors.ustc.edu.cn/adoptium/17/jdk/${JDK_ARCH}/mac/"; do '
+                    'FNAME=$(curl -fsSL --connect-timeout 8 "$BASE" 2>/dev/null | grep -oE "OpenJDK17U-jdk_${JDK_ARCH}_mac_hotspot_[^\\"<> ]+\\.tar\\.gz" | sort | tail -n 1); '
+                    'if [ -n "$FNAME" ]; then '
+                    'echo "尝试国内镜像下载便携 Java 17: ${BASE}${FNAME}"; '
+                    'if curl -fL --progress-bar --connect-timeout 15 "${BASE}${FNAME}" -o "$TMP_TGZ"; then DL_OK=1; break; fi; '
+                    'fi; '
+                    'echo "当前国内镜像不可用，切换下一源重试..."; '
+                    'done; '
+                    'if [ "$DL_OK" != "1" ]; then '
+                    'echo "回退至 Adoptium 官方源下载 Java 17..."; '
+                    'curl -fL --progress-bar --connect-timeout 15 "https://api.adoptium.net/v3/binary/latest/17/ga/mac/${JDK_ARCH}/jdk/hotspot/normal/eclipse?project=jdk" -o "$TMP_TGZ" && DL_OK=1; '
+                    'fi; '
+                    'test "$DL_OK" = "1"; '
+                    'mkdir -p "$TMP_DIR/extract"; '
+                    'tar -xzf "$TMP_TGZ" -C "$TMP_DIR/extract"; '
+                    'JAVA_BIN=$(find "$TMP_DIR/extract" -maxdepth 5 -type f -name java -path "*/bin/java" | head -n 1); '
+                    'test -n "$JAVA_BIN"; '
+                    'JDK_HOME_SRC=$(dirname "$(dirname "$JAVA_BIN")"); '
+                    'rm -rf "$HOME/.local/jdk"; '
+                    'mkdir -p "$HOME/.local"; '
+                    'mv "$JDK_HOME_SRC" "$HOME/.local/jdk"; '
+                    'test -x "$HOME/.local/jdk/bin/java"; '
+                    'grep -q "\\.local/jdk/bin" "$HOME/.zshrc" 2>/dev/null || '
+                    'printf "\\nexport JAVA_HOME=\\"$HOME/.local/jdk\\"\\nexport PATH=\\"$HOME/.local/jdk/bin:\\$PATH\\"\\n" >> "$HOME/.zshrc"; '
+                    '"$HOME/.local/jdk/bin/java" -version'
+                )
+                steps.append(("下载并安装便携 Java 17 JDK (国内多镜像)", ["bash", "-c", install_mac_jdk_cmd], True))
+
+            allure_info = SmartPathResolver.discover_allure_cli(force_refresh=True)
+            if allure_info.get("executable"):
+                ready_items.append("Allure 报告 CLI (已内置/就绪)")
+            else:
+                missing_items.append("Allure 报告 CLI (v2.27.0)")
+                install_mac_allure_cmd = (
+                    'set -e; '
+                    'TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/santiao_allure.XXXXXX"); '
+                    'TMP_ZIP="$TMP_DIR/allure.zip"; '
+                    'trap \'rm -rf "$TMP_DIR"\' EXIT; '
+                    'ALLURE_VER="2.27.0"; '
+                    'URLS=('
+                    '"https://maven.aliyun.com/repository/public/io/qameta/allure/allure-commandline/${ALLURE_VER}/allure-commandline-${ALLURE_VER}.zip" '
+                    '"https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/${ALLURE_VER}/allure-commandline-${ALLURE_VER}.zip" '
+                    '"https://github.com/allure-framework/allure2/releases/download/${ALLURE_VER}/allure-${ALLURE_VER}.zip"'
+                    '); '
+                    'DL_OK=0; '
+                    'for U in "${URLS[@]}"; do '
+                    'echo "尝试下载 Allure CLI: $U"; '
+                    'if curl -fL --progress-bar --connect-timeout 15 "$U" -o "$TMP_ZIP"; then DL_OK=1; break; fi; '
+                    'echo "当前源不可用，切换下一源重试..."; '
+                    'done; '
+                    'test "$DL_OK" = "1"; '
+                    'unzip -oq "$TMP_ZIP" -d "$TMP_DIR/extract"; '
+                    'ALLURE_BIN=$(find "$TMP_DIR/extract" -maxdepth 4 -type f -name allure -path "*/bin/allure" | head -n 1); '
+                    'test -n "$ALLURE_BIN"; '
+                    'rm -rf "$HOME/.local/allure"; '
+                    'mkdir -p "$HOME/.local"; '
+                    'mv "$(dirname "$(dirname "$ALLURE_BIN")")" "$HOME/.local/allure"; '
+                    'chmod +x "$HOME/.local/allure/bin/allure"; '
+                    'test -x "$HOME/.local/allure/bin/allure"'
+                )
+                steps.append(("下载并安装 Allure 报告 CLI", ["bash", "-c", install_mac_allure_cmd], True))
 
             if toolchain.get("hdc"):
                 ready_items.append("鸿蒙调试工具 hdc (已安装)")
@@ -5043,8 +5103,9 @@ class MobilePage(QWidget):
 
         else:
             # Windows 端按需检测 + 多镜像容灾
+            toolchain = SmartPathResolver.discover_mobile_toolchain(force_refresh=True)
             npm_bin = shutil.which("npm.cmd") or shutil.which("npm")
-            adb_bin = shutil.which("adb.exe") or shutil.which("adb")
+            adb_bin = toolchain.get("adb") or shutil.which("adb.exe") or shutil.which("adb")
             appium_bin = shutil.which("appium.cmd") or shutil.which("appium")
 
             if npm_bin:
@@ -5065,6 +5126,28 @@ class MobilePage(QWidget):
 
             if adb_bin:
                 ready_items.append("Android 调试工具 adb (已安装)")
+            else:
+                missing_items.append("Android 调试工具 (adb)")
+                win_adb_ps = (
+                    "$ErrorActionPreference='Stop'; "
+                    "$ProgressPreference='SilentlyContinue'; "
+                    "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
+                    "$dest=Join-Path $env:USERPROFILE '.local\\android-platform-tools'; "
+                    "$tmp=Join-Path $env:TEMP ('st_adb_' + [guid]::NewGuid().ToString('N')); "
+                    "New-Item -ItemType Directory -Force -Path $tmp | Out-Null; "
+                    "$zip=Join-Path $tmp 'adb.zip'; "
+                    "$urls=@('https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-windows.zip',"
+                    "'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'); "
+                    "$ok=$false; foreach($u in $urls){ try { Write-Host \"下载 adb: $u\"; Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing; $ok=$true; break } catch { Write-Host '切换镜像重试...' } }; "
+                    "if(-not $ok){ throw 'adb 下载失败' }; "
+                    "Expand-Archive -Path $zip -DestinationPath $tmp -Force; "
+                    "if(Test-Path $dest){ Remove-Item -Recurse -Force $dest }; "
+                    "New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null; "
+                    "Move-Item -Path (Join-Path $tmp 'platform-tools') -Destination $dest; "
+                    "Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue; "
+                    "if(-not (Test-Path (Join-Path $dest 'adb.exe'))){ throw '未找到 adb.exe' }"
+                )
+                steps.append(("下载并安装 Android 调试工具 (adb)", ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", win_adb_ps], True))
 
             appium_ver = ""
             installed_drivers = set()
@@ -5102,6 +5185,78 @@ class MobilePage(QWidget):
             else:
                 missing_items.append("鸿蒙驱动 (harmonyos)")
                 steps.append(("下载并安装 鸿蒙驱动 (harmonyos)", _win_driver_cmd("harmonyos"), True))
+
+            java_home = SmartPathResolver.discover_java_home(force_refresh=True)
+            if java_home:
+                ready_items.append("Java 运行环境 JDK (已安装)")
+            else:
+                missing_items.append("便携 Java 17 JDK (Allure 报告 & keytool)")
+                win_jdk_ps = (
+                    "$ErrorActionPreference='Stop'; "
+                    "$ProgressPreference='SilentlyContinue'; "
+                    "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
+                    "$dest=Join-Path $env:USERPROFILE '.local\\jdk'; "
+                    "$tmp=Join-Path $env:TEMP ('st_jdk_' + [guid]::NewGuid().ToString('N')); "
+                    "New-Item -ItemType Directory -Force -Path $tmp | Out-Null; "
+                    "$zip=Join-Path $tmp 'temurin17.zip'; "
+                    "$bases=@('https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/windows/',"
+                    "'https://mirrors.nju.edu.cn/adoptium/17/jdk/x64/windows/',"
+                    "'https://mirrors.ustc.edu.cn/adoptium/17/jdk/x64/windows/'); "
+                    "$ok=$false; "
+                    "foreach($b in $bases){ try { "
+                    "$html=(Invoke-WebRequest -Uri $b -UseBasicParsing -TimeoutSec 10).Content; "
+                    "$ms=[regex]::Matches($html,'OpenJDK17U-jdk_x64_windows_hotspot_[^\"<> ]+\\.zip'); "
+                    "if($ms.Count -gt 0){ $fn=($ms | ForEach-Object { $_.Value } | Sort-Object | Select-Object -Last 1); "
+                    "$u=$b + $fn; Write-Host \"国内镜像下载便携 Java 17: $u\"; "
+                    "Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing; $ok=$true; break } "
+                    "} catch { Write-Host '切换国内镜像重试...' } }; "
+                    "if(-not $ok){ Write-Host '回退 Adoptium 官方源下载 Java 17...'; "
+                    "Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk' -OutFile $zip -UseBasicParsing; $ok=$true }; "
+                    "if(-not $ok){ throw 'Java 17 下载失败' }; "
+                    "Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'ext') -Force; "
+                    "$jexe=Get-ChildItem -Path (Join-Path $tmp 'ext') -Filter 'java.exe' -Recurse | Select-Object -First 1; "
+                    "if(-not $jexe){ throw '未找到 java.exe' }; "
+                    "$srcHome=Split-Path (Split-Path $jexe.FullName -Parent) -Parent; "
+                    "if(Test-Path $dest){ Remove-Item -Recurse -Force $dest }; "
+                    "New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null; "
+                    "Move-Item -Path $srcHome -Destination $dest; "
+                    "Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue"
+                )
+                steps.append(("下载并安装便携 Java 17 JDK (国内多镜像)", ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", win_jdk_ps], True))
+
+            allure_info = SmartPathResolver.discover_allure_cli(force_refresh=True)
+            if allure_info.get("executable"):
+                ready_items.append("Allure 报告 CLI (已内置/就绪)")
+            else:
+                missing_items.append("Allure 报告 CLI (v2.27.0)")
+                win_allure_ps = (
+                    "$ErrorActionPreference='Stop'; "
+                    "$ProgressPreference='SilentlyContinue'; "
+                    "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; "
+                    "$dest=Join-Path $env:USERPROFILE '.local\\allure'; "
+                    "$tmp=Join-Path $env:TEMP ('st_allure_' + [guid]::NewGuid().ToString('N')); "
+                    "New-Item -ItemType Directory -Force -Path $tmp | Out-Null; "
+                    "$zip=Join-Path $tmp 'allure.zip'; "
+                    "$urls=@('https://maven.aliyun.com/repository/public/io/qameta/allure/allure-commandline/2.27.0/allure-commandline-2.27.0.zip',"
+                    "'https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/2.27.0/allure-commandline-2.27.0.zip',"
+                    "'https://github.com/allure-framework/allure2/releases/download/2.27.0/allure-2.27.0.zip'); "
+                    "$ok=$false; foreach($u in $urls){ try { Write-Host \"下载 Allure CLI: $u\"; Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing; $ok=$true; break } catch { Write-Host '切换镜像重试...' } }; "
+                    "if(-not $ok){ throw 'Allure CLI 下载失败' }; "
+                    "Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'ext') -Force; "
+                    "$abat=Get-ChildItem -Path (Join-Path $tmp 'ext') -Filter 'allure.bat' -Recurse | Select-Object -First 1; "
+                    "if(-not $abat){ throw '未找到 allure.bat' }; "
+                    "$srcHome=Split-Path (Split-Path $abat.FullName -Parent) -Parent; "
+                    "if(Test-Path $dest){ Remove-Item -Recurse -Force $dest }; "
+                    "New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null; "
+                    "Move-Item -Path $srcHome -Destination $dest; "
+                    "Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue"
+                )
+                steps.append(("下载并安装 Allure 报告 CLI", ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", win_allure_ps], True))
+
+            if toolchain.get("hdc"):
+                ready_items.append("鸿蒙调试工具 hdc (已安装)")
+            else:
+                advisory_items.append("未检测到鸿蒙 hdc（如需测试鸿蒙真机，请安装 DevEco Studio 或配置 HDC_HOME）")
 
         # 日志输出环境检测摘要
         for ok_item in ready_items:
@@ -5153,6 +5308,8 @@ class MobilePage(QWidget):
 
             ensure_cross_platform_path()
             SmartPathResolver.discover_mobile_toolchain(force_refresh=True)
+            SmartPathResolver.discover_java_home(force_refresh=True)
+            SmartPathResolver.discover_allure_cli(force_refresh=True)
         except Exception:
             pass
         self.btn_install_env.setEnabled(True)

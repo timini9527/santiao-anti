@@ -214,3 +214,18 @@ databases/
 | [`chat_history.html`](file:///d:/projects/santiao-anti/chat_history.html) | 网页 | **聊天记录可视化页面**（手机/电脑双端均可双击直接查看） |
 | [`local_databases/.../meta.db`](file:///d:/projects/santiao-anti/local_databases/IM_Data/zCWf_C98sQbn466xnFK8BfBwBocgVfAd/meta.db) | 数据库 | **好友与会话元数据库**（可用 SQLite 工具直接打开） |
 | [`local_databases/.../message_2026.db`](file:///d:/projects/santiao-anti/local_databases/IM_Data/zCWf_C98sQbn466xnFK8BfBwBocgVfAd/messages/message_2026.db) | 数据库 | **聊天记录原始数据库**（可用 SQLite 工具直接打开） |
+
+---
+
+## 演进升级：一键工程化工具与免 Root 真机闭环（2026-12）
+
+上述人工排查流程已全面沉淀为工程化工具并接入桌面端控制台，形成**「免 Root 取库 + 免 Root 切环境 + 免 Root 协议压测」**完整闭环：
+
+1. **一键导出本地数据库（[`tools/export_im_database.py`](file:///d:/projects/santiao-anti/tools/export_im_database.py)）**：
+   - 已集成至桌面端【接口与压测工作台 → 数据与核验 → 导出本地数据库】（同时保留独立 CLI 运行，支持 `--discover-json` / `--task-json`）；
+   - **UDID 唯一目录与原子覆盖规范**：导出目录统一按设备 UDID 命名（`local_databases/<UDID>/`，冒号自动归一化为下划线），单设备只保留唯一最新库；采用**先拉取整理至临时目录、成功后原子删旧替换**策略，导出中途失败不会破坏已有旧库，同时自动补齐 `.db` 副本与全量索引清单。
+2. **免 Root 真机切环境与 Frida Gadget 注包（[`tools/patch_apk_frida_gadget.py`](file:///d:/projects/santiao-anti/tools/patch_apk_frida_gadget.py)）**：
+   - 支持免 apktool 无损 ELF 注入 `libfrida-gadget.so`（`on_load="resume"`，兼容 Android 17 / Frida 17+），并通过同签名 `adb install -r` 原地升级 Gadget 不丢账号数据；注包完成时自动体检并输出包类型（`Debug 可切环境包` vs `Release 单环境包`）及内置 `API / Socket` 域名；
+   - 支持 `--switch-env <official|gray|dev|store>` 直接通过 `run-as` 写入 `shared_prefs/santiao_environment.xml` 持久化切换业务环境，解决重签名后原版「三条环境切换器」因签名级权限无法唤起的问题（前提为 `Debug` 母包，Release 单环境包不含 `DebugEnvironment` 且关闭 `debuggable`，不支持 `run-as` 与动态切环境）；
+   - 支持 `--check-gadget` 一键诊断 Android API 版本、Gadget 连通性与 `Java.perform` 兼容性。
+3. **压测引擎免 Root 实时查库联动**：[`tools/im_client.py`](file:///d:/projects/santiao-anti/tools/im_client.py) 已打通 `run-as` 实时拉取活跃 `meta`（含 `-wal`/`-shm`）及 `group_table` 32 位密文群 ID 的 DES-CBC 还原，未 Root 真机无需每次手动导库即可实时同步当前登录账号的全部群聊与好友。

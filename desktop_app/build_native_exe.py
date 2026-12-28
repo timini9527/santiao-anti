@@ -424,6 +424,9 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=desktop_app.ui.mobile_page",
         "--hidden-import=desktop_app.ui.web_page",
         "--hidden-import=desktop_app.ui.api_page",
+        "--hidden-import=desktop_app.ui.stress.panels",
+        "--hidden-import=desktop_app.ui.stress.report_builder",
+        "--hidden-import=desktop_app.ui.stress.tps_chart",
         "--hidden-import=desktop_app.ui.devices_page",
         "--hidden-import=desktop_app.ui.reports_page",
         "--hidden-import=desktop_app.ui.inspector_page",
@@ -534,6 +537,24 @@ def build(build_installer: bool = BUILD_INSTALLER):
     for _mod_pkg in ("pykdebugparser", "pyimg4", "ipsw_parser", "developer_disk_image", "apple_compress"):
         if _ilu.find_spec(_mod_pkg) is not None:
             cmd.insert(-1, f"--collect-all={_mod_pkg}")
+
+    # 动态收集压测/建群/免 Root Gadget 与密文群 ID 解密依赖（frida 17 + frida_tools/bridges/java.js + pycryptodome + lief）
+    if _ilu.find_spec("frida") is not None:
+        cmd.insert(-1, "--hidden-import=frida")
+        cmd.insert(-1, "--collect-all=frida")
+        cmd.insert(-1, "--copy-metadata=frida")
+    if _ilu.find_spec("frida_tools") is not None:
+        cmd.insert(-1, "--hidden-import=frida_tools")
+        cmd.insert(-1, "--collect-all=frida_tools")
+        cmd.insert(-1, "--copy-metadata=frida-tools")
+    if _ilu.find_spec("Crypto") is not None:
+        cmd.insert(-1, "--hidden-import=Crypto")
+        cmd.insert(-1, "--hidden-import=Crypto.Cipher")
+        cmd.insert(-1, "--hidden-import=Crypto.Cipher.DES")
+        cmd.insert(-1, "--collect-all=Crypto")
+    if _ilu.find_spec("lief") is not None:
+        cmd.insert(-1, "--hidden-import=lief")
+        cmd.insert(-1, "--collect-all=lief")
 
     print("执行命令: " + " ".join(cmd))
     subprocess.run(cmd, cwd=PROJECT_ROOT, env=build_env, check=True)

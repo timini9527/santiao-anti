@@ -22,6 +22,7 @@
   pip install frida frida-tools requests websockets
 """
 
+import argparse
 import asyncio
 import concurrent.futures
 import csv
@@ -30,14 +31,15 @@ from enum import IntEnum
 import json
 import os
 from pathlib import Path
+import re
+import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
-import frida
-import frida_tools
 import requests
 
 # 动态确保项目根目录在 sys.path 中，以便直接运行脚本并复用框架现有模块
@@ -46,6 +48,36 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from utils.file_reader.data_loader import find_file, load_csv_data, load_yaml_data
+
+# Frida 延迟加载缓存（避免仅执行配置/会话发现或在未安装 Frida 环境导入时直接崩溃）
+_FRIDA_MOD: Optional[Any] = None
+_FRIDA_TOOLS_MOD: Optional[Any] = None
+
+
+def _require_frida() -> Any:
+    """按需延迟导入 frida，缺失时给出明确安装指引。"""
+    global _FRIDA_MOD
+    if _FRIDA_MOD is None:
+        try:
+            import frida as _frida_mod
+
+            _FRIDA_MOD = _frida_mod
+        except ImportError as exc:
+            raise RuntimeError("未检测到 frida 依赖，请先执行: pip install frida frida-tools") from exc
+    return _FRIDA_MOD
+
+
+def _require_frida_tools() -> Any:
+    """按需延迟导入 frida_tools（Frida 17+ 加载 java.js 桥接库使用）。"""
+    global _FRIDA_TOOLS_MOD
+    if _FRIDA_TOOLS_MOD is None:
+        try:
+            import frida_tools as _frida_tools_mod
+
+            _FRIDA_TOOLS_MOD = _frida_tools_mod
+        except ImportError as exc:
+            raise RuntimeError("未检测到 frida-tools 依赖，请先执行: pip install frida-tools") from exc
+    return _FRIDA_TOOLS_MOD
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +221,118 @@ BatchItem = Tuple[SessionTarget, str]
 # ---------------------------------------------------------------------------
 # 2. 真机底层长连接协议桥接驱动 (AppRuntimeBridge)
 # ---------------------------------------------------------------------------
+_GADGET_REMOTE_PORT: int = 27042
+
+
+def _pick_free_local_port() -> int:
+    """向操作系统申请一个本机空闲 TCP 端口，避免多台真机 Gadget 转发端口冲突。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _release_gadget_forward(device_id: str, local_port: Optional[int]) -> None:
+    """清理指定设备建立的 ADB Gadget 端口转发。"""
+    if not local_port:
+        return
+    try:
+        subprocess.run(
+            ["adb", "-s", device_id, "forward", "--remove", f"tcp:{local_port}"],
+            capture_output=True,
+            timeout=2.0,
+        )
+    except Exception:
+        pass
+
+
+def _is_device_adb_root(device_id: str, try_enable: bool = False) -> bool:
+    """检查目标设备当前 adb shell 是否拥有真正的 Root (uid=0) 权限。"""
+    def _check_uid0() -> bool:
+        try:
+            res = subprocess.run(
+                ["adb", "-s", device_id, "shell", "id"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=3.0,
+            )
+            return res.returncode == 0 and "uid=0(" in (res.stdout or "")
+        except Exception:
+            return False
+
+    if _check_uid0():
+        return True
+    if not try_enable:
+        return False
+    try:
+        subprocess.run(["adb", "-s", device_id, "root"], capture_output=True, timeout=3.0)
+        time.sleep(0.3)
+    except Exception:
+        return False
+    return _check_uid0()
+
+
+def _kill_non_root_frida_server(device_id: str) -> bool:
+    """清理未 Root 设备上残留的非 Root frida-server 进程，释放被占用的 27042 端口。"""
+    try:
+        ps_res = subprocess.run(
+            ["adb", "-s", device_id, "shell", "ps -A"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=3.0,
+        )
+        pids: List[str] = []
+        for line in (ps_res.stdout or "").splitlines():
+            if "frida-server" in line:
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    pids.append(parts[1])
+        if not pids:
+            return False
+        kill_cmd = f"pkill -9 -f frida-server 2>/dev/null; kill -9 {' '.join(pids)} 2>/dev/null || true"
+        subprocess.run(
+            ["adb", "-s", device_id, "shell", kill_cmd],
+            capture_output=True,
+            timeout=3.0,
+        )
+        time.sleep(0.3)
+        return True
+    except Exception:
+        return False
+
+
+def _attach_via_frida_gadget(
+    device_id: str,
+    remote_port: int = _GADGET_REMOTE_PORT,
+) -> Tuple[Any, int]:
+    """免 Root 真机 Frida Gadget 降级连接：建立 ADB 端口转发并附加到进程内 Gadget。"""
+    frida_mod = _require_frida()
+    local_port = _pick_free_local_port()
+    fwd = subprocess.run(
+        ["adb", "-s", device_id, "forward", f"tcp:{local_port}", f"tcp:{remote_port}"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=4.0,
+    )
+    if fwd.returncode != 0:
+        raise RuntimeError(f"ADB Gadget 端口转发失败: {fwd.stderr or fwd.stdout}")
+    try:
+        remote_dev = frida_mod.get_device_manager().add_remote_device(f"127.0.0.1:{local_port}")
+        try:
+            session = remote_dev.attach("Gadget")
+        except Exception:
+            procs = remote_dev.enumerate_processes()
+            if not procs:
+                raise
+            session = remote_dev.attach(procs[0].pid)
+        return session, local_port
+    except Exception:
+        _release_gadget_forward(device_id, local_port)
+        raise
+
+
 class AppRuntimeBridge:
     """真机进程内活动协议长连接桥接驱动
     通过轻量级微秒 RPC 桥，直连真机运行时中已与长连接网关保持活动 TCP 握手与心跳认证的
@@ -207,6 +351,27 @@ class AppRuntimeBridge:
     var _skipSendDbWrite = false;
     var _dbHooksInstalled = false;
     var _origNetworkLogEnabled = null;
+    var _sendTextArity = 0;
+
+    function _detectSendTextArity() {
+        if (_sendTextArity > 0 || !WebSocketMgr || !WebSocketMgr.sendTextMessage) {
+            return _sendTextArity;
+        }
+        try {
+            var ovs = WebSocketMgr.sendTextMessage.overloads;
+            for (var oi = 0; oi < ovs.length; oi++) {
+                var n = ovs[oi].argumentTypes.length;
+                if (n === 11 || n === 12) {
+                    _sendTextArity = n;
+                    break;
+                }
+            }
+        } catch (e) {}
+        if (_sendTextArity === 0) {
+            _sendTextArity = 12;
+        }
+        return _sendTextArity;
+    }
 
     function installSkipDbHooks() {
         if (_dbHooksInstalled) {
@@ -221,12 +386,15 @@ class AppRuntimeBridge:
             var unitCls = Java.use('kotlin.Unit');
 
             function hookVoidOnSkip(clsName, methodName, argTypes) {
-                var cls = Java.use(clsName);
-                var m = cls[methodName].overload.apply(cls[methodName], argTypes);
-                m.implementation = function() {
-                    if (_skipSendDbWrite) return;
-                    return m.apply(this, arguments);
-                };
+                try {
+                    var cls = Java.use(clsName);
+                    if (!cls[methodName]) return;
+                    var m = cls[methodName].overload.apply(cls[methodName], argTypes);
+                    m.implementation = function() {
+                        if (_skipSendDbWrite) return;
+                        return m.apply(this, arguments);
+                    };
+                } catch (_he) {}
             }
 
             // 1. 消息表写库、更新与 FTS 全文索引同步旁路
@@ -281,14 +449,17 @@ class AppRuntimeBridge:
                     }
                 } catch (e1) {}
                 if (!sensitiveTargetCls) {
-                    for (var si = 1; si <= 15; si++) {
-                        try {
-                            var cand = Java.use('com.santiao.stim.STIMImpl$login$' + si);
-                            if (cand.onCheckSensitiveRemind) {
-                                sensitiveTargetCls = cand;
-                                break;
-                            }
-                        } catch (e2) {}
+                    var sPrefixes = ['com.santiao.stim.STIMImpl$startLogin$', 'com.santiao.stim.STIMImpl$login$'];
+                    for (var sp = 0; sp < sPrefixes.length && !sensitiveTargetCls; sp++) {
+                        for (var si = 1; si <= 20; si++) {
+                            try {
+                                var cand = Java.use(sPrefixes[sp] + si);
+                                if (cand.onCheckSensitiveRemind) {
+                                    sensitiveTargetCls = cand;
+                                    break;
+                                }
+                            } catch (e2) {}
+                        }
                     }
                 }
                 if (sensitiveTargetCls && sensitiveTargetCls.onCheckSensitiveRemind) {
@@ -304,16 +475,19 @@ class AppRuntimeBridge:
 
             // 4. 跳过 ACK 回流后的查表、退避重试协程与状态日志写盘（pendingMessages 已先于回调清理，不影响在途计数）
             try {
-                // 动态扫描 STIMImpl$login$1..15 定位 ACK 回调类，兼容 App 升级后的编号漂移 ($login$6 -> $login$7)
+                // 动态扫描 STIMImpl$startLogin$1..20 与 STIMImpl$login$1..20，兼容 App 升级后的类名与编号漂移
                 var ackTargetCls = null;
-                for (var ai = 1; ai <= 15; ai++) {
-                    try {
-                        var ackCand = Java.use('com.santiao.stim.STIMImpl$login$' + ai);
-                        if (ackCand.onMessageSendStatus) {
-                            ackTargetCls = ackCand;
-                            break;
-                        }
-                    } catch (e3) {}
+                var aPrefixes = ['com.santiao.stim.STIMImpl$startLogin$', 'com.santiao.stim.STIMImpl$login$'];
+                for (var ap = 0; ap < aPrefixes.length && !ackTargetCls; ap++) {
+                    for (var ai = 1; ai <= 20; ai++) {
+                        try {
+                            var ackCand = Java.use(aPrefixes[ap] + ai);
+                            if (ackCand.onMessageSendStatus) {
+                                ackTargetCls = ackCand;
+                                break;
+                            }
+                        } catch (e3) {}
+                    }
                 }
                 if (ackTargetCls && ackTargetCls.onMessageSendStatus) {
                     ackTargetCls.onMessageSendStatus.overload(
@@ -345,10 +519,17 @@ class AppRuntimeBridge:
             }
             try {
                 var stimCls = Java.use('com.santiao.stim.STIMImpl');
-                stimCls.updateMessageStatusWithRetry.overload(strCls, 'int', 'long', 'int', contCls).implementation = function(msgNo, status, msgTime, maxAttempts, cont) {
-                    if (_skipSendDbWrite) return booleanCls.TRUE.value;
-                    return this.updateMessageStatusWithRetry(msgNo, status, msgTime, maxAttempts, cont);
-                };
+                if (stimCls.updateMessageStatusWithRetry && stimCls.updateMessageStatusWithRetry.overloads) {
+                    var retryOvs = stimCls.updateMessageStatusWithRetry.overloads;
+                    for (var ui = 0; ui < retryOvs.length; ui++) {
+                        (function(ov) {
+                            ov.implementation = function() {
+                                if (_skipSendDbWrite) return booleanCls.TRUE.value;
+                                return ov.apply(this, arguments);
+                            };
+                        })(retryOvs[ui]);
+                    }
+                }
                 var storageCls = Java.use('com.santiao.stim.processor.MessageStorage');
                 storageCls.updateMessageStatus.overload(strCls, 'int', 'long', contCls).implementation = function(msgNo, status, msgTime, cont) {
                     if (_skipSendDbWrite) return booleanCls.TRUE.value;
@@ -483,17 +664,31 @@ class AppRuntimeBridge:
                             _ensurePendingField();
                         }
                         if (WebSocketMgr) {
+                            var sendArity = _detectSendTextArity();
                             for (; i < end; i++) {
                                 var item = list[i];
-                                var ok = WebSocketMgr.sendTextMessage(
-                                    item.chatId,
-                                    item.chatType,
-                                    item.fromCustId,
-                                    item.fromCustName,
-                                    item.toCustId,
-                                    item.content,
-                                    0, null, null, null, skipPrepare, false
-                                );
+                                var ok;
+                                if (sendArity === 11) {
+                                    ok = WebSocketMgr.sendTextMessage(
+                                        item.chatId,
+                                        item.chatType,
+                                        item.fromCustId,
+                                        item.fromCustName,
+                                        item.toCustId,
+                                        item.content,
+                                        null, null, null, skipPrepare, false
+                                    );
+                                } else {
+                                    ok = WebSocketMgr.sendTextMessage(
+                                        item.chatId,
+                                        item.chatType,
+                                        item.fromCustId,
+                                        item.fromCustName,
+                                        item.toCustId,
+                                        item.content,
+                                        0, null, null, null, skipPrepare, false
+                                    );
+                                }
                                 if (!ok) {
                                     stopped = true;
                                     break;
@@ -529,6 +724,7 @@ class AppRuntimeBridge:
         self._script: Optional[Any] = None
         self._is_ready: bool = False
         self._skip_db_write_enabled: bool = False
+        self._gadget_local_port: Optional[int] = None
         self._lock: asyncio.Lock = asyncio.Lock()
         # 核心架构优化：为每台物理/虚拟设备配置独立的私有线程池，彻底杜绝全局默认线程池饥饿导致的设备排队串行！
         self._executor: concurrent.futures.ThreadPoolExecutor = concurrent.futures.ThreadPoolExecutor(
@@ -538,11 +734,13 @@ class AppRuntimeBridge:
 
     def _assemble_script_source(self) -> str:
         """自适应 Frida 16/17 组装桥接脚本：16 直接使用内置 Java，17 注入 frida_tools 的 java.js。"""
-        major_ver = int(str(getattr(frida, "__version__", "17")).split(".")[0])
+        frida_mod = _require_frida()
+        major_ver = int(str(getattr(frida_mod, "__version__", "17")).split(".")[0])
         if major_ver < 17:
             return self._BRIDGE_JS
 
-        bridges_dir = Path(frida_tools.__file__).parent / "bridges"
+        frida_tools_mod = _require_frida_tools()
+        bridges_dir = Path(frida_tools_mod.__file__).parent / "bridges"
         java_js_file = bridges_dir / "java.js"
         if not java_js_file.exists():
             raise FileNotFoundError(f"未找到 Frida Java 桥接库: {java_js_file}")
@@ -552,11 +750,12 @@ class AppRuntimeBridge:
 
     _frida_cache_lock: threading.Lock = threading.Lock()
 
-    def _detect_device_frida_abi(self) -> str:
+    @staticmethod
+    def _detect_device_frida_abi_for(device_id: str) -> str:
         """基于 ro.product.cpu.abi 精准识别设备真实架构，避免模拟器 uname -m 伪装导致推错二进制。"""
         try:
             proc = subprocess.run(
-                ["adb", "-s", self.device_id, "shell", "getprop", "ro.product.cpu.abi"],
+                ["adb", "-s", device_id, "shell", "getprop", "ro.product.cpu.abi"],
                 capture_output=True,
                 text=True,
                 timeout=3.0,
@@ -572,6 +771,10 @@ class AppRuntimeBridge:
             "armeabi": "arm",
         }
         return mapping.get(abi, "x86_64")
+
+    def _detect_device_frida_abi(self) -> str:
+        """基于 ro.product.cpu.abi 精准识别当前设备真实架构。"""
+        return self._detect_device_frida_abi_for(self.device_id)
 
     @classmethod
     def _ensure_local_frida_cache(cls, expected_ver: str, frida_abi: str) -> Optional[Path]:
@@ -603,11 +806,12 @@ class AppRuntimeBridge:
                 print(f"⚠️ [协议桥接] 自动下载 frida-server {expected_ver} ({frida_abi}) 失败: {e}")
                 return None
 
-    def _read_remote_frida_version(self, remote_path: str) -> str:
+    @staticmethod
+    def _read_remote_frida_version_for(device_id: str, remote_path: str) -> str:
         """安全读取设备上指定 frida-server 路径的版本号，文件不存在或损坏时返回空串。"""
         try:
             proc = subprocess.run(
-                ["adb", "-s", self.device_id, "shell", f"{remote_path} --version 2>/dev/null"],
+                ["adb", "-s", device_id, "shell", f"{remote_path} --version 2>/dev/null"],
                 capture_output=True,
                 text=True,
                 timeout=3.0,
@@ -618,54 +822,70 @@ class AppRuntimeBridge:
             pass
         return ""
 
-    def _ensure_frida_server_running(self) -> None:
-        """检查设备 frida-server 版本与运行状态：版本不一致时自动切换至本机对应版本并重启。"""
-        expected_ver = str(getattr(frida, "__version__", "")).strip()
+    def _read_remote_frida_version(self, remote_path: str) -> str:
+        """安全读取当前设备上指定 frida-server 路径的版本号。"""
+        return self._read_remote_frida_version_for(self.device_id, remote_path)
+
+    @classmethod
+    def ensure_device_frida_server(cls, device_id: str) -> Tuple[bool, bool]:
+        """检查设备 Root 状态与 frida-server（供发消息与建群协议桥共用）：
+        - 未 Root 设备严禁拉起 frida-server，且自动清理残留非 Root frida-server 以释放 27042 端口；
+        - 已 Root 设备按本机 Frida 版本自动校验、下载推送并无缝切换重启。
+        返回 (is_root, killed_stale_frida_server)。
+        """
+        if not _is_device_adb_root(device_id, try_enable=True):
+            killed = _kill_non_root_frida_server(device_id)
+            if killed:
+                print(
+                    f"🧹 [协议桥接] 检测到未 Root 设备 {device_id} 残留非 Root frida-server，"
+                    f"已自动清理以释放 {_GADGET_REMOTE_PORT} 端口"
+                )
+            return False, killed
+
+        frida_mod = _require_frida()
+        expected_ver = str(getattr(frida_mod, "__version__", "")).strip()
         major_ver = expected_ver.split(".")[0] if expected_ver else "16"
         versioned_remote = f"/data/local/tmp/frida-server-{major_ver}"
         active_remote = "/data/local/tmp/frida-server"
 
         try:
             ps_out = subprocess.check_output(
-                ["adb", "-s", self.device_id, "shell", "ps -A"],
+                ["adb", "-s", device_id, "shell", "ps -A"],
                 text=True,
                 stderr=subprocess.DEVNULL,
                 timeout=3.0,
             )
             is_running = "frida-server" in ps_out
-            current_ver = self._read_remote_frida_version(active_remote)
+            current_ver = cls._read_remote_frida_version_for(device_id, active_remote)
 
             need_switch = bool(expected_ver and current_ver != expected_ver)
             if is_running and not need_switch:
-                return
-
-            subprocess.run(["adb", "-s", self.device_id, "root"], capture_output=True, timeout=3.0)
-            time.sleep(0.3)
+                return True, False
 
             if need_switch:
                 print(
-                    f"🔄 [协议桥接] 设备 {self.device_id} frida-server 版本不一致 "
+                    f"🔄 [协议桥接] 设备 {device_id} frida-server 版本不一致 "
                     f"(当前={current_ver or '未知'}, 目标={expected_ver})，正在自动切换..."
                 )
                 subprocess.run(
-                    ["adb", "-s", self.device_id, "shell", "pkill -9 frida-server 2>/dev/null || true"],
+                    ["adb", "-s", device_id, "shell", "pkill -9 -f frida-server 2>/dev/null || true"],
                     capture_output=True,
                     timeout=3.0,
                 )
                 # 优先检查设备本地是否已存有匹配版本的实体文件
-                cached_ver = self._read_remote_frida_version(versioned_remote)
+                cached_ver = cls._read_remote_frida_version_for(device_id, versioned_remote)
                 if cached_ver != expected_ver:
-                    frida_abi = self._detect_device_frida_abi()
-                    local_bin = self._ensure_local_frida_cache(expected_ver, frida_abi)
+                    frida_abi = cls._detect_device_frida_abi_for(device_id)
+                    local_bin = cls._ensure_local_frida_cache(expected_ver, frida_abi)
                     if local_bin and local_bin.exists():
                         subprocess.run(
-                            ["adb", "-s", self.device_id, "push", str(local_bin), versioned_remote],
+                            ["adb", "-s", device_id, "push", str(local_bin), versioned_remote],
                             capture_output=True,
                             timeout=30.0,
                         )
                 subprocess.run(
                     [
-                        "adb", "-s", self.device_id, "shell",
+                        "adb", "-s", device_id, "shell",
                         f"chmod 755 {versioned_remote} && ln -sf {versioned_remote} {active_remote}",
                     ],
                     capture_output=True,
@@ -673,21 +893,26 @@ class AppRuntimeBridge:
                 )
             else:
                 subprocess.run(
-                    ["adb", "-s", self.device_id, "shell", f"chmod 755 {active_remote}"],
+                    ["adb", "-s", device_id, "shell", f"chmod 755 {active_remote}"],
                     capture_output=True,
                     timeout=2.0,
                 )
 
             # 彻底隔离标准输入输出管道，杜绝 Windows 控制台句柄继承导致终端卡死
             subprocess.Popen(
-                ["adb", "-s", self.device_id, "shell", f"{active_remote} -D"],
+                ["adb", "-s", device_id, "shell", f"{active_remote} -D"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             time.sleep(0.8)
         except Exception as e:
-            print(f"⚠️ [协议桥接] 设备 {self.device_id} 自愈拉起 frida-server 异常: {e}")
+            print(f"⚠️ [协议桥接] 设备 {device_id} 自愈拉起 frida-server 异常: {e}")
+        return True, False
+
+    def _ensure_frida_server_running(self) -> Tuple[bool, bool]:
+        """检查当前设备 Root 状态与 frida-server 版本并自愈。"""
+        return self.ensure_device_frida_server(self.device_id)
 
     def _find_target_pid(self) -> Optional[int]:
         """优先通过 ADB 原生 pidof 精准获取目标 PID，彻底规避模拟器中进程名乱码问题；多级降级检索。"""
@@ -714,7 +939,7 @@ class AppRuntimeBridge:
 
         # 3. Frida 自身枚举降级 (超时 2 秒)
         try:
-            device = frida.get_device_manager().get_device(self.device_id, timeout=2)
+            device = _require_frida().get_device_manager().get_device(self.device_id, timeout=2)
             for p in device.enumerate_processes():
                 if p.name == self.package_name or p.name == "3T":
                     return p.pid
@@ -750,6 +975,9 @@ class AppRuntimeBridge:
             except Exception:
                 pass
             self._session = None
+        if self._gadget_local_port:
+            _release_gadget_forward(self.device_id, self._gadget_local_port)
+            self._gadget_local_port = None
 
     def _launch_target_app(self, wait_timeout: float = 8.0) -> Optional[int]:
         """当设备上三条 IM 未运行时，自动通过 ADB 拉起前台 Activity 并等待进程就绪。"""
@@ -772,18 +1000,53 @@ class AppRuntimeBridge:
         return None
 
     def connect(self) -> bool:
-        """连接目标设备上的三条 IM 进程并初始化注入桥（全链路超时与防死锁）。"""
+        """连接目标设备上的三条 IM 进程并初始化注入桥（Root 设备走 frida-server，未 Root 真机直连免 Root Gadget）。"""
         try:
             self._cleanup_session()
-            self._ensure_frida_server_running()
+            is_root, killed_stale = self._ensure_frida_server_running()
+            if killed_stale:
+                # 此前残留的非 Root frida-server 占用了 27042，需重启 App 让内置 Gadget 重新绑定端口
+                subprocess.run(
+                    ["adb", "-s", self.device_id, "shell", "am", "force-stop", self.package_name],
+                    capture_output=True,
+                    timeout=5.0,
+                )
+                time.sleep(0.5)
+
             target_pid = self._find_target_pid()
             if target_pid is None:
                 target_pid = self._launch_target_app()
             if target_pid is None:
                 raise ProcessLookupError(f"设备 {self.device_id} 上未找到三条 IM 运行进程 ({self.package_name})，请确认 App 前台处于运行状态")
 
-            device = frida.get_device_manager().get_device(self.device_id, timeout=3)
-            self._session = device.attach(target_pid)
+            if not is_root:
+                try:
+                    self._session, self._gadget_local_port = _attach_via_frida_gadget(self.device_id)
+                    print(
+                        f"✨ [协议桥接] 已通过免 Root Frida Gadget 通道连接真机 {self.device_id} "
+                        f"(127.0.0.1:{self._gadget_local_port} -> {_GADGET_REMOTE_PORT})"
+                    )
+                except Exception as gadget_err:
+                    raise RuntimeError(
+                        f"未 Root 真机免 Root Gadget 通道未就绪 ({gadget_err})。"
+                        f"请确认设备已安装注入包并在前台运行（注包命令：python tools/patch_apk_frida_gadget.py --from-device {self.device_id}）"
+                    ) from gadget_err
+            else:
+                try:
+                    device = _require_frida().get_device_manager().get_device(self.device_id, timeout=3)
+                    self._session = device.attach(target_pid)
+                except Exception as attach_err:
+                    try:
+                        self._session, self._gadget_local_port = _attach_via_frida_gadget(self.device_id)
+                        print(
+                            f"✨ [协议桥接] 已通过免 Root Frida Gadget 通道连接真机 {self.device_id} "
+                            f"(127.0.0.1:{self._gadget_local_port} -> {_GADGET_REMOTE_PORT})"
+                        )
+                    except Exception as gadget_err:
+                        raise RuntimeError(
+                            f"{attach_err}；免 Root Gadget 通道亦未就绪 ({gadget_err})"
+                        ) from attach_err
+
             self._session.on("detached", self._on_session_detached)
             full_source = self._assemble_script_source()
             self._script = self._session.create_script(full_source)
@@ -1059,6 +1322,7 @@ class IMClient:
         enforce_fifo_order: bool = True,
         skip_local_db: bool = False,
         persist_first_message: bool = True,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
         """【多会话流式并发压测引擎】全面支持批量高速管道、总量轮询打散与齐步等量并发。
         
@@ -1167,9 +1431,9 @@ class IMClient:
                 await queue.put([(tgt, final_text)])
 
         def pick_raw_message(seq_idx: int, tgt_idx: int, tgt: SessionTarget) -> str:
-            """统一按索引与目标生成当条发送文本，优先采用消息文件语料。"""
-            if custom_messages is not None:
-                return custom_messages[seq_idx]
+            """统一按索引与目标生成当条发送文本，优先采用自定义消息或消息文件语料。"""
+            if custom_messages is not None and len(custom_messages) > 0:
+                return custom_messages[seq_idx % len(custom_messages)]
             if use_csv_data and corpus_len > 0:
                 target_shift = tgt_idx if shard_targets_corpus else 0
                 return corpus[(corpus_offset + seq_idx + target_shift) % corpus_len]
@@ -1279,6 +1543,21 @@ class IMClient:
                     f"瞬时吞吐: {instant_tps:,.0f} msg/s | 在途: {current_inflight:2d} | 累计成功: {success_count:,} | "
                     f"失败: {fail_count} | 重发: {retry_count} | 节奏: {pace * 1000:.0f}ms | 总耗时: {elapsed_total:.2f}s"
                 )
+                if progress_callback is not None:
+                    try:
+                        progress_callback({
+                            "device_id": self.device_id,
+                            "completed": completed,
+                            "total": total_count,
+                            "success": success_count,
+                            "fail": fail_count,
+                            "retried": retry_count,
+                            "tps": round(instant_tps, 1),
+                            "inflight": current_inflight,
+                            "elapsed": round(elapsed_total, 2),
+                        })
+                    except Exception:
+                        pass
                 last_report_time = now
                 last_report_count = completed
             return current_inflight
@@ -1391,6 +1670,8 @@ class IMClient:
         enforce_fifo_order: bool = True,
         skip_local_db: bool = False,
         persist_first_message: bool = True,
+        custom_messages: Optional[List[str]] = None,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
         """【模式三：多会话齐步并行等量压测】同时对所有指定会话各自发送相同数量的消息。
         
@@ -1415,6 +1696,7 @@ class IMClient:
             persist_first_message: 在 skip_local_db=True 时，是否先正常落库并展示每个会话的第 1 条消息以生成会话列表条目（默认 True）。
         """
         return await self.send_stream(
+            messages=custom_messages,
             messages_per_target=count_per_target,
             targets=targets,
             concurrency=concurrency,
@@ -1433,6 +1715,7 @@ class IMClient:
             enforce_fifo_order=enforce_fifo_order,
             skip_local_db=skip_local_db,
             persist_first_message=persist_first_message,
+            progress_callback=progress_callback,
         )
 
 
@@ -1566,6 +1849,8 @@ class IMClientCluster:
         enforce_fifo_order: bool = True,
         skip_local_db: bool = False,
         persist_first_message: bool = True,
+        custom_messages: Optional[List[str]] = None,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> List[Dict[str, Any]]:
         """【多设备集群齐步等量并行压测】
         
@@ -1632,6 +1917,8 @@ class IMClientCluster:
                 enforce_fifo_order=enforce_fifo_order,
                 skip_local_db=skip_local_db,
                 persist_first_message=persist_first_message,
+                custom_messages=custom_messages,
+                progress_callback=progress_callback,
             )
             for idx, c in enumerate(active_clients)
         ]
@@ -1706,19 +1993,239 @@ class SessionTargetManager:
         return ""
 
     @classmethod
-    def discover_current_user_from_sqlite(cls, device_id: str) -> Optional[Tuple[str, str, str]]:
-        """直连设备最新活跃账号的 meta 库 user 表，动态读取 (cust_id, name, mobile)。"""
+    def find_local_exported_meta_db(
+        cls,
+        device_id: str,
+        base_dir: Optional[Path] = None,
+    ) -> Optional[Path]:
+        """定位由 export_im_database.py 导出至 local_databases/<UDID>/ 的主活跃账号 meta 数据库。"""
+        safe_udid = re.sub(r'[\x00-\x1f\\/:*?"<>|\r\n\t]+', "_", str(device_id or "").strip()).strip(" .")
+        if not safe_udid:
+            return None
+        if base_dir is not None:
+            candidate_roots = [base_dir.resolve()]
+        else:
+            candidate_roots = []
+            try:
+                from config import WRITABLE_ROOT as _WRITABLE_ROOT  # type: ignore
+                w_db = (Path(_WRITABLE_ROOT) / "local_databases").resolve()
+                candidate_roots.append(w_db)
+            except Exception:
+                pass
+            p_db = (PROJECT_ROOT / "local_databases").resolve()
+            if p_db not in candidate_roots:
+                candidate_roots.append(p_db)
+
+        priority_globs = (
+            "用户账号数据/当前活跃账号_*/通讯录与好友会话.db",
+            "用户账号数据/当前活跃账号_*/原始命名库/meta.db",
+            "用户账号数据/*/通讯录与好友会话.db",
+            "用户账号数据/*/原始命名库/meta.db",
+            "原始沙盒全量备份/IM_Data/*/meta",
+            "raw_databases/IM_Data/*/meta",
+        )
+        for db_root in candidate_roots:
+            dev_dir = db_root / safe_udid
+            if not dev_dir.is_dir():
+                continue
+            for pat in priority_globs:
+                hits = sorted(
+                    (p for p in dev_dir.glob(pat) if p.is_file()),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                if hits:
+                    return hits[0]
+        return None
+
+    _run_as_meta_cache: Dict[str, Tuple[float, Path]] = {}
+
+    @staticmethod
+    def _decode_open_id_to_chat_id(open_id: str) -> str:
+        """将 group_table.group_id (32 位 Base64URL DES-CBC 密文) 精确还原为 sendTextMessage 所需的 19 位数字 chat_id。
+
+        算法与客户端 com.network.lib.mobile.LocalIdentityConverter 完全一致：
+        DES/CBC/PKCS5Padding (key=iv=b"klohjmz_")，解密后每位数字字节 (0x00~0x09) 与 0x30 异或还原为 ASCII 数字。
+        """
+        s = (open_id or "").strip()
+        if not s:
+            return ""
+        if s.isdigit():
+            return s
+        des_cls = None
         try:
-            db_path = cls._get_active_meta_db_path(device_id)
-            if not db_path:
-                return None
-            sql = "SELECT cust_id, username, mobile FROM user LIMIT 1;"
+            from Crypto.Cipher import DES as _DES  # type: ignore
+            des_cls = _DES
+        except ImportError:
+            try:
+                from Cryptodome.Cipher import DES as _DES  # type: ignore
+                des_cls = _DES
+            except ImportError:
+                return ""
+        try:
+            import base64
+            raw = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+            if not raw or len(raw) % 8 != 0:
+                return ""
+            key = b"klohjmz_"
+            pt = des_cls.new(key, des_cls.MODE_CBC, iv=key).decrypt(raw)
+            pad_len = pt[-1]
+            if 1 <= pad_len <= 8 and pt[-pad_len:] == bytes([pad_len]) * pad_len:
+                pt = pt[:-pad_len]
+            if pt and all(b <= 9 for b in pt):
+                return bytes(b | 0x30 for b in pt).decode("ascii")
+            txt = pt.decode("utf-8", errors="ignore").strip()
+            return txt if txt.isdigit() else ""
+        except Exception:
+            return ""
+
+    @classmethod
+    def _query_local_sqlite_file(cls, db_path: Path, sql: str) -> List[str]:
+        """使用 Python 标准库 sqlite3 只读查询本地数据库文件，返回按 | 分隔的行列表。"""
+        try:
+            conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=3.0)
+            try:
+                cur = conn.cursor()
+                cur.execute(sql.strip().rstrip(";"))
+                rows = cur.fetchall()
+            finally:
+                conn.close()
+            return ["|".join("" if col is None else str(col) for col in row) for row in rows]
+        except Exception as exc:
+            print(f"⚠️ [本地库查询] 查询 {db_path.name} 失败: {exc}")
+            return []
+
+    @classmethod
+    def _pull_live_meta_db_via_run_as(
+        cls,
+        device_id: str,
+        package: str = "com.santiaotalk.im",
+        ttl_sec: float = 10.0,
+    ) -> Optional[Path]:
+        """免 Root debuggable 真机实时拉取当前活跃账号 meta 库（含 -wal/-shm）到临时目录，确保与当前登录号 100% 同步。"""
+        now = time.time()
+        cached = cls._run_as_meta_cache.get(device_id)
+        if cached and (now - cached[0]) < ttl_sec and cached[1].is_file():
+            return cached[1]
+
+        ls_res = subprocess.run(
+            [
+                "adb", "-s", device_id, "shell",
+                f"run-as {package} sh -c 'ls -t databases/IM_Data/*/meta-wal databases/IM_Data/*/meta 2>/dev/null'",
+            ],
+            capture_output=True,
+            timeout=4.0,
+        )
+        if ls_res.returncode != 0:
+            return None
+        rel_meta = ""
+        for line in ls_res.stdout.decode("utf-8", errors="replace").splitlines():
+            p = line.strip()
+            if p and p.startswith("databases/IM_Data/"):
+                rel_meta = p[:-4] if p.endswith("-wal") else p
+                break
+        if not rel_meta:
+            return None
+
+        import tempfile
+        safe_udid = re.sub(r'[\x00-\x1f\\/:*?"<>|\r\n\t]+', "_", str(device_id or "").strip()).strip(" .")
+        tmp_dir = Path(tempfile.gettempdir()) / "santiao_live_meta" / safe_udid
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        local_meta = tmp_dir / "meta"
+
+        # 拉取主库与 WAL/SHM 附属文件（避免漏掉未 checkpoint 的最新登录账号与群聊）
+        pulled_main = False
+        for suffix in ("", "-wal", "-shm"):
+            target_file = tmp_dir / f"meta{suffix}"
+            res = subprocess.run(
+                ["adb", "-s", device_id, "exec-out", f"run-as {package} cat {rel_meta}{suffix}"],
+                capture_output=True,
+                timeout=8.0,
+            )
+            if res.returncode == 0 and res.stdout:
+                if suffix == "" and not res.stdout.startswith(b"SQLite format 3\x00"):
+                    return None
+                target_file.write_bytes(res.stdout)
+                if suffix == "":
+                    pulled_main = True
+            elif target_file.exists():
+                try:
+                    target_file.unlink()
+                except OSError:
+                    pass
+
+        if not pulled_main or not local_meta.is_file():
+            return None
+        cls._run_as_meta_cache[device_id] = (time.time(), local_meta)
+        return local_meta
+
+    @classmethod
+    def query_local_exported_sqlite(
+        cls,
+        device_id: str,
+        sql: str,
+        base_dir: Optional[Path] = None,
+    ) -> List[str]:
+        """使用 Python 标准库 sqlite3 只读查询 local_databases/<UDID>/ 导出库（免 Root，与 adb sqlite3 同格式）。"""
+        db_path = cls.find_local_exported_meta_db(device_id, base_dir=base_dir)
+        if db_path is None:
+            return []
+        return cls._query_local_sqlite_file(db_path, sql)
+
+    @classmethod
+    def _query_device_sqlite_with_status(
+        cls,
+        device_id: str,
+        sql: str,
+        timeout: float = 4.0,
+    ) -> Tuple[List[str], bool]:
+        """在线只读查询设备活跃账号 meta 库，返回 (行列表, 在线库是否可达)。
+
+        当在线库可达但查询 0 行时返回 ([], True)，调用方据此严禁误回退到过期旧账号的本地导出库。
+        """
+        db_path = cls._get_active_meta_db_path(device_id)
+        if db_path:
             cmd = ["adb", "-s", device_id, "shell", f"sqlite3 {db_path}"]
-            res_query = subprocess.run(cmd, input=(sql + "\n").encode("utf-8"), capture_output=True, timeout=4.0)
-            out = res_query.stdout.decode("utf-8", errors="replace").strip()
-            if not out:
+            res_query = subprocess.run(
+                cmd,
+                input=(sql.strip().rstrip(";") + ";\n").encode("utf-8"),
+                capture_output=True,
+                timeout=timeout,
+            )
+            if res_query.returncode == 0:
+                out = res_query.stdout.decode("utf-8", errors="replace").strip()
+                lines = [ln.strip() for ln in out.splitlines() if ln.strip()] if out else []
+                return lines, True
+
+        live_meta = cls._pull_live_meta_db_via_run_as(device_id)
+        if live_meta is not None:
+            return cls._query_local_sqlite_file(live_meta, sql), True
+        return [], False
+
+    @classmethod
+    def _run_device_sqlite(cls, device_id: str, sql: str, timeout: float = 4.0) -> List[str]:
+        """在线只读查询设备活跃账号 meta 库：Root 设备直连 adb sqlite3，未 Root debuggable 真机自动走 run-as 实时快照。"""
+        lines, _ = cls._query_device_sqlite_with_status(device_id, sql, timeout=timeout)
+        return lines
+
+    @classmethod
+    def discover_current_user_from_sqlite(
+        cls,
+        device_id: str,
+        prefer_local_db: bool = False,
+    ) -> Optional[Tuple[str, str, str]]:
+        """读取当前登录账号的 meta 库 user 表返回 (cust_id, name, mobile)，仅在在线库不可达时回退本地导出库。"""
+        sql = "SELECT cust_id, username, mobile FROM user WHERE cust_id != '' LIMIT 1;"
+        try:
+            if prefer_local_db:
+                lines = cls.query_local_exported_sqlite(device_id, sql)
+            else:
+                lines, live_ok = cls._query_device_sqlite_with_status(device_id, sql, timeout=4.0)
+                if not live_ok:
+                    lines = cls.query_local_exported_sqlite(device_id, sql)
+            if not lines:
                 return None
-            parts = out.splitlines()[0].strip().split("|")
+            parts = lines[0].split("|")
             if len(parts) >= 1 and parts[0]:
                 cust_id = parts[0]
                 username = parts[1] if len(parts) >= 2 else ""
@@ -1736,47 +2243,90 @@ class SessionTargetManager:
         device_id: str = "emulator-5562",
         pattern_prefix: str = "离线群",
         max_groups: int = 50,
+        prefer_local_db: bool = False,
     ) -> List[SessionTarget]:
-        """直连设备底层 SQLite 的 conversation 表，秒级动态拉取匹配前缀的最新群聊 ID (Zero Config)."""
+        """合并查询 conversation (最近活跃会话) 与 group_table (全部已加入/创建群聊) 并精确还原 19 位数字 chat_id。
+
+        - conversation 中排除 default1 / 已解散僵尸群；
+        - group_table (group_status=1) 中的 32 位加密 group_id 通过 LocalIdentityConverter 同款 DES-CBC 还原为真实数字 chat_id；
+        - 按真实数字 chat_id 去重，优先保留 conversation 中的活跃顺序，彻底解决新装/冷启设备会话列表群数少于通讯录群数的问题。
+        """
         try:
-            db_path = cls._get_active_meta_db_path(device_id)
-            if not db_path:
-                return []
+            prefix = (pattern_prefix or "").strip()
+            safe_prefix = prefix.replace("'", "''")
+            conv_filter = f"conv_name LIKE '%{safe_prefix}%'" if safe_prefix else "1=1"
+            gt_filter = f"group_name LIKE '%{safe_prefix}%'" if safe_prefix else "1=1"
+            conv_order = "conv_name ASC" if safe_prefix else "last_msg_time DESC"
+            gt_order = "group_name ASC" if safe_prefix else "updated_time DESC, id DESC"
 
-            if pattern_prefix == "群":
-                sql_filter = "conv_name LIKE '%群' OR conv_name LIKE '群%'"
-            else:
-                sql_filter = f"conv_name LIKE '{pattern_prefix}%'"
-
-            sql = (
+            sql_conv = (
                 f"SELECT conv_id, conv_name, is_top FROM conversation "
-                f"WHERE conv_type=2 AND state=1 AND ({sql_filter}) "
-                f"ORDER BY conv_name ASC LIMIT {max_groups};"
+                f"WHERE conv_type=2 AND state=1 AND status=1 "
+                f"AND conv_name != '' AND conv_name != 'default1' "
+                f"AND last_msg_content NOT LIKE '%已解散该群聊%' "
+                f"AND last_msg_content NOT LIKE '%移出群%' "
+                f"AND {conv_filter} "
+                f"ORDER BY {conv_order} LIMIT {max_groups}"
             )
-            query_cmd = f"adb -s {device_id} shell \"sqlite3 {db_path} \\\"{sql}\\\"\""
-            res_query = subprocess.run(query_cmd, shell=True, capture_output=True, timeout=4.0)
-            out = res_query.stdout.decode("utf-8", errors="replace").strip()
-            if not out:
-                return []
+            sql_gt = (
+                f"SELECT group_id, group_name, 0 FROM group_table "
+                f"WHERE group_status=1 AND group_name != '' AND group_name != 'default1' "
+                f"AND {gt_filter} "
+                f"ORDER BY {gt_order} LIMIT {max_groups}"
+            )
 
-            targets: List[SessionTarget] = []
-            for item in out.splitlines():
+            if prefer_local_db:
+                conv_lines = cls.query_local_exported_sqlite(device_id, sql_conv)
+                gt_lines = cls.query_local_exported_sqlite(device_id, sql_gt)
+            else:
+                conv_lines, live_ok = cls._query_device_sqlite_with_status(device_id, sql_conv, timeout=4.0)
+                if live_ok:
+                    gt_lines, _ = cls._query_device_sqlite_with_status(device_id, sql_gt, timeout=4.0)
+                else:
+                    conv_lines = cls.query_local_exported_sqlite(device_id, sql_conv)
+                    gt_lines = cls.query_local_exported_sqlite(device_id, sql_gt)
+
+            merged: Dict[str, SessionTarget] = {}
+            for item in conv_lines:
                 parts = item.strip().split("|")
-                if len(parts) >= 2 and parts[0]:
-                    conv_id, conv_name = parts[0], parts[1]
+                if len(parts) >= 2 and parts[0] and parts[1]:
+                    conv_id, conv_name = parts[0].strip(), parts[1].strip()
+                    if not conv_id.isdigit():
+                        continue
                     is_top = bool(int(parts[2])) if len(parts) >= 3 and parts[2].isdigit() else False
-                    targets.append(
-                        SessionTarget(
+                    if conv_id not in merged:
+                        merged[conv_id] = SessionTarget(
                             name=conv_name,
                             chat_type=ChatType.GROUP,
                             to_cust_id="0",
                             chat_id=conv_id,
                             is_top=is_top,
                         )
+
+            for item in gt_lines:
+                parts = item.strip().split("|")
+                if len(parts) >= 2 and parts[0] and parts[1]:
+                    raw_gid, group_name = parts[0].strip(), parts[1].strip()
+                    chat_id = cls._decode_open_id_to_chat_id(raw_gid)
+                    if not chat_id or chat_id in merged:
+                        continue
+                    merged[chat_id] = SessionTarget(
+                        name=group_name,
+                        chat_type=ChatType.GROUP,
+                        to_cust_id="0",
+                        chat_id=chat_id,
+                        is_top=False,
                     )
-            import re
-            targets.sort(key=lambda t: (int(re.search(r'\d+', t.name).group()) if re.search(r'\d+', t.name) else 0, t.name))
-            return targets
+
+            if not merged:
+                return []
+
+            targets = list(merged.values())
+            if safe_prefix:
+                targets.sort(
+                    key=lambda t: (int(re.search(r"\d+", t.name).group()) if re.search(r"\d+", t.name) else 0, t.name)
+                )
+            return targets[:max_groups]
         except Exception as e:
             print(f"⚠️ [动态发现] 从设备 {device_id} 动态自发现会话失败: {e}")
             return []
@@ -1786,30 +2336,29 @@ class SessionTargetManager:
         cls,
         device_id: str = "emulator-5562",
         max_friends: int = 1000,
+        prefer_local_db: bool = False,
     ) -> List[SessionTarget]:
-        """直连设备底层 SQLite 的 friend 表，秒级提取全部有效好友作为单聊目标 (Zero Config 自动装载千人好友)."""
+        """读取 friend 表提取全部有效好友作为单聊目标（在线库可达时不串读过期导出库）。"""
         try:
-            db_path = cls._get_active_meta_db_path(device_id)
-            if not db_path:
-                return []
-
             sql = (
                 "SELECT cust_id, username, remark_name, mobile FROM friend "
                 "WHERE relation_status=1 AND black_status=0 AND cust_id != '10000' AND length(cust_id) > 5 "
-                f"ORDER BY cust_id ASC LIMIT {max_friends};"
+                f"ORDER BY cust_id ASC LIMIT {max_friends}"
             )
-            cmd = ["adb", "-s", device_id, "shell", f"sqlite3 {db_path}"]
-            res_query = subprocess.run(cmd, input=(sql + "\n").encode("utf-8"), capture_output=True, timeout=5.0)
-            out = res_query.stdout.decode("utf-8", errors="replace").strip()
-            if not out:
+            if prefer_local_db:
+                lines = cls.query_local_exported_sqlite(device_id, sql)
+            else:
+                lines, live_ok = cls._query_device_sqlite_with_status(device_id, sql, timeout=5.0)
+                if not live_ok:
+                    lines = cls.query_local_exported_sqlite(device_id, sql)
+            if not lines:
                 return []
 
             targets: List[SessionTarget] = []
-            for item in out.splitlines():
+            for item in lines:
                 parts = item.strip().split("|")
                 if len(parts) >= 1 and parts[0]:
                     cust_id = parts[0]
-                    # 优先 remark_name -> username -> mobile -> cust_id
                     disp_name = (
                         parts[2] if len(parts) >= 3 and parts[2] else (
                             parts[1] if len(parts) >= 2 and parts[1] else (
@@ -1832,18 +2381,161 @@ class SessionTargetManager:
             return []
 
     @classmethod
+    def resolve_manual_target(
+        cls,
+        raw_input: str,
+        chat_type_str: str,
+        device_id: str,
+        remark_name: str = "",
+    ) -> Tuple[Optional[SessionTarget], str]:
+        """解析手动单目标输入：支持 19 位数字 ID、32 位加密 OpenID 或直接填群名称/好友昵称。"""
+        query = (raw_input or "").strip()
+        is_group = (chat_type_str or "").strip().upper() == "GROUP"
+        if not query:
+            return None, "手动目标模式下必须填写目标群名称/好友昵称，或 19 位数字 ID。"
+
+        # 1. 纯数字直接按协议 ID 放行
+        if query.isdigit():
+            disp = (remark_name or "").strip() or query
+            if is_group:
+                return SessionTarget(name=disp, chat_type=ChatType.GROUP, to_cust_id="0", chat_id=query), ""
+            return SessionTarget(name=disp, chat_type=ChatType.SINGLE, to_cust_id=query, chat_id="0"), ""
+
+        # 2. 兼容 32 位 Base64URL OpenID，自动解密为真实 19 位数字 ID
+        decoded_id = cls._decode_open_id_to_chat_id(query) if len(query) >= 20 and query.isascii() else ""
+        if decoded_id and decoded_id.isdigit():
+            disp = (remark_name or "").strip() or query
+            if is_group:
+                return SessionTarget(name=disp, chat_type=ChatType.GROUP, to_cust_id="0", chat_id=decoded_id), ""
+            return SessionTarget(name=disp, chat_type=ChatType.SINGLE, to_cust_id=decoded_id, chat_id="0"), ""
+
+        # 3. 群名称 -> 从设备实时数据库（conversation + group_table）反查 19 位数字 chat_id
+        if is_group:
+            candidates = cls.discover_groups_from_sqlite(
+                device_id=device_id,
+                pattern_prefix=query,
+                max_groups=100,
+                prefer_local_db=False,
+            )
+            exact = [c for c in candidates if c.name == query]
+            if len(exact) == 1:
+                disp = (remark_name or "").strip() or exact[0].name
+                return SessionTarget(name=disp, chat_type=ChatType.GROUP, to_cust_id="0", chat_id=exact[0].chat_id), ""
+            if len(exact) > 1:
+                detail = "\n".join(f"   - {c.name} | chat_id: {c.chat_id}" for c in exact[:10])
+                more = f"\n   ... 共 {len(exact)} 个同名群" if len(exact) > 10 else ""
+                return (
+                    None,
+                    f"检测到 {len(exact)} 个完全同名的群聊「{query}」，为防止误发已拦截。"
+                    f"请复制下方目标群的 19 位数字 chat_id 粘贴到【目标群/好友】框后再发送：\n{detail}{more}",
+                )
+            if len(candidates) == 1:
+                disp = (remark_name or "").strip() or candidates[0].name
+                return SessionTarget(name=disp, chat_type=ChatType.GROUP, to_cust_id="0", chat_id=candidates[0].chat_id), ""
+            if len(candidates) > 1:
+                detail = "\n".join(f"   - {c.name} | chat_id: {c.chat_id}" for c in candidates[:10])
+                more = f"\n   ... 共 {len(candidates)} 个候选群" if len(candidates) > 10 else ""
+                return (
+                    None,
+                    f"群名称「{query}」模糊命中 {len(candidates)} 个群聊，请输入完整群名称或直接粘贴 19 位数字 chat_id：\n{detail}{more}",
+                )
+            return (
+                None,
+                f"未在设备 {device_id} 当前账号的本地数据库中找到群聊「{query}」，请核对群名称或填写 19 位数字 GroupID。",
+            )
+
+        # 4. 好友昵称 / 备注名 / 手机号 -> 从设备实时数据库反查 19 位数字 cust_id（同名多命中同样拦截防误发）
+        q_lower = query.lower()
+        safe_q = query.replace("'", "''")
+        sql_f = (
+            "SELECT cust_id, username, remark_name, mobile FROM friend "
+            "WHERE relation_status=1 AND black_status=0 AND cust_id != '10000' AND length(cust_id) > 5 "
+            f"AND (remark_name LIKE '%{safe_q}%' OR username LIKE '%{safe_q}%' OR mobile LIKE '%{safe_q}%') "
+            "LIMIT 50"
+        )
+        f_lines, live_ok = cls._query_device_sqlite_with_status(device_id, sql_f, timeout=4.0)
+        if not live_ok:
+            f_lines = cls.query_local_exported_sqlite(device_id, sql_f)
+
+        # (cust_id, disp_name, extra_desc, is_exact)
+        matched_rows: List[Tuple[str, str, str, bool]] = []
+        seen_cids: Set[str] = set()
+        for item in f_lines:
+            parts = item.strip().split("|")
+            if len(parts) < 1 or not parts[0].strip().isdigit():
+                continue
+            cid = parts[0].strip()
+            if cid in seen_cids:
+                continue
+            seen_cids.add(cid)
+            uname = parts[1].strip() if len(parts) >= 2 else ""
+            rname = parts[2].strip() if len(parts) >= 3 else ""
+            mob = parts[3].strip() if len(parts) >= 4 else ""
+            disp_name = rname or uname or mob or cid
+            extra_parts = [p for p in (f"备注:{rname}" if rname else "", f"昵称:{uname}" if uname else "", f"手机:{mob}" if mob else "") if p]
+            is_exact = any(v.lower() == q_lower for v in (rname, uname, mob) if v)
+            matched_rows.append((cid, disp_name, " / ".join(extra_parts) or disp_name, is_exact))
+
+        if not matched_rows:
+            friends = cls.discover_friends_from_sqlite(device_id=device_id, max_friends=2000, prefer_local_db=False)
+            for f in friends:
+                if f.to_cust_id in seen_cids:
+                    continue
+                if q_lower in f.name.lower():
+                    seen_cids.add(f.to_cust_id)
+                    matched_rows.append((f.to_cust_id, f.name, f.name, f.name.lower() == q_lower))
+
+        exact_rows = [r for r in matched_rows if r[3]]
+        if len(exact_rows) == 1:
+            cid, disp_name, _, _ = exact_rows[0]
+            disp = (remark_name or "").strip() or disp_name
+            return SessionTarget(name=disp, chat_type=ChatType.SINGLE, to_cust_id=cid, chat_id="0"), ""
+        if len(exact_rows) > 1:
+            detail = "\n".join(f"   - {r[2]} | cust_id: {r[0]}" for r in exact_rows[:10])
+            more = f"\n   ... 共 {len(exact_rows)} 位同名好友" if len(exact_rows) > 10 else ""
+            return (
+                None,
+                f"检测到 {len(exact_rows)} 位完全同名的好友「{query}」，为防止误发已拦截。"
+                f"请复制下方目标好友的 19 位数字 cust_id 粘贴到【目标群/好友】框后再发送：\n{detail}{more}",
+            )
+        if len(matched_rows) == 1:
+            cid, disp_name, _, _ = matched_rows[0]
+            disp = (remark_name or "").strip() or disp_name
+            return SessionTarget(name=disp, chat_type=ChatType.SINGLE, to_cust_id=cid, chat_id="0"), ""
+        if len(matched_rows) > 1:
+            detail = "\n".join(f"   - {r[2]} | cust_id: {r[0]}" for r in matched_rows[:10])
+            more = f"\n   ... 共 {len(matched_rows)} 位候选好友" if len(matched_rows) > 10 else ""
+            return (
+                None,
+                f"好友名称「{query}」模糊命中 {len(matched_rows)} 位好友，请输入完整昵称/备注名或直接粘贴 19 位数字 cust_id：\n{detail}{more}",
+            )
+        return (
+            None,
+            f"未在设备 {device_id} 当前账号的本地数据库中找到好友「{query}」，请核对昵称/备注名或填写 19 位数字 CustID。",
+        )
+
+    @classmethod
     def load_cluster_targets(
         cls,
         config_name: Optional[str] = None,
         discovery_device_id: str = "emulator-5562",
+        profile_override: Optional[str] = None,
+        profile_overrides: Optional[Dict[str, Any]] = None,
     ) -> Tuple[List[DeviceAccountConfig], List[SessionTarget], bool]:
         """一站式装配集群设备与目标会话池 (复用框架统一 load_yaml_data 工具).
 
+        Args:
+            config_name: YAML 配置文件名（默认 im_targets.yaml）
+            discovery_device_id: 用于动态发现群聊/好友的基准设备 ID
+            profile_override: 可选临时覆盖激活的场景名（不修改 YAML 源文件）
+            profile_overrides: 可选临时覆盖当前场景下的策略项（discovery_mode / pattern_prefix /
+                max_groups / max_friends / shard_by_device / include_dedicated_group），仅内存生效
+
         Returns:
             Tuple[List[DeviceAccountConfig], List[SessionTarget], bool]:
-                - device_configs: 包含或剥离专属群绑定的 5 台设备实体列表
+                - device_configs: 包含或剥离专属群绑定的设备实体列表
                 - common_targets: 待发送的目标会话池 (离线群/测试群/单聊)
-                - shard_by_device: 是否开启 5 台设备分片发送 (每群单发送者)
+                - shard_by_device: 是否开启多机分片发送 (每群单发送者)
         """
         # 直接复用 utils/file_reader/data_loader.py 现成工具，自动通过 find_file 在 config 目录检索加载
         file_name = config_name or cls.CONFIG_FILE_NAME
@@ -1852,16 +2544,21 @@ class SessionTargetManager:
         except Exception as e:
             print(f"⚠️ [配置管理器] 通过 load_yaml_data 加载配置失败 ({file_name}): {e}")
             cfg = {}
-        active_profile_name = cfg.get("active_profile", "offline_groups")
+        active_profile_name = (profile_override or "").strip() or cfg.get("active_profile", "offline_groups")
         profiles = cfg.get("profiles", {})
-        profile = profiles.get(active_profile_name, {})
+        base_profile = profiles.get(active_profile_name, {})
+        profile = dict(base_profile) if isinstance(base_profile, dict) else {}
+        if isinstance(profile_overrides, dict):
+            for k, v in profile_overrides.items():
+                if v is not None:
+                    profile[k] = v
 
         desc = profile.get("description", active_profile_name)
-        mode = profile.get("discovery_mode", "auto")
-        pattern_prefix = profile.get("pattern_prefix", "")
-        max_groups = profile.get("max_groups", 50)
-        shard_by_device = profile.get("shard_by_device", True)
-        include_dedicated = profile.get("include_dedicated_group", False)
+        mode = str(profile.get("discovery_mode", "auto") or "auto").strip().lower()
+        pattern_prefix = str(profile.get("pattern_prefix", "") or "")
+        max_groups = max(1, int(profile.get("max_groups", 50) or 50))
+        shard_by_device = bool(profile.get("shard_by_device", True))
+        include_dedicated = bool(profile.get("include_dedicated_group", False))
 
         print("\n==================================================")
         print(f"🎯 [会话配置中心] 当前激活场景: 【{active_profile_name}】 ({desc})")
@@ -1906,38 +2603,53 @@ class SessionTargetManager:
                 )
             )
 
-        # 2. 装配公共目标会话 (动态自发现优先，静态兜底)
+        # 2. 装配公共目标会话 (动态自发现/本地导出库优先，静态兜底)
         common_targets: List[SessionTarget] = []
-        if active_profile_name == "single_chat" and mode == "auto":
-            max_friends = profile.get("max_friends", 1000)
+        prefer_local = mode == "local_db"
+        if active_profile_name == "single_chat" and mode in ("auto", "local_db"):
+            max_friends = int(profile.get("max_friends", 1000) or 1000)
             discovered_friends = cls.discover_friends_from_sqlite(
                 device_id=discovery_device_id,
                 max_friends=max_friends,
+                prefer_local_db=prefer_local,
             )
             if discovered_friends:
                 common_targets = discovered_friends
-                print(f"✨ [Zero Config 动态自发现] 成功从设备 【{discovery_device_id}】 提取 {len(common_targets)} 位真实好友作为单聊目标 (首位: {common_targets[0].name} ~ 末位: {common_targets[-1].name})")
-        elif mode == "auto" and pattern_prefix:
+                src_tag = "本地导出库" if prefer_local else "动态自发现"
+                print(
+                    f"✨ [{src_tag}] 成功从设备 【{discovery_device_id}】 提取 {len(common_targets)} 位真实好友作为单聊目标 "
+                    f"(首位: {common_targets[0].name} ~ 末位: {common_targets[-1].name})"
+                )
+        elif mode in ("auto", "local_db"):
             discovered = cls.discover_groups_from_sqlite(
                 device_id=discovery_device_id,
                 pattern_prefix=pattern_prefix,
                 max_groups=max_groups,
+                prefer_local_db=prefer_local,
             )
             if discovered:
                 common_targets = discovered
-                print(f"✨ [Zero Config 动态自发现] 成功从设备 【{discovery_device_id}】 提取 {len(common_targets)} 个群聊最新真实 ID (范围: {common_targets[0].name} ~ {common_targets[-1].name})")
+                src_tag = "本地导出库" if prefer_local else "动态自发现"
+                print(
+                    f"✨ [{src_tag}] 成功从设备 【{discovery_device_id}】 提取 {len(common_targets)} 个群聊最新真实 ID "
+                    f"(范围: {common_targets[0].name} ~ {common_targets[-1].name})"
+                )
 
-        # 若动态拉取为空或指定为 static 模式，回退至 YAML static_targets
-        if not common_targets:
+        # 仅当显式指定 static 模式时才读取 YAML static_targets；
+        # auto / local_db 未命中时严禁静默串发到旧模拟器的静态假群 ID！
+        if mode == "static":
             raw_statics = cfg.get("static_targets", [])
+            static_limit = (
+                max(1, int(profile.get("max_friends", 1000) or 1000))
+                if active_profile_name == "single_chat"
+                else max_groups
+            )
             for item in raw_statics:
                 c_type_str = item.get("chat_type", "GROUP")
                 c_type = ChatType.GROUP if c_type_str == "GROUP" else ChatType.SINGLE
                 target_name = item.get("name", "")
-                # 过滤符合场景前缀或后缀的会话项 (兼顾 "离线群001" 前缀与 "1群" 后缀)
-                if pattern_prefix and c_type == ChatType.GROUP:
-                    if not (target_name.startswith(pattern_prefix) or target_name.endswith(pattern_prefix)):
-                        continue
+                if pattern_prefix and c_type == ChatType.GROUP and pattern_prefix not in target_name:
+                    continue
                 if active_profile_name == "single_chat" and c_type != ChatType.SINGLE:
                     continue
                 common_targets.append(
@@ -1949,21 +2661,565 @@ class SessionTargetManager:
                         is_top=item.get("is_top", False),
                     )
                 )
-            print(f"📋 [静态配置兜底] 已从 config/im_targets.yaml 装载 {len(common_targets)} 个目标会话")
+                if len(common_targets) >= static_limit:
+                    break
+            print(f"📋 [静态配置模式] 已从 config/im_targets.yaml 装载 {len(common_targets)} 个静态目标会话")
+        elif not common_targets:
+            if active_profile_name != "single_chat" and pattern_prefix:
+                sample_groups = cls.discover_groups_from_sqlite(
+                    device_id=discovery_device_id,
+                    pattern_prefix="",
+                    max_groups=8,
+                    prefer_local_db=prefer_local,
+                )
+                if sample_groups:
+                    sample_names = "、".join(g.name for g in sample_groups[:6])
+                    print(
+                        f"⚠️ [动态发现未命中] 设备 【{discovery_device_id}】 当前账号不存在名称包含 '{pattern_prefix}' 的群聊；"
+                        f"该账号真实群聊示例: [{sample_names}]。"
+                        "请清空【群名匹配】或改填真实群名关键词（已拦截向 YAML 旧静态假群误发）。"
+                    )
+                else:
+                    print(
+                        f"⚠️ [动态发现未命中] 设备 【{discovery_device_id}】 当前账号未查询到任何真实群聊，"
+                        "请确认设备已登录且已在群聊中（或先执行【导出本地数据库】）。"
+                    )
+            else:
+                print(
+                    f"⚠️ [动态发现未命中] 设备 【{discovery_device_id}】 未查询到匹配的真实会话"
+                    "（已拦截向 YAML 旧静态假群误发）。"
+                )
 
         return device_configs, common_targets, shard_by_device
 
 
-# 默认集群与公共目标装配 (从 config/im_targets.yaml 读取，外部模块导入完全兼容)
-_default_devs, _default_targets, _default_shard = SessionTargetManager.load_cluster_targets()
-CLUSTER_DEVICES = _default_devs
-COMMON_SINGLE_TARGETS = _default_targets
+# 惰性装配占位（避免外部模块 import im_client 时触发同步 ADB/SQLite 子进程阻塞）
+CLUSTER_DEVICES: List[DeviceAccountConfig] = []
+COMMON_SINGLE_TARGETS: List[SessionTarget] = []
+
+_METRICS_LINE_PREFIX = "__IM_METRICS__"
+_DISCOVER_LINE_PREFIX = "__IM_DISCOVER__"
+_SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
+
+
+def _emit_structured_event(prefix: str, payload: Dict[str, Any]) -> None:
+    """向标准输出发射结构化 JSON 协议行（供桌面端实时更新 KPI 与设备清单）。"""
+    try:
+        print(f"{prefix}{json.dumps(payload, ensure_ascii=False)}", flush=True)
+    except Exception:
+        pass
+
+
+def _discover_snapshot_json(
+    profile_name: str = "",
+    profile_overrides: Optional[Dict[str, Any]] = None,
+    device_id: str = "",
+) -> Dict[str, Any]:
+    """扫描当前在线 ADB 设备与指定场景下的目标会话，返回供桌面端消费的结构化快照。"""
+    online = sorted(SessionTargetManager._get_online_adb_devices())
+    req_dev = device_id.strip()
+    if req_dev and (not online or req_dev in online):
+        discovery_dev = req_dev
+    elif online:
+        discovery_dev = online[0]
+        if req_dev:
+            print(f"🔀 [设备探测] 所选设备 {req_dev} 当前不在线，已自动切换至在线设备 {discovery_dev} 同步会话")
+    else:
+        discovery_dev = req_dev or "emulator-5562"
+    dev_cfgs, targets, shard_groups = SessionTargetManager.load_cluster_targets(
+        discovery_device_id=discovery_dev,
+        profile_override=profile_name or None,
+        profile_overrides=profile_overrides,
+    )
+    online_set = set(online)
+    known_ids = {d.device_id for d in dev_cfgs}
+    devices_info: List[Dict[str, Any]] = []
+    for d in dev_cfgs:
+        devices_info.append({
+            "device_id": d.device_id,
+            "sender_cust_id": d.sender_cust_id,
+            "sender_name": d.sender_name,
+            "online": d.device_id in online_set,
+            "dedicated_group": d.dedicated_group.name if d.dedicated_group else "",
+        })
+    for extra_dev in online:
+        if extra_dev not in known_ids:
+            live = SessionTargetManager.discover_current_user_from_sqlite(extra_dev)
+            devices_info.append({
+                "device_id": extra_dev,
+                "sender_cust_id": live[0] if live else "",
+                "sender_name": live[1] if live else extra_dev,
+                "online": True,
+                "dedicated_group": "",
+            })
+    return {
+        "online_devices": online,
+        "discovery_device": discovery_dev,
+        "devices": devices_info,
+        "shard_groups": shard_groups,
+        "targets_count": len(targets),
+        "targets_preview": [
+            {
+                "name": t.name,
+                "chat_type": "GROUP" if t.chat_type == ChatType.GROUP else "SINGLE",
+                "chat_id": t.chat_id,
+                "to_cust_id": t.to_cust_id,
+            }
+            for t in targets[:30]
+        ],
+    }
+
+
+async def _run_cli_task(task_cfg: Dict[str, Any]) -> int:
+    """根据桌面端下发的 JSON 配置执行真实 IM 协议发消息/压测任务，并实时回报 KPI。"""
+    run_mode = str(task_cfg.get("run_mode", "single")).lower()
+    target_source = str(task_cfg.get("target_source", "profile")).lower()
+    profile_name = str(task_cfg.get("profile", "")).strip()
+    raw_profile_overrides = task_cfg.get("profile_overrides")
+    profile_overrides: Optional[Dict[str, Any]] = (
+        raw_profile_overrides if isinstance(raw_profile_overrides, dict) else None
+    )
+    device_id_override = str(task_cfg.get("device_id", "")).strip()
+
+    content_source = str(task_cfg.get("content_source", "custom")).lower()
+    custom_text_raw = str(task_cfg.get("custom_text", "")).strip()
+    split_lines = bool(task_cfg.get("split_lines", False))
+    corpus_file = str(task_cfg.get("corpus_file", "chat/chat_messages.csv")).strip() or "chat/chat_messages.csv"
+    include_case_id = bool(task_cfg.get("include_case_id", True))
+    include_seq_prefix = bool(task_cfg.get("include_seq_prefix", False))
+
+    count_per_target = max(1, int(task_cfg.get("count_per_target", 20)))
+    loop_send = bool(task_cfg.get("loop_send", False))
+    loop_interval = max(0.5, float(task_cfg.get("loop_interval", 5.0)))
+
+    batch_size = max(1, int(task_cfg.get("batch_size", 20)))
+    delay_between_batches = max(0.0, float(task_cfg.get("delay_between_batches", 0.2)))
+    high_watermark = max(1, int(task_cfg.get("high_watermark", 50)))
+    low_watermark = max(0, min(high_watermark, int(task_cfg.get("low_watermark", 20))))
+    max_pace = max(delay_between_batches, float(task_cfg.get("max_pace", 1.0)))
+    skip_local_db = bool(task_cfg.get("skip_local_db", True))
+    persist_first_message = bool(task_cfg.get("persist_first_message", True))
+    enforce_fifo_order = bool(task_cfg.get("enforce_fifo_order", True))
+    drain_offline = bool(task_cfg.get("drain_offline", True))
+
+    # 准备发送内容（自定义文本优先于语料文件）
+    use_csv_data = content_source == "corpus"
+    custom_messages: Optional[List[str]] = None
+    if not use_csv_data:
+        if split_lines:
+            lines = [ln.strip() for ln in custom_text_raw.splitlines() if ln.strip()]
+            custom_messages = lines if lines else [custom_text_raw]
+        else:
+            custom_messages = [custom_text_raw] if custom_text_raw else []
+        if not custom_messages:
+            print("❌ 自定义消息内容为空，请先输入要发送的文本。", flush=True)
+            return 2
+
+    # 实时聚合各设备 KPI 回传桌面端，并采样吞吐序列供战报曲线使用
+    per_device_state: Dict[str, Dict[str, Any]] = {}
+    task_start = time.time()
+    started_at_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    total_ready_devices = 0
+    total_planned_devices = 1
+    current_round = 1
+    tps_series: List[float] = []
+    peak_tps = 0.0
+    total_sent_acc = 0
+    total_success_acc = 0
+    total_fail_acc = 0
+    total_retried_acc = 0
+    target_detail_rows: Dict[Tuple[str, str, str], List[int]] = {}
+
+    def _record_tps(val: float) -> None:
+        nonlocal peak_tps
+        clean_v = max(0.0, round(float(val), 1))
+        if clean_v > peak_tps:
+            peak_tps = clean_v
+        tps_series.append(clean_v)
+        if len(tps_series) > 120:
+            # 均匀降采样，避免超长通宵压测占用内存
+            tps_series[:] = tps_series[::2]
+
+    def _accumulate_device_result(
+        dev_id: str,
+        targets_list: List[SessionTarget],
+        res_dict: Optional[Dict[str, Any]],
+    ) -> None:
+        nonlocal total_sent_acc, total_success_acc, total_fail_acc, total_retried_acc
+        if not isinstance(res_dict, dict):
+            return
+        total_sent_acc += int(res_dict.get("total_sent", 0))
+        total_success_acc += int(res_dict.get("success", 0))
+        total_fail_acc += int(res_dict.get("fail", 0))
+        total_retried_acc += int(res_dict.get("retried", 0))
+        dist = res_dict.get("distribution") or {}
+        type_map = {
+            t.name: ("群聊" if t.chat_type == ChatType.GROUP else "单聊")
+            for t in targets_list
+        }
+        seen_names: Set[str] = set()
+        for t in targets_list:
+            key = (dev_id, t.name, type_map.get(t.name, "会话"))
+            slot = target_detail_rows.setdefault(key, [0, 0])
+            slot[0] += count_per_target
+            slot[1] += int(dist.get(t.name, 0))
+            seen_names.add(t.name)
+        for t_name, succ in dist.items():
+            if t_name not in seen_names:
+                key = (dev_id, str(t_name), type_map.get(str(t_name), "会话"))
+                slot = target_detail_rows.setdefault(key, [0, 0])
+                slot[0] += count_per_target
+                slot[1] += int(succ)
+
+    def _emit_run_summary(final_status_override: Optional[str] = None, error_note: str = "") -> None:
+        elapsed_sec = max(0.01, time.time() - task_start)
+        avg_tps = round(total_sent_acc / elapsed_sec, 1) if total_sent_acc > 0 else 0.0
+        if avg_tps > 0 and not tps_series:
+            _record_tps(avg_tps)
+        success_rate = (total_success_acc / total_sent_acc * 100.0) if total_sent_acc > 0 else 0.0
+
+        if final_status_override:
+            status = final_status_override
+        elif total_sent_acc == 0:
+            status = "failed"
+        elif total_fail_acc == 0 and total_success_acc >= total_sent_acc:
+            status = "passed"
+        elif total_success_acc > 0:
+            status = "partial"
+        else:
+            status = "failed"
+
+        if error_note:
+            headline = error_note
+        elif status == "passed":
+            headline = (
+                f"验收通过：共发送 {total_sent_acc:,} 条，全部送达（成功率 100.0%），"
+                f"平均吞吐 {avg_tps:,.1f} msg/s"
+            )
+        elif status == "partial":
+            headline = (
+                f"部分失败：成功 {total_success_acc:,} / {total_sent_acc:,} 条"
+                f"（失败 {total_fail_acc:,}，重试 {total_retried_acc:,}，成功率 {success_rate:.1f}%）"
+            )
+        else:
+            headline = f"执行失败：成功 {total_success_acc:,} / {total_sent_acc:,} 条，请检查设备与日志"
+
+        rows: List[List[Any]] = []
+        for (dev_id, t_name, c_type), (exp_cnt, succ_cnt) in target_detail_rows.items():
+            if succ_cnt >= exp_cnt and exp_cnt > 0:
+                row_status = "通过"
+            elif succ_cnt > 0:
+                row_status = f"缺 {max(0, exp_cnt - succ_cnt)} 条"
+            else:
+                row_status = "失败"
+            rows.append([dev_id, t_name, c_type, exp_cnt, succ_cnt, row_status])
+
+        _emit_structured_event(_SUMMARY_LINE_PREFIX, {
+            "tool_id": "im_send",
+            "tool_name": "协议发消息压测",
+            "status": status,
+            "headline": headline,
+            "started_at": started_at_str,
+            "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "duration_seconds": round(elapsed_sec, 2),
+            "metrics": [
+                {"label": "成功 / 总量", "value": f"{total_success_acc:,} / {total_sent_acc:,}"},
+                {"label": "成功率", "value": f"{success_rate:.1f}%"},
+                {"label": "平均吞吐", "value": f"{avg_tps:,.1f} msg/s"},
+                {"label": "峰值吞吐", "value": f"{max(peak_tps, avg_tps):,.1f} msg/s"},
+            ],
+            "columns": ["发送设备", "目标会话", "类型", "预期条数", "成功条数", "结果"],
+            "rows": rows,
+            "tps_series": list(tps_series),
+            "config_snapshot": {
+                "run_mode": run_mode,
+                "target_source": target_source,
+                "profile": profile_name,
+                "count_per_target": count_per_target,
+                "batch_size": batch_size,
+                "skip_local_db": skip_local_db,
+            },
+        })
+
+    def _on_progress(stat: Dict[str, Any]) -> None:
+        dev_key = str(stat.get("device_id", "default"))
+        per_device_state[dev_key] = stat
+        agg_completed = sum(int(s.get("completed", 0)) for s in per_device_state.values())
+        agg_total = sum(int(s.get("total", 0)) for s in per_device_state.values())
+        agg_success = sum(int(s.get("success", 0)) for s in per_device_state.values())
+        agg_fail = sum(int(s.get("fail", 0)) for s in per_device_state.values())
+        agg_retried = sum(int(s.get("retried", 0)) for s in per_device_state.values())
+        agg_tps = round(sum(float(s.get("tps", 0.0)) for s in per_device_state.values()), 1)
+        agg_inflight = sum(int(s.get("inflight", 0)) for s in per_device_state.values())
+        _record_tps(agg_tps)
+        _emit_structured_event(_METRICS_LINE_PREFIX, {
+            "ready_devices": total_ready_devices,
+            "total_devices": total_planned_devices,
+            "completed": agg_completed,
+            "total": agg_total,
+            "success": agg_success,
+            "fail": agg_fail,
+            "retried": agg_retried,
+            "tps": agg_tps,
+            "inflight": agg_inflight,
+            "round": current_round,
+            "elapsed": round(time.time() - task_start, 2),
+        })
+
+    online_devs = sorted(SessionTargetManager._get_online_adb_devices())
+    discovery_dev = device_id_override or (online_devs[0] if online_devs else "emulator-5562")
+
+    # 装配目标会话（手动模式支持直接填群名称/好友昵称或 19 位数字 ID）
+    manual_target: Optional[SessionTarget] = None
+    if target_source == "manual":
+        m_type = str(task_cfg.get("manual_chat_type", "SINGLE")).upper()
+        m_id = str(task_cfg.get("manual_target_id", "")).strip()
+        m_remark = str(task_cfg.get("manual_target_name", "")).strip()
+        manual_target, resolve_err = SessionTargetManager.resolve_manual_target(
+            raw_input=m_id,
+            chat_type_str=m_type,
+            device_id=discovery_dev,
+            remark_name=m_remark,
+        )
+        if manual_target is None:
+            print(f"❌ {resolve_err}", flush=True)
+            _emit_run_summary("failed", resolve_err)
+            return 2
+        if not m_id.isdigit():
+            real_id = manual_target.chat_id if manual_target.chat_type == ChatType.GROUP else manual_target.to_cust_id
+            id_tag = "chat_id" if manual_target.chat_type == ChatType.GROUP else "to_cust_id"
+            print(f"🔎 [手动目标解析] 已将「{m_id}」自动解析为真实 {id_tag}: {real_id} ({manual_target.name})", flush=True)
+
+    report_interval = max(1, int(task_cfg.get("report_interval", min(200, batch_size))))
+
+    if run_mode == "cluster":
+        cluster_devs, common_targets, shard_groups = SessionTargetManager.load_cluster_targets(
+            discovery_device_id=discovery_dev,
+            profile_override=profile_name or None,
+            profile_overrides=profile_overrides,
+        )
+        if manual_target is not None:
+            common_targets = [manual_target]
+            shard_groups = False
+            cluster_devs = [
+                DeviceAccountConfig(
+                    device_id=d.device_id,
+                    sender_cust_id=d.sender_cust_id,
+                    sender_name=d.sender_name,
+                    mobile=d.mobile,
+                    dedicated_group=None,
+                )
+                for d in cluster_devs
+            ]
+        total_planned_devices = len(cluster_devs)
+        cluster = IMClientCluster(
+            device_configs=cluster_devs,
+            common_targets=common_targets,
+            concurrency_per_device=1,
+            shard_group_targets=shard_groups,
+        )
+        try:
+            if not await cluster.start():
+                print("❌ 集群中无就绪设备，请确认模拟器/真机在线且 App 前台运行。", flush=True)
+                _emit_run_summary("failed", "集群中无就绪设备，请确认模拟器/真机在线且 App 前台运行")
+                return 1
+            active_clients = [c for c in cluster.clients if c._is_started and c.bridge._is_ready]
+            total_ready_devices = len(active_clients)
+            _emit_structured_event(_METRICS_LINE_PREFIX, {
+                "ready_devices": total_ready_devices,
+                "total_devices": total_planned_devices,
+                "completed": 0,
+                "total": sum(len(c.targets) * count_per_target for c in active_clients),
+                "success": 0,
+                "fail": 0,
+                "retried": 0,
+                "tps": 0.0,
+                "inflight": 0,
+                "round": 1,
+                "elapsed": 0.0,
+            })
+            if drain_offline:
+                await cluster.drain_all_offline_sync(quiet_duration=2.0, max_timeout=12.0)
+            while True:
+                per_device_state.clear()
+                if loop_send:
+                    print(f"\n🔄 [集群循环压测 · 第 {current_round} 轮] 启动发送 ({time.strftime('%H:%M:%S')})", flush=True)
+                round_results = await cluster.send_matrix(
+                    count_per_target=count_per_target,
+                    batch_size=batch_size,
+                    report_interval=report_interval,
+                    delay_between_batches=delay_between_batches,
+                    high_watermark=high_watermark,
+                    low_watermark=low_watermark,
+                    max_pace=max_pace,
+                    use_csv_data=use_csv_data,
+                    corpus_file=corpus_file,
+                    shard_corpus=False,
+                    include_case_id=include_case_id,
+                    include_seq_prefix=include_seq_prefix,
+                    enforce_fifo_order=enforce_fifo_order,
+                    skip_local_db=skip_local_db,
+                    persist_first_message=(persist_first_message and current_round == 1),
+                    custom_messages=custom_messages,
+                    progress_callback=_on_progress,
+                )
+                for cli_obj, r_item in zip(active_clients, round_results or []):
+                    if isinstance(r_item, dict):
+                        _accumulate_device_result(cli_obj.device_id, cli_obj.targets, r_item)
+                _emit_run_summary()
+                if not loop_send:
+                    break
+                print(f"💤 [第 {current_round} 轮结束] 休眠 {loop_interval:.1f}s 后进入下一轮...", flush=True)
+                current_round += 1
+                await asyncio.sleep(loop_interval)
+        finally:
+            await cluster.stop()
+        return 0
+
+    # 单机模式：手动指定单目标时无需扫描整个 YAML 集群与全量群池，只识别目标设备自身账号
+    if manual_target is not None:
+        target_dev = discovery_dev
+        live = SessionTargetManager.discover_current_user_from_sqlite(target_dev)
+        single_cfg = DeviceAccountConfig(
+            device_id=target_dev,
+            sender_cust_id=live[0] if live else "0",
+            sender_name=live[1] if live else target_dev,
+            mobile=live[2] if live else "",
+            dedicated_group=None,
+        )
+        if live:
+            print(f"🔄 [单机账号] {target_dev} 当前登录账号: {single_cfg.sender_name} (CustID: {single_cfg.sender_cust_id})", flush=True)
+        single_targets = [manual_target]
+    else:
+        cluster_devs, common_targets, _ = SessionTargetManager.load_cluster_targets(
+            discovery_device_id=discovery_dev,
+            profile_override=profile_name or None,
+            profile_overrides=profile_overrides,
+        )
+        single_cfg = next((d for d in cluster_devs if d.device_id == device_id_override), None)
+        if single_cfg is None:
+            if device_id_override:
+                live = SessionTargetManager.discover_current_user_from_sqlite(device_id_override)
+                single_cfg = DeviceAccountConfig(
+                    device_id=device_id_override,
+                    sender_cust_id=live[0] if live else "0",
+                    sender_name=live[1] if live else device_id_override,
+                    mobile=live[2] if live else "",
+                    dedicated_group=None,
+                )
+            else:
+                single_cfg = cluster_devs[0]
+
+        single_targets = ([single_cfg.dedicated_group] if single_cfg.dedicated_group else []) + [
+            t for t in common_targets if t.to_cust_id != single_cfg.sender_cust_id
+        ]
+
+    if not single_targets:
+        print("❌ 未匹配到任何可发送的目标会话，请检查场景配置或切换为手动指定目标。", flush=True)
+        return 2
+
+    total_planned_devices = 1
+    client = IMClient(
+        device_id=single_cfg.device_id,
+        sender_cust_id=single_cfg.sender_cust_id,
+        sender_name=single_cfg.sender_name,
+        targets=single_targets,
+    )
+    try:
+        if not await client.start():
+            print(f"❌ 无法连接设备 {single_cfg.device_id} 的协议通道，请确认 App 前台运行且 frida-server 就绪。", flush=True)
+            _emit_run_summary("failed", f"无法连接设备 {single_cfg.device_id} 的协议通道")
+            return 1
+        total_ready_devices = 1
+        _emit_structured_event(_METRICS_LINE_PREFIX, {
+            "ready_devices": 1,
+            "total_devices": 1,
+            "completed": 0,
+            "total": len(single_targets) * count_per_target,
+            "success": 0,
+            "fail": 0,
+            "retried": 0,
+            "tps": 0.0,
+            "inflight": 0,
+            "round": 1,
+            "elapsed": 0.0,
+        })
+        if drain_offline:
+            await client.drain_offline_sync(quiet_duration=2.0, max_timeout=12.0)
+        while True:
+            per_device_state.clear()
+            if loop_send:
+                print(f"\n🔄 [单机循环压测 · 第 {current_round} 轮] 启动发送 ({time.strftime('%H:%M:%S')})", flush=True)
+            single_res = await client.send_matrix(
+                count_per_target=count_per_target,
+                concurrency=1,
+                batch_size=batch_size,
+                report_interval=report_interval,
+                delay_between_msg=delay_between_batches,
+                high_watermark=high_watermark,
+                low_watermark=low_watermark,
+                max_pace=max_pace,
+                use_csv_data=use_csv_data,
+                corpus_file=corpus_file,
+                include_case_id=include_case_id,
+                include_seq_prefix=include_seq_prefix,
+                enforce_fifo_order=enforce_fifo_order,
+                skip_local_db=skip_local_db,
+                persist_first_message=(persist_first_message and current_round == 1),
+                custom_messages=custom_messages,
+                progress_callback=_on_progress,
+            )
+            _accumulate_device_result(single_cfg.device_id, single_targets, single_res)
+            _emit_run_summary()
+            if not loop_send:
+                break
+            print(f"💤 [第 {current_round} 轮结束] 休眠 {loop_interval:.1f}s 后进入下一轮...", flush=True)
+            current_round += 1
+            await asyncio.sleep(loop_interval)
+    finally:
+        await client.stop()
+    return 0
 
 
 # ---------------------------------------------------------------------------
-# 6. 入口执行：单机压测与 5 台模拟器集群压测自由编排
+# 6. 入口执行：支持桌面端 CLI 调度模式与原有脚本直接运行模式
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="三条 IM 协议发消息与高并发压测引擎")
+    parser.add_argument("--discover-json", action="store_true", help="探测在线设备与场景目标会话并输出 JSON")
+    parser.add_argument("--device", type=str, default="", help="指定探测或执行的目标设备 UDID")
+    parser.add_argument("--profile", type=str, default="", help="指定 im_targets.yaml 中的场景名")
+    parser.add_argument("--profile-overrides-json", type=str, default="", help="运行期临时覆盖场景策略的 JSON 字符串")
+    parser.add_argument("--task-json", type=str, default="", help="桌面端下发的任务配置 JSON 文件路径")
+    cli_args, _ = parser.parse_known_args()
+
+    if cli_args.discover_json:
+        ov_dict: Optional[Dict[str, Any]] = None
+        if cli_args.profile_overrides_json:
+            try:
+                parsed_ov = json.loads(cli_args.profile_overrides_json)
+                if isinstance(parsed_ov, dict):
+                    ov_dict = parsed_ov
+            except Exception:
+                ov_dict = None
+        snap = _discover_snapshot_json(
+            profile_name=cli_args.profile,
+            profile_overrides=ov_dict,
+            device_id=cli_args.device,
+        )
+        _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
+        sys.exit(0)
+
+    if cli_args.task_json:
+        try:
+            task_payload = json.loads(Path(cli_args.task_json).read_text(encoding="utf-8"))
+            exit_code = asyncio.run(_run_cli_task(task_payload))
+            sys.exit(exit_code)
+        except (KeyboardInterrupt, SystemExit):
+            sys.exit(0)
+        except Exception as exc:
+            print(f"❌ [任务执行异常] {exc}", flush=True)
+            sys.exit(1)
 
     async def main() -> None:
         # 消息文件路径（默认加载 data/chat/chat_messages.csv，也可切换为 .xlsx / .txt / 绝对路径）

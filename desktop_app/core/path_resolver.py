@@ -33,6 +33,8 @@ def ensure_cross_platform_path() -> None:
             os.path.expanduser("~/bin"),
             os.path.expanduser("~/.local/bin"),
             os.path.expanduser("~/.local/node/bin"),
+            os.path.expanduser("~/.local/jdk/bin"),
+            os.path.expanduser("~/.local/allure/bin"),
             "/usr/local/node/bin",
             # Android SDK 默认目录 (adb)
             os.path.expanduser("~/Library/Android/sdk/platform-tools"),
@@ -61,6 +63,20 @@ def ensure_cross_platform_path() -> None:
             if os.path.isdir(p) and p not in parts:
                 parts.insert(0, p)
         os.environ["PATH"] = ":".join(parts)
+    elif sys.platform == "win32":
+        win_extra = [
+            os.path.expanduser(r"~\.local\jdk\bin"),
+            os.path.expanduser(r"~\.local\allure\bin"),
+            os.path.expanduser(r"~\.local\android-platform-tools"),
+        ]
+        current_path = os.environ.get("PATH", "")
+        parts = [p for p in current_path.split(os.pathsep) if p]
+        lower_set = {p.lower() for p in parts}
+        for p in win_extra:
+            if os.path.isdir(p) and p.lower() not in lower_set:
+                parts.insert(0, p)
+                lower_set.add(p.lower())
+        os.environ["PATH"] = os.pathsep.join(parts)
 
 
 ensure_cross_platform_path()
@@ -246,11 +262,19 @@ class SmartPathResolver:
                 return False
             return os.path.isfile(os.path.join(norm_home, "bin", java_name))
 
-        # 1. 环境变量优先
+        # 1. 环境变量与「一键装环境」落地的用户级便携 JDK 优先
         for env_k in ["JAVA_HOME", "JDK_HOME"]:
             val = os.environ.get(env_k, "").strip()
             if _is_valid_java_home(val):
                 cls._cached_java_home = os.path.abspath(val)
+                return cls._cached_java_home
+
+        for user_jdk in (
+            os.path.expanduser("~/.local/jdk"),
+            os.path.expanduser("~/.local/jdk/Contents/Home"),
+        ):
+            if _is_valid_java_home(user_jdk):
+                cls._cached_java_home = os.path.abspath(user_jdk)
                 return cls._cached_java_home
 
         # 2. macOS 专用权威探测：/usr/libexec/java_home + Homebrew/系统 JDK 标准目录
@@ -350,6 +374,7 @@ class SmartPathResolver:
         local_candidates = [
             os.path.join(root, "allure-cli"),
             os.path.join(os.path.dirname(root), "allure-cli"),
+            os.path.expanduser("~/.local/allure"),
         ]
         if getattr(sys, "frozen", False):
             exe_dir = os.path.dirname(os.path.abspath(sys.executable))
@@ -449,7 +474,9 @@ class SmartPathResolver:
         root = cls.get_project_root()
         bin_candidates = [
             os.path.join(root, "bin"),
-            os.path.join(os.path.dirname(root), "bin")
+            os.path.join(os.path.dirname(root), "bin"),
+            os.path.expanduser("~/.local/android-platform-tools"),
+            os.path.expanduser("~/Library/Android/sdk/platform-tools"),
         ]
         if getattr(sys, "frozen", False):
             meipass = getattr(sys, "_MEIPASS", "")
@@ -526,11 +553,11 @@ class SmartPathResolver:
         """
         source_root = os.path.abspath(source_root)
 
-        # 1. 严格限定必须同步的测试业务模块白名单 (包含绿色工具链 bin)
+        # 1. 严格限定必须同步的测试业务模块白名单 (包含绿色工具链 bin 与协议压测/取库 tools，排除 docs / outputs)
         candidate_dirs = [
             "tests", "pages", "locators", "common", "core",
             "business_helpers", "config", "data", "utils", "apis",
-            "resources", "strategy", "performance", "IOS", "bin", "scripts"
+            "resources", "strategy", "performance", "IOS", "bin", "scripts", "tools"
         ]
         business_dirs = [
             d for d in candidate_dirs

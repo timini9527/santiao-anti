@@ -26,8 +26,8 @@ PROTECTED_MODULES = [
     "business_helpers", "apis", "IOS", "strategy", "performance"
 ]
 
-# 业务开放模块与数据（保留原始格式以支持现场配置与数据驱动）
-PASSTHROUGH_DIRS = ["config", "data", "resources", "bin"]
+# 业务开放模块与数据（保留原始格式以支持现场配置、数据驱动与独立工具脚本执行；不含 docs / outputs）
+PASSTHROUGH_DIRS = ["config", "data", "resources", "bin", "tools"]
 
 
 def encrypt_single_file(src_file: str, dest_file: str):
