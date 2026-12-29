@@ -28,14 +28,13 @@ from PyQt6.QtWidgets import (
 
 from desktop_app.ai.template_store import (
     AI_TEMPLATES_FILE,
-    SCOPE_REPORT,
     SCOPE_TESTCASE,
     AiOutputTemplate,
     delete_custom_template,
     list_templates,
     save_custom_template,
 )
-from desktop_app.ui.widgets import show_app_message
+from desktop_app.ui.widgets import apply_lucide_icon, show_app_message
 
 
 class AiTemplateDialog(QDialog):
@@ -100,6 +99,7 @@ class AiTemplateDialog(QDialog):
         btn_new.setFixedHeight(28)
         btn_new.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_new.setStyleSheet(self._primary_btn_qss())
+        apply_lucide_icon(btn_new, "plus.svg", "#ffffff", 13)
         btn_new.clicked.connect(self._on_new_template)
         btn_row.addWidget(btn_new)
 
@@ -107,6 +107,7 @@ class AiTemplateDialog(QDialog):
         btn_dup.setFixedHeight(28)
         btn_dup.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_dup.setStyleSheet(self._secondary_btn_qss())
+        apply_lucide_icon(btn_dup, "copy.svg", "#2563eb", 13)
         btn_dup.clicked.connect(self._on_duplicate_template)
         btn_row.addWidget(btn_dup)
 
@@ -114,6 +115,7 @@ class AiTemplateDialog(QDialog):
         btn_imp.setFixedHeight(28)
         btn_imp.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_imp.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(btn_imp, "book_open.svg", "#475569", 13)
         btn_imp.clicked.connect(self._on_import_template_file)
         btn_row.addWidget(btn_imp)
         left_layout.addLayout(btn_row)
@@ -203,6 +205,7 @@ class AiTemplateDialog(QDialog):
         self.btn_save.setFixedHeight(30)
         self.btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save.setStyleSheet(self._primary_btn_qss())
+        apply_lucide_icon(self.btn_save, "save.svg", "#ffffff", 13)
         self.btn_save.clicked.connect(self._on_save_custom)
         edit_bar.addWidget(self.btn_save)
 
@@ -210,6 +213,7 @@ class AiTemplateDialog(QDialog):
         self.btn_delete.setFixedHeight(30)
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_delete.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(self.btn_delete, "trash_2.svg", "#dc2626", 13)
         self.btn_delete.clicked.connect(self._on_delete_custom)
         edit_bar.addWidget(self.btn_delete)
         edit_bar.addStretch()
@@ -218,6 +222,7 @@ class AiTemplateDialog(QDialog):
         btn_use.setFixedHeight(30)
         btn_use.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_use.setStyleSheet(self._secondary_btn_qss())
+        apply_lucide_icon(btn_use, "check.svg", "#2563eb", 13)
         btn_use.clicked.connect(self._on_apply_and_close)
         edit_bar.addWidget(btn_use)
         right_layout.addLayout(edit_bar)

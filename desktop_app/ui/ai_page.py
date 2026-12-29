@@ -11,13 +11,15 @@ Phase 1 交付范围：
 """
 from __future__ import annotations
 
+import html
 import os
 import threading
+import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from PyQt6.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QPixmap
+from PyQt6.QtCore import QBuffer, QIODevice, QMimeData, QPoint, QSizeF, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QIcon, QImage, QPageLayout, QPageSize, QPdfWriter, QPixmap, QTextDocument
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -30,11 +32,11 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QSplitter,
     QStackedWidget,
     QTabWidget,
@@ -88,10 +90,17 @@ from desktop_app.ai.template_store import (
 )
 from desktop_app.ai.testcase_generator import (
     build_testcase_generation_prompt,
+    convert_tsv_to_markdown,
+    export_testcases_to_csv,
     export_testcases_to_excel,
+    export_testcases_to_html,
     export_testcases_to_markdown,
+    export_testcases_to_word,
+    export_testcases_to_xmind,
+    parse_clipboard_html,
     parse_markdown_testcase_tables,
-    read_requirement_file,
+    read_requirement_file_with_images,
+    save_image_bytes_to_cache,
 )
 from desktop_app.config import desktop_config
 from desktop_app.core.operation_logger import log_user_op
@@ -100,11 +109,106 @@ from desktop_app.ui.ai_template_dialog import AiTemplateDialog
 from desktop_app.ui.widgets import (
     apply_lucide_icon,
     apply_translucent_combo_popup,
+    apply_translucent_menu_style,
     create_console_header,
     create_icon_heading,
     get_lucide_pixmap,
     show_app_message,
 )
+
+
+class _RequirementPasteEdit(QPlainTextEdit):
+    """支持富文本表格转 Markdown 与剪贴板/图文图片自动提取的需求输入框。"""
+
+    paste_payload_sig = pyqtSignal(list, str)
+
+    _IMAGE_EXTS = frozenset((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"))
+
+    def canInsertFromMimeData(self, source: Optional[QMimeData]) -> bool:
+        if source is None:
+            return False
+        if source.hasImage() or source.hasUrls() or source.hasHtml() or source.hasText():
+            return True
+        return super().canInsertFromMimeData(source)
+
+    @staticmethod
+    def _save_qimage_from_mime(source: QMimeData) -> Optional[str]:
+        raw_img = source.imageData()
+        if isinstance(raw_img, QPixmap):
+            qimg = raw_img.toImage()
+        elif isinstance(raw_img, QImage):
+            qimg = raw_img
+        else:
+            return None
+        if qimg.isNull():
+            return None
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        ok = qimg.save(buf, "PNG")
+        buf.close()
+        if not ok:
+            return None
+        return save_image_bytes_to_cache(bytes(buf.data()), prefix="paste_img", min_edge_px=24)
+
+    def insertFromMimeData(self, source: Optional[QMimeData]) -> None:
+        if source is None:
+            return
+
+        # 1. 从文件管理器直接复制粘贴本地图片文件
+        if source.hasUrls():
+            url_imgs: List[str] = []
+            for url in source.urls():
+                if url.isLocalFile():
+                    fp = url.toLocalFile()
+                    if os.path.isfile(fp) and os.path.splitext(fp)[1].lower() in self._IMAGE_EXTS:
+                        url_imgs.append(fp)
+            if url_imgs:
+                self.paste_payload_sig.emit(url_imgs, f"已粘贴 {len(url_imgs)} 张本地图片")
+                return
+
+        # 2. 富文本 HTML 粘贴（Word / WPS / 飞书 / 钉钉 / Excel / 网页含表格或内嵌图片）
+        if source.hasHtml():
+            html_str = source.html() or ""
+            low_html = html_str.lower()
+            if "<table" in low_html or "<img" in low_html:
+                md_text, html_imgs, has_table = parse_clipboard_html(html_str)
+                if not html_imgs and source.hasImage():
+                    saved = self._save_qimage_from_mime(source)
+                    if saved:
+                        html_imgs.append(saved)
+                        if not md_text:
+                            md_text = "[原型图]"
+                if md_text:
+                    self.insertPlainText(md_text)
+                hints: List[str] = []
+                if has_table:
+                    hints.append("已保留粘贴表格为 Markdown 格式")
+                if html_imgs:
+                    hints.append(f"已自动提取 {len(html_imgs)} 张图片")
+                if hints:
+                    self.paste_payload_sig.emit(html_imgs, "，".join(hints))
+                if md_text or html_imgs:
+                    return
+
+        # 3. 剪贴板直接截图 / 复制的图片数据（微信/QQ/系统截屏/右键复制图片）
+        if source.hasImage():
+            saved = self._save_qimage_from_mime(source)
+            if saved:
+                if source.hasText() and source.text().strip():
+                    self.insertPlainText(source.text())
+                self.paste_payload_sig.emit([saved], "已从剪贴板直接粘贴 1 张原型图片")
+                return
+
+        # 4. 纯文本 Tab 分隔表格（Excel / WPS / 数据库表格直接复制）
+        if source.hasText():
+            plain = source.text() or ""
+            md_tbl = convert_tsv_to_markdown(plain)
+            if md_tbl:
+                self.insertPlainText(md_tbl)
+                self.paste_payload_sig.emit([], "已自动将粘贴的表格数据转为 Markdown 表格")
+                return
+
+        super().insertFromMimeData(source)
 
 
 class _AiConnTestWorker(QThread):
@@ -161,6 +265,9 @@ class _AiStreamWorker(QThread):
 
     def cancel(self) -> None:
         self._cancel_event.set()
+
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set()
 
     def run(self) -> None:
         try:
@@ -519,6 +626,7 @@ class AiPage(QWidget):
         self.btn_reset_cfg.setToolTip("恢复默认 AI 参数配置并清空本机已保存密钥与拉取的模型缓存")
         self.btn_reset_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_reset_cfg.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(self.btn_reset_cfg, "refresh.svg", "#dc2626", 12)
         self.btn_reset_cfg.clicked.connect(self._on_reset_config)
         top_row.addWidget(self.btn_reset_cfg)
 
@@ -526,6 +634,7 @@ class AiPage(QWidget):
         self.btn_toggle_cfg.setFixedHeight(26)
         self.btn_toggle_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_cfg.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(self.btn_toggle_cfg, "chevron_down.svg", "#475569", 13)
         self.btn_toggle_cfg.clicked.connect(self._toggle_config_panel)
         top_row.addWidget(self.btn_toggle_cfg)
 
@@ -544,9 +653,10 @@ class AiPage(QWidget):
 
         lbl_qss = "color: #334155; font-size: 11px; font-weight: 700; background: transparent; border: none;"
         input_qss = (
-            "QLineEdit, QSpinBox { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; "
-            "border-radius: 5px; padding: 4px 8px; font-size: 12px; } "
-            "QLineEdit:focus, QSpinBox:focus { border-color: #2563eb; }"
+            "QLineEdit { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; "
+            "border-radius: 6px; padding: 4px 8px; font-size: 12px; } "
+            "QLineEdit:hover { border-color: #94a3b8; } "
+            "QLineEdit:focus { border: 1px solid #2563eb; }"
         )
 
         # Row 0: 供应商预设 + Base URL
@@ -570,7 +680,7 @@ class AiPage(QWidget):
         grid.addWidget(l_url, 0, 2)
         grid.addWidget(self.edit_base_url, 0, 3, 1, 3)
 
-        # Row 1: 文本模型（可下拉选择 + 手动输入）+ 视觉模型（可下拉选择 + 手动输入）+ 超时
+        # Row 1: 文本模型（可下拉选择 + 手动输入）+ 视觉模型（可下拉选择 + 手动输入）
         l_tm = QLabel("文本模型")
         l_tm.setStyleSheet(lbl_qss)
         self.combo_text_model = QComboBox()
@@ -593,20 +703,10 @@ class AiPage(QWidget):
             self.combo_vision_model.lineEdit().setPlaceholderText("留空则自动复用文本模型，或下拉选择视觉模型")
         self.combo_vision_model.currentTextChanged.connect(lambda _t: self._refresh_config_summary())
 
-        l_to = QLabel("超时 (秒)")
-        l_to.setStyleSheet(lbl_qss)
-        self.spin_timeout = QSpinBox()
-        self.spin_timeout.setRange(15, 300)
-        self.spin_timeout.setValue(90)
-        self.spin_timeout.setFixedWidth(74)
-        self.spin_timeout.setStyleSheet(input_qss)
-
         grid.addWidget(l_tm, 1, 0)
         grid.addWidget(self.combo_text_model, 1, 1)
         grid.addWidget(l_vm, 1, 2)
-        grid.addWidget(self.combo_vision_model, 1, 3)
-        grid.addWidget(l_to, 1, 4)
-        grid.addWidget(self.spin_timeout, 1, 5)
+        grid.addWidget(self.combo_vision_model, 1, 3, 1, 3)
 
         # Row 2: API Key + 显隐 + 保存
         l_key = QLabel("API Key (本机隔离)")
@@ -628,6 +728,7 @@ class AiPage(QWidget):
         self.btn_save_cfg.setFixedHeight(28)
         self.btn_save_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save_cfg.setStyleSheet(self._primary_btn_qss())
+        apply_lucide_icon(self.btn_save_cfg, "save.svg", "#ffffff", 13)
         self.btn_save_cfg.clicked.connect(self._on_save_config)
 
         grid.addWidget(l_key, 2, 0)
@@ -647,6 +748,7 @@ class AiPage(QWidget):
         need_expand = not self._settings.api_key
         self.cfg_panel.setVisible(need_expand)
         self.btn_toggle_cfg.setText("收起配置" if need_expand else "展开配置")
+        apply_lucide_icon(self.btn_toggle_cfg, "chevron_up.svg" if need_expand else "chevron_down.svg", "#475569", 13)
 
         outer.addWidget(self.cfg_panel)
         return card
@@ -714,6 +816,7 @@ class AiPage(QWidget):
         btn_manage_rep_tpl.setFixedHeight(28)
         btn_manage_rep_tpl.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_manage_rep_tpl.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(btn_manage_rep_tpl, "settings.svg", "#475569", 13)
         btn_manage_rep_tpl.clicked.connect(lambda: self._open_template_manager(SCOPE_REPORT))
         tpl_wrap.addWidget(self.combo_report_tpl, stretch=1)
         tpl_wrap.addWidget(btn_manage_rep_tpl)
@@ -735,6 +838,7 @@ class AiPage(QWidget):
         self.btn_batch_analyze.setFixedHeight(26)
         self.btn_batch_analyze.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_batch_analyze.setStyleSheet(self._secondary_btn_qss())
+        apply_lucide_icon(self.btn_batch_analyze, "bar_chart_3.svg", "#2563eb", 13)
         self.btn_batch_analyze.clicked.connect(self._on_analyze_batch_report)
         row_sub.addWidget(self.btn_batch_analyze)
         left_layout.addLayout(row_sub)
@@ -823,6 +927,7 @@ class AiPage(QWidget):
         self.btn_stop_report_ai.setEnabled(False)
         self.btn_stop_report_ai.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop_report_ai.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(self.btn_stop_report_ai, "square.svg", "#dc2626", 12)
         self.btn_stop_report_ai.clicked.connect(self._stop_report_ai)
         rep_gen_row.addWidget(self.btn_stop_report_ai)
         left_layout.addLayout(rep_gen_row)
@@ -849,6 +954,7 @@ class AiPage(QWidget):
         self.btn_toggle_rep_view.setFixedHeight(28)
         self.btn_toggle_rep_view.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_rep_view.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(self.btn_toggle_rep_view, "file_pen.svg", "#475569", 13)
         self.btn_toggle_rep_view.clicked.connect(self._toggle_report_view_mode)
         act_bar.addWidget(self.btn_toggle_rep_view)
 
@@ -864,6 +970,7 @@ class AiPage(QWidget):
         btn_export_rep.setFixedHeight(28)
         btn_export_rep.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_export_rep.setStyleSheet(self._secondary_btn_qss())
+        apply_lucide_icon(btn_export_rep, "file.svg", "#2563eb", 13)
         btn_export_rep.clicked.connect(self._on_export_report_md)
         act_bar.addWidget(btn_export_rep)
 
@@ -872,6 +979,7 @@ class AiPage(QWidget):
         btn_clear_rep_out.setToolTip("清空当前右侧分析结论（不会删除已保存的历史记录）")
         btn_clear_rep_out.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_clear_rep_out.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(btn_clear_rep_out, "trash_2.svg", "#dc2626", 13)
         btn_clear_rep_out.clicked.connect(self._on_clear_report_output)
         act_bar.addWidget(btn_clear_rep_out)
 
@@ -1044,6 +1152,7 @@ class AiPage(QWidget):
         btn_manage_tc_tpl.setFixedHeight(28)
         btn_manage_tc_tpl.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_manage_tc_tpl.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(btn_manage_tc_tpl, "settings.svg", "#475569", 13)
         btn_manage_tc_tpl.clicked.connect(lambda: self._open_template_manager(SCOPE_TESTCASE))
         tpl_wrap.addWidget(self.combo_tc_tpl, stretch=1)
         tpl_wrap.addWidget(btn_manage_tc_tpl)
@@ -1072,44 +1181,102 @@ class AiPage(QWidget):
         btn_add_img.setFixedHeight(28)
         btn_add_img.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_add_img.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(btn_add_img, "plus.svg", "#475569", 13)
         btn_add_img.clicked.connect(self._on_add_requirement_images)
         import_row.addWidget(btn_add_img)
 
-        btn_clear_img = QPushButton("清空截图")
-        btn_clear_img.setFixedHeight(28)
-        btn_clear_img.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_clear_img.setStyleSheet(self._neutral_btn_qss())
-        btn_clear_img.clicked.connect(self._on_clear_requirement_images)
-        import_row.addWidget(btn_clear_img)
-
-        btn_clear_req = QPushButton("清空内容")
-        btn_clear_req.setFixedHeight(28)
-        btn_clear_req.setToolTip("清空当前需求输入内容、额外关注重点与已附带截图")
-        btn_clear_req.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_clear_req.setStyleSheet(self._danger_btn_qss())
-        btn_clear_req.clicked.connect(self._on_clear_requirement_content)
-        import_row.addWidget(btn_clear_req)
+        self.btn_clear_img = QPushButton("清空截图")
+        self.btn_clear_img.setFixedHeight(28)
+        self.btn_clear_img.setToolTip("一键清空当前已附带的全部原型截图")
+        self.btn_clear_img.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_img.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(self.btn_clear_img, "trash_2.svg", "#dc2626", 13)
+        self.btn_clear_img.clicked.connect(self._on_clear_requirement_images)
+        self.btn_clear_img.setVisible(False)
+        import_row.addWidget(self.btn_clear_img)
         import_row.addStretch()
         left_layout.addLayout(import_row)
 
-        self.lbl_req_attach = QLabel("支持直接粘贴 PRD，或导入 .md / .txt / .docx / .pdf 文档与原型截图（最多 4 张）")
+        self.lbl_req_attach = QLabel(
+            "支持直接粘贴 PRD（自动保留表格与图片），或导入 .md / .txt / .docx / .doc / .pdf 文档与原型截图（不限张数）"
+        )
         self.lbl_req_attach.setWordWrap(True)
         self.lbl_req_attach.setStyleSheet("color: #64748b; font-size: 11px;")
         left_layout.addWidget(self.lbl_req_attach)
 
-        self.txt_requirement = QPlainTextEdit()
+        # 统一需求输入容器：右上角内嵌「清空内容」按钮，底部内嵌图片缩略图画廊条（无图自动隐藏）
+        req_editor_box = QFrame()
+        req_editor_box.setObjectName("aiReqEditorBox")
+        req_editor_box.setStyleSheet(
+            "QFrame#aiReqEditorBox { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; }"
+        )
+        req_box_layout = QVBoxLayout(req_editor_box)
+        req_box_layout.setContentsMargins(0, 0, 0, 0)
+        req_box_layout.setSpacing(0)
+
+        req_inner_top = QFrame(req_editor_box)
+        req_inner_top.setStyleSheet("QFrame { background: transparent; border: none; }")
+        req_top_lay = QHBoxLayout(req_inner_top)
+        req_top_lay.setContentsMargins(10, 6, 8, 2)
+        req_top_lay.setSpacing(6)
+
+        self.lbl_req_char_count = QLabel("需求正文")
+        self.lbl_req_char_count.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: 600;")
+        req_top_lay.addWidget(self.lbl_req_char_count)
+        req_top_lay.addStretch()
+
+        self.btn_clear_req = QPushButton("清空内容")
+        self.btn_clear_req.setFixedHeight(22)
+        self.btn_clear_req.setToolTip("清空当前需求输入内容、额外关注重点与已附带截图")
+        self.btn_clear_req.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_clear_req.setStyleSheet(
+            "QPushButton { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; "
+            "border-radius: 5px; padding: 0 8px; font-size: 11px; font-weight: 600; } "
+            "QPushButton:hover { background: #fee2e2; border-color: #f87171; }"
+        )
+        apply_lucide_icon(self.btn_clear_req, "trash_2.svg", "#dc2626", 11)
+        self.btn_clear_req.clicked.connect(self._on_clear_requirement_content)
+        req_top_lay.addWidget(self.btn_clear_req)
+        req_box_layout.addWidget(req_inner_top)
+
+        self.txt_requirement = _RequirementPasteEdit()
         self.txt_requirement.setPlaceholderText(
-            "在此粘贴需求说明、功能规则、字段长度限制、交互流程或待测需求文档内容...\n\n"
+            "在此直接粘贴 Word / 飞书 / Excel / 网页需求（自动识别表格与截图），或点击上方「导入需求文档」...\n\n"
             "AI 将严格按照项目 gen-testcases 规范输出：\n"
             "- 冒烟 / 正向 / 反向 / 异常 / 边界值五类全覆盖\n"
             "- 严格 P0 → P1 → P2 排序与标准 8 列表格\n"
             "- 自动识别需求待确认项，支持一键导出 Excel (.xlsx)"
         )
         self.txt_requirement.setStyleSheet(
-            "QPlainTextEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
-            "padding: 8px; font-size: 12px; color: #0f172a; }"
+            "QPlainTextEdit { background: transparent; border: none; "
+            "padding: 2px 10px 8px 10px; font-size: 12px; color: #0f172a; }"
         )
-        left_layout.addWidget(self.txt_requirement, stretch=1)
+        self.txt_requirement.paste_payload_sig.connect(self._on_requirement_pasted_payload)
+        self.txt_requirement.textChanged.connect(self._on_requirement_text_changed)
+        req_box_layout.addWidget(self.txt_requirement, stretch=1)
+
+        # 已附带/粘贴图片缩略图画廊条（嵌于内容框底部，无图片时自动隐藏，不占空间）
+        self.req_img_strip_scroll = QScrollArea(req_editor_box)
+        self.req_img_strip_scroll.setFixedHeight(88)
+        self.req_img_strip_scroll.setWidgetResizable(True)
+        self.req_img_strip_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.req_img_strip_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.req_img_strip_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.req_img_strip_scroll.setStyleSheet(
+            "QScrollArea { background: #f8fafc; border: none; border-top: 1px solid #e2e8f0; "
+            "border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }"
+        )
+        self._req_img_strip_inner = QWidget()
+        self._req_img_strip_inner.setStyleSheet("background: transparent;")
+        self._req_img_strip_layout = QHBoxLayout(self._req_img_strip_inner)
+        self._req_img_strip_layout.setContentsMargins(8, 8, 8, 8)
+        self._req_img_strip_layout.setSpacing(8)
+        self._req_img_strip_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.req_img_strip_scroll.setWidget(self._req_img_strip_inner)
+        self.req_img_strip_scroll.setVisible(False)
+        req_box_layout.addWidget(self.req_img_strip_scroll)
+
+        left_layout.addWidget(req_editor_box, stretch=1)
 
         self.edit_tc_extra = QLineEdit()
         self.edit_tc_extra.setPlaceholderText("额外关注重点（选填，如：重点覆盖弱网重发、多端同步、账号切换隔离）")
@@ -1131,6 +1298,7 @@ class AiPage(QWidget):
         self.btn_stop_tc.setEnabled(False)
         self.btn_stop_tc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop_tc.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(self.btn_stop_tc, "square.svg", "#dc2626", 12)
         self.btn_stop_tc.clicked.connect(self._stop_tc_ai)
         gen_row.addWidget(self.btn_stop_tc)
         left_layout.addLayout(gen_row)
@@ -1157,36 +1325,25 @@ class AiPage(QWidget):
         self.btn_toggle_tc_view.setFixedHeight(28)
         self.btn_toggle_tc_view.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_tc_view.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(self.btn_toggle_tc_view, "file_pen.svg", "#475569", 13)
         self.btn_toggle_tc_view.clicked.connect(self._toggle_tc_view_mode)
         out_bar.addWidget(self.btn_toggle_tc_view)
 
-        btn_copy_tc = QPushButton("复制 MD")
-        btn_copy_tc.setFixedHeight(28)
-        btn_copy_tc.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_copy_tc.setStyleSheet(self._neutral_btn_qss())
-        apply_lucide_icon(btn_copy_tc, "copy.svg", "#475569", 13)
-        btn_copy_tc.clicked.connect(lambda: self._copy_text(self._tc_raw_md, "测试用例 Markdown"))
-        out_bar.addWidget(btn_copy_tc)
-
-        btn_export_tc_md = QPushButton("导出 Markdown")
-        btn_export_tc_md.setFixedHeight(28)
-        btn_export_tc_md.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_export_tc_md.setStyleSheet(self._neutral_btn_qss())
-        btn_export_tc_md.clicked.connect(self._on_export_tc_markdown)
-        out_bar.addWidget(btn_export_tc_md)
-
-        btn_export_tc_xlsx = QPushButton("导出 Excel (.xlsx)")
-        btn_export_tc_xlsx.setFixedHeight(28)
-        btn_export_tc_xlsx.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_export_tc_xlsx.setStyleSheet(self._secondary_btn_qss())
-        btn_export_tc_xlsx.clicked.connect(self._on_export_tc_excel)
-        out_bar.addWidget(btn_export_tc_xlsx)
+        self.btn_export_tc_menu = QPushButton("导出文档 ▾")
+        self.btn_export_tc_menu.setFixedHeight(28)
+        self.btn_export_tc_menu.setToolTip("下拉选择导出格式：Excel / XMind / Word / PDF / CSV / HTML / Markdown")
+        self.btn_export_tc_menu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export_tc_menu.setStyleSheet(self._secondary_btn_qss())
+        apply_lucide_icon(self.btn_export_tc_menu, "file.svg", "#2563eb", 13)
+        self.btn_export_tc_menu.clicked.connect(self._on_show_tc_export_menu)
+        out_bar.addWidget(self.btn_export_tc_menu)
 
         btn_clear_tc_out = QPushButton("清空内容")
         btn_clear_tc_out.setFixedHeight(28)
         btn_clear_tc_out.setToolTip("清空当前右侧展示内容（不会删除已保存的历史记录）")
         btn_clear_tc_out.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_clear_tc_out.setStyleSheet(self._danger_btn_qss())
+        apply_lucide_icon(btn_clear_tc_out, "trash_2.svg", "#dc2626", 13)
         btn_clear_tc_out.clicked.connect(self._on_clear_tc_output)
         out_bar.addWidget(btn_clear_tc_out)
 
@@ -1199,7 +1356,7 @@ class AiPage(QWidget):
 
         btn_open_tc_dir = QPushButton("打开目录")
         btn_open_tc_dir.setFixedHeight(28)
-        btn_open_tc_dir.setToolTip("打开本机测试用例归档文件夹，直接查看已生成的 .md 与导出的 .xlsx 文件")
+        btn_open_tc_dir.setToolTip("打开本机测试用例归档文件夹，直接查看已导出的各类测试用例文档")
         btn_open_tc_dir.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_open_tc_dir.setStyleSheet(self._neutral_btn_qss())
         apply_lucide_icon(btn_open_tc_dir, "external_link.svg", "#2563eb", 13)
@@ -1214,7 +1371,7 @@ class AiPage(QWidget):
         self.browser_tc_output = QTextBrowser()
         self.browser_tc_output.setOpenExternalLinks(True)
         self.browser_tc_output.setPlaceholderText(
-            "生成的标准化测试用例文档将在此实时流式呈现，支持一键导出 Markdown 与带格式 Excel (.xlsx)。"
+            "生成的标准化测试用例文档将在完成后直接呈现，支持下拉一键导出 Excel / XMind / Word / PDF / CSV / HTML / Markdown。"
         )
         self.browser_tc_output.setStyleSheet(self._markdown_browser_qss())
         self.tc_right_stack.addWidget(self.browser_tc_output)
@@ -1428,7 +1585,6 @@ class AiPage(QWidget):
             self.combo_provider.setCurrentIndex(idx)
             self.edit_base_url.setText(self._settings.base_url)
             self.edit_api_key.setText(self._settings.api_key)
-            self.spin_timeout.setValue(self._settings.timeout_sec)
 
             preset = get_provider_preset(self._settings.provider)
             self._fetched_models = list(self._settings.cached_models)
@@ -1452,7 +1608,6 @@ class AiPage(QWidget):
             text_model=self.combo_text_model.currentText().strip(),
             vision_model=self.combo_vision_model.currentText().strip(),
             api_key=self.edit_api_key.text().strip(),
-            timeout_sec=int(self.spin_timeout.value()),
             temperature=self._settings.temperature,
             cached_models=list(self._fetched_models),
         )
@@ -1480,6 +1635,7 @@ class AiPage(QWidget):
         vis = not self.cfg_panel.isVisible()
         self.cfg_panel.setVisible(vis)
         self.btn_toggle_cfg.setText("收起配置" if vis else "展开配置")
+        apply_lucide_icon(self.btn_toggle_cfg, "chevron_up.svg" if vis else "chevron_down.svg", "#475569", 13)
 
     def _on_provider_changed(self) -> None:
         if self._suppress_provider_change:
@@ -1794,6 +1950,7 @@ class AiPage(QWidget):
             self._switch_rep_right_page(0)
         self._report_raw_mode = not self._report_raw_mode
         self.btn_toggle_rep_view.setText("排版预览" if self._report_raw_mode else "查看原文")
+        apply_lucide_icon(self.btn_toggle_rep_view, "book_open.svg" if self._report_raw_mode else "file_pen.svg", "#475569", 13)
         self._render_report_output()
 
     def _apply_rep_history_btn_style(self, active: bool) -> None:
@@ -1940,6 +2097,8 @@ class AiPage(QWidget):
         show_app_message(self, "success", "已清空", "已清空全部失败报告分析历史记录。")
 
     def _render_tc_output(self) -> None:
+        if self._tc_ai_worker is not None and self._tc_ai_worker.isRunning():
+            return
         if not self._tc_raw_md:
             self.browser_tc_output.clear()
             return
@@ -1953,6 +2112,7 @@ class AiPage(QWidget):
             self._switch_tc_right_page(0)
         self._tc_raw_mode = not self._tc_raw_mode
         self.btn_toggle_tc_view.setText("排版预览" if self._tc_raw_mode else "查看原文")
+        apply_lucide_icon(self.btn_toggle_tc_view, "book_open.svg" if self._tc_raw_mode else "file_pen.svg", "#475569", 13)
         self._render_tc_output()
 
     def _on_analyze_single_case(self) -> None:
@@ -2116,22 +2276,118 @@ class AiPage(QWidget):
     # ==========================================================================
     # 需求生成测试用例事件
     # ==========================================================================
+    def _append_requirement_images(self, paths: List[str]) -> int:
+        """追加原型截图至附件列表（自动去重，不限制张数），返回实际新增数量。"""
+        added = 0
+        for p in paths:
+            if not p or not os.path.isfile(p) or p in self._req_images:
+                continue
+            self._req_images.append(p)
+            added += 1
+        self._refresh_req_image_strip()
+        return added
+
+    def _remove_single_requirement_image(self, img_path: str) -> None:
+        if img_path in self._req_images:
+            self._req_images.remove(img_path)
+            self._refresh_req_image_strip()
+            self._update_req_attach_label()
+
+    def _on_requirement_text_changed(self) -> None:
+        chars = len(self.txt_requirement.toPlainText().strip())
+        self.lbl_req_char_count.setText(f"需求正文 · {chars:,} 字" if chars > 0 else "需求正文")
+
+    def _refresh_req_image_strip(self) -> None:
+        """刷新内容框底部的方图缩略画廊条，并同步「清空截图」按钮显隐状态。"""
+        while self._req_img_strip_layout.count():
+            child = self._req_img_strip_layout.takeAt(0)
+            w = child.widget()
+            if w is not None:
+                w.deleteLater()
+
+        img_count = len(self._req_images)
+        self.btn_clear_img.setVisible(img_count > 0)
+        if img_count > 0:
+            self.btn_clear_img.setText(f"清空截图 ({img_count})")
+
+        if img_count == 0:
+            self.req_img_strip_scroll.setVisible(False)
+            return
+
+        for idx, img_path in enumerate(self._req_images, start=1):
+            fname = os.path.basename(img_path)
+            tile = QFrame(self._req_img_strip_inner)
+            tile.setFixedSize(70, 70)
+            tile.setStyleSheet(
+                "QFrame { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 7px; } "
+                "QFrame:hover { border-color: #3b82f6; }"
+            )
+
+            thumb_btn = QPushButton(tile)
+            thumb_btn.setGeometry(3, 3, 64, 64)
+            thumb_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            thumb_btn.setToolTip(f"图{idx}：{fname}\n点击查看大图")
+            thumb_btn.setStyleSheet(
+                "QPushButton { border: none; border-radius: 5px; background: #f1f5f9; padding: 0; }"
+            )
+            pix = QPixmap(img_path)
+            if not pix.isNull():
+                scaled = pix.scaled(62, 62, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                thumb_btn.setIconSize(scaled.size())
+                thumb_btn.setIcon(QIcon(scaled))
+            thumb_btn.clicked.connect(lambda _checked=False, fp=img_path: QDesktopServices.openUrl(QUrl.fromLocalFile(fp)))
+
+            # 左下角角标（图1 / 图2 ...）
+            badge = QLabel(f"图{idx}", tile)
+            badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            badge.setStyleSheet(
+                "QLabel { background: rgba(15, 23, 42, 0.62); color: #ffffff; "
+                "font-size: 9.5px; font-weight: 700; border-radius: 4px; padding: 1px 4px; border: none; }"
+            )
+            badge.adjustSize()
+            badge.move(5, 70 - badge.height() - 4)
+
+            # 右上角圆形单图删除按钮
+            btn_del = QPushButton("×", tile)
+            btn_del.setFixedSize(18, 18)
+            btn_del.move(50, 2)
+            btn_del.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_del.setToolTip(f"移除图{idx} ({fname})")
+            btn_del.setStyleSheet(
+                "QPushButton { background: rgba(15, 23, 42, 0.62); color: #ffffff; border: none; "
+                "border-radius: 9px; font-size: 12px; font-weight: 700; padding: 0 0 1px 0; } "
+                "QPushButton:hover { background: #ef4444; color: #ffffff; }"
+            )
+            btn_del.clicked.connect(lambda _checked=False, fp=img_path: self._remove_single_requirement_image(fp))
+
+            self._req_img_strip_layout.addWidget(tile)
+
+        self.req_img_strip_scroll.setVisible(True)
+
+    def _on_requirement_pasted_payload(self, image_paths: List[str], note: str) -> None:
+        """接收需求输入框粘贴事件提取出的图片与表格提示。"""
+        self._append_requirement_images(image_paths)
+        self._update_req_attach_label(extra_note=note)
+
     def _on_import_requirement_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
             "选择需求文档",
             "",
-            "需求文档 (*.md *.markdown *.txt *.docx *.pdf);;所有文件 (*.*)",
+            "需求文档 (*.md *.markdown *.txt *.docx *.doc *.pdf);;Word / PDF 文档 (*.docx *.doc *.pdf);;所有文件 (*.*)",
         )
         if not path:
             return
         try:
-            text, note = read_requirement_file(path)
+            text, note, extracted_imgs = read_requirement_file_with_images(path)
         except Exception as exc:
             show_app_message(self, "warning", "导入失败", str(exc))
             return
 
         self.txt_requirement.setPlainText(text)
+        if extracted_imgs:
+            self._req_images.clear()
+            self._append_requirement_images(extracted_imgs)
         if not self.edit_tc_module.text().strip():
             self.edit_tc_module.setText(os.path.splitext(os.path.basename(path))[0])
         self._update_req_attach_label(extra_note=note)
@@ -2139,19 +2395,18 @@ class AiPage(QWidget):
     def _on_add_requirement_images(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "选择需求/原型截图（最多 4 张）",
+            "选择需求/原型截图（可多选，不限张数）",
             "",
-            "图片文件 (*.png *.jpg *.jpeg *.webp)",
+            "图片文件 (*.png *.jpg *.jpeg *.webp *.bmp)",
         )
         if not paths:
             return
-        for p in paths:
-            if p not in self._req_images and len(self._req_images) < 4:
-                self._req_images.append(p)
+        self._append_requirement_images(paths)
         self._update_req_attach_label()
 
     def _on_clear_requirement_images(self) -> None:
         self._req_images.clear()
+        self._refresh_req_image_strip()
         self._update_req_attach_label()
 
     def _on_clear_requirement_content(self) -> None:
@@ -2159,6 +2414,7 @@ class AiPage(QWidget):
         self.txt_requirement.clear()
         self.edit_tc_extra.clear()
         self._req_images.clear()
+        self._refresh_req_image_strip()
         self._update_req_attach_label()
 
     def _apply_tc_history_btn_style(self, active: bool) -> None:
@@ -2238,7 +2494,7 @@ class AiPage(QWidget):
     def _on_replay_tc_history_item(self, item: TestcaseHistoryItem) -> None:
         """点击历史卡片一键回看完整测试用例并自动切回预览页。"""
         if self._tc_ai_worker is not None and self._tc_ai_worker.isRunning():
-            show_app_message(self, "info", "提示", "当前正在流式生成，请等待完成或点击【停止】后再回看历史记录。")
+            show_app_message(self, "info", "提示", "当前正在生成测试用例，请等待完成或点击【停止】后再回看历史记录。")
             return
         self._active_tc_history_id = item.record_id
         for card in self._tc_history_cards:
@@ -2307,12 +2563,13 @@ class AiPage(QWidget):
         if extra_note:
             parts.append(extra_note)
         if self._req_images:
-            names = ", ".join(os.path.basename(p) for p in self._req_images)
-            parts.append(f"已附带原型截图 ({len(self._req_images)}/4): {names}")
+            parts.append(f"已附带 {len(self._req_images)} 张原型图（点击缩略图查看大图，点角标 × 删除单张）")
         if not parts:
-            self.lbl_req_attach.setText("支持直接粘贴 PRD，或导入 .md / .txt / .docx / .pdf 文档与原型截图（最多 4 张）")
+            self.lbl_req_attach.setText(
+                "支持直接粘贴 PRD（自动保留表格与图片），或导入 .md / .txt / .docx / .doc / .pdf 文档与原型截图（不限张数）"
+            )
         else:
-            self.lbl_req_attach.setText("  |  ".join(parts))
+            self.lbl_req_attach.setText("  ·  ".join(parts))
 
     def _on_generate_testcases(self) -> None:
         if self._tc_ai_worker is not None and self._tc_ai_worker.isRunning():
@@ -2343,8 +2600,22 @@ class AiPage(QWidget):
         self._tc_raw_md = ""
         self._tc_stream_buf = []
         self._switch_tc_right_page(0)
-        self.browser_tc_output.clear()
-        self.lbl_tc_status.setText(f"正在按「{tpl.name}」流式生成测试用例...")
+        used_model = settings.resolve_model(need_vision=bool(self._req_images))
+        img_part = f"（附 {len(self._req_images)} 张图 · {used_model}）" if self._req_images else f"（{used_model}）"
+        self.lbl_tc_status.setText(f"正在按「{tpl.name}」分析并生成用例{img_part}...")
+        # 生成期间仅展示静态等待提示，不在正文区逐块重绘，避免页面频繁刷新闪烁
+        safe_tpl = html.escape(tpl.name)
+        safe_model = html.escape(used_model)
+        safe_img_tip = f"（附 {len(self._req_images)} 张原型图）" if self._req_images else ""
+        self.browser_tc_output.setHtml(
+            "<div style='padding: 48px 24px; text-align: center; color: #475569;'>"
+            "<div style='font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 10px;'>"
+            "正在生成标准化测试用例，请稍候...</div>"
+            f"<div style='font-size: 12.5px; color: #64748b; line-height: 1.8;'>"
+            f"当前模板：{safe_tpl} · 使用模型：{safe_model}{safe_img_tip}<br>"
+            "生成完成后将直接展示完整排版结果，可随时点击左下角「停止」中止任务。</div>"
+            "</div>"
+        )
         self.btn_gen_tc.setEnabled(False)
         self.btn_stop_tc.setEnabled(True)
 
@@ -2357,23 +2628,31 @@ class AiPage(QWidget):
             parent=self,
         )
         self._tc_ai_worker = worker
+        received_chars = 0
+        last_status_ts = 0.0
 
         def _on_chunk(chunk: str) -> None:
+            nonlocal received_chars, last_status_ts
             self._tc_stream_buf.append(chunk)
-            self._tc_raw_md = "".join(self._tc_stream_buf)
-            self.browser_tc_output.setPlainText(self._tc_raw_md)
-            sb = self.browser_tc_output.verticalScrollBar()
-            if sb is not None:
-                sb.setValue(sb.maximum())
+            received_chars += len(chunk)
+            now = time.monotonic()
+            if not worker.is_cancelled() and now - last_status_ts >= 0.4:
+                last_status_ts = now
+                self.lbl_tc_status.setText(
+                    f"正在按「{tpl.name}」生成用例{img_part} · 已接收 {received_chars:,} 字..."
+                )
 
         def _on_done(full_text: str, cancelled: bool) -> None:
             if self._tc_ai_worker is worker:
                 self._tc_ai_worker = None
-            self._tc_raw_md = full_text or self._tc_raw_md
+            self._tc_raw_md = full_text or "".join(self._tc_stream_buf)
             self._render_tc_output()
             parsed_count = len(parse_markdown_testcase_tables(self._tc_raw_md))
-            state_txt = "已停止" if cancelled else "生成完成"
-            self.lbl_tc_status.setText(f"{state_txt} · 已识别 {parsed_count} 条用例")
+            if not cancelled and not self._tc_raw_md.strip():
+                self.lbl_tc_status.setText("生成失败 · 模型未返回有效内容")
+            else:
+                state_txt = "已停止" if cancelled else "生成完成"
+                self.lbl_tc_status.setText(f"{state_txt} · 已识别 {parsed_count} 条用例")
             self.btn_gen_tc.setEnabled(True)
             self.btn_stop_tc.setEnabled(False)
 
@@ -2390,6 +2669,7 @@ class AiPage(QWidget):
         def _on_err(err_msg: str) -> None:
             if self._tc_ai_worker is worker:
                 self._tc_ai_worker = None
+            self._render_tc_output()
             self.lbl_tc_status.setText("生成失败")
             self.btn_gen_tc.setEnabled(True)
             self.btn_stop_tc.setEnabled(False)
@@ -2413,45 +2693,100 @@ class AiPage(QWidget):
         if not ok:
             show_app_message(self, "info", "本地目录路径", f"未能自动拉起系统文件管理器，本地归档目录为：\n{folder}")
 
-    def _on_export_tc_markdown(self) -> None:
+    def _on_show_tc_export_menu(self) -> None:
+        """弹出统一多格式导出菜单，支持 Excel / XMind / Word / PDF / CSV / HTML / Markdown。"""
         if not self._tc_raw_md.strip():
             show_app_message(self, "info", "提示", "暂无可导出的测试用例内容。")
             return
-        mod_name = self.edit_tc_module.text().strip() or "AI测试用例"
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        default_path = os.path.join(ensure_tc_files_dir(), f"{mod_name}_测试用例_{stamp}.md")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "导出 Markdown 测试用例",
-            default_path,
-            "Markdown 文件 (*.md)",
-        )
-        if not path:
-            return
-        export_testcases_to_markdown(self._tc_raw_md, path)
-        show_app_message(self, "success", "导出成功", f"Markdown 测试用例已保存至：\n{path}")
+        menu = QMenu(self)
+        apply_translucent_menu_style(menu)
 
-    def _on_export_tc_excel(self) -> None:
+        primary_items = (
+            ("xlsx", "Excel 工作簿 (.xlsx)  — 美化表头与列宽"),
+            ("xmind", "XMind 思维导图 (.xmind)  — 按模块/场景自动分层"),
+            ("docx", "Word 文档 (.docx)  — 规范排版与表格"),
+            ("pdf", "PDF 文档 (.pdf)  — 适合评审归档打印"),
+        )
+        secondary_items = (
+            ("csv", "CSV 表格 (.csv)  — 禅道 / Jira / TAPD 导入"),
+            ("html", "HTML 网页 (.html)  — 浏览器直接打开预览"),
+            ("md", "Markdown 原文 (.md)  — 原始文档归档"),
+        )
+        for fmt, label in primary_items:
+            act = menu.addAction(label)
+            act.triggered.connect(lambda _checked=False, f=fmt: self._on_export_tc_format(f))
+        menu.addSeparator()
+        for fmt, label in secondary_items:
+            act = menu.addAction(label)
+            act.triggered.connect(lambda _checked=False, f=fmt: self._on_export_tc_format(f))
+
+        pos = self.btn_export_tc_menu.mapToGlobal(QPoint(0, self.btn_export_tc_menu.height() + 4))
+        menu.exec(pos)
+
+    def _export_tc_pdf_file(self, output_path: str) -> str:
+        """使用 PyQt6 原生 QPdfWriter + QTextDocument 将排版后的测试用例渲染输出为横向 A4 PDF。"""
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        writer = QPdfWriter(output_path)
+        writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        writer.setPageOrientation(QPageLayout.Orientation.Landscape)
+        writer.setResolution(120)
+
+        doc = QTextDocument()
+        doc.setHtml(render_markdown_to_html(self._tc_raw_md))
+        rect = writer.pageLayout().paintRectPixels(writer.resolution())
+        doc.setPageSize(QSizeF(rect.width(), rect.height()))
+        doc.print(writer)
+        return output_path
+
+    def _on_export_tc_format(self, fmt: str) -> None:
         if not self._tc_raw_md.strip():
             show_app_message(self, "info", "提示", "暂无可导出的测试用例内容。")
             return
         mod_name = self.edit_tc_module.text().strip() or "AI测试用例"
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        default_path = os.path.join(ensure_tc_files_dir(), f"{mod_name}_测试用例_{stamp}.xlsx")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "导出 Excel 测试用例",
-            default_path,
-            "Excel 工作簿 (*.xlsx)",
-        )
+        meta_map = {
+            "xlsx": ("导出 Excel 测试用例", "xlsx", "Excel 工作簿 (*.xlsx)"),
+            "xmind": ("导出 XMind 思维导图", "xmind", "XMind 思维导图 (*.xmind)"),
+            "docx": ("导出 Word 测试用例文档", "docx", "Word 文档 (*.docx)"),
+            "pdf": ("导出 PDF 测试用例文档", "pdf", "PDF 文档 (*.pdf)"),
+            "csv": ("导出 CSV 测试用例表格", "csv", "CSV 表格 (*.csv)"),
+            "html": ("导出 HTML 网页报告", "html", "HTML 网页 (*.html)"),
+            "md": ("导出 Markdown 测试用例", "md", "Markdown 文件 (*.md)"),
+        }
+        dlg_title, ext, file_filter = meta_map.get(fmt, meta_map["md"])
+        default_path = os.path.join(ensure_tc_files_dir(), f"{mod_name}_测试用例_{stamp}.{ext}")
+        path, _ = QFileDialog.getSaveFileName(self, dlg_title, default_path, file_filter)
         if not path:
             return
+
         try:
-            final_path, count = export_testcases_to_excel(self._tc_raw_md, path)
+            if fmt == "xlsx":
+                final_path, count = export_testcases_to_excel(self._tc_raw_md, path)
+                msg = f"已成功导出 {count} 条测试用例至：\n{final_path}"
+            elif fmt == "xmind":
+                final_path, count = export_testcases_to_xmind(self._tc_raw_md, path, root_title=mod_name)
+                msg = f"已成功生成包含 {count} 条用例的 XMind 思维导图：\n{final_path}"
+            elif fmt == "docx":
+                final_path = export_testcases_to_word(self._tc_raw_md, path, title=f"{mod_name} - 测试用例文档")
+                msg = f"Word 测试用例文档已保存至：\n{final_path}"
+            elif fmt == "pdf":
+                final_path = self._export_tc_pdf_file(path)
+                msg = f"PDF 测试用例文档已保存至：\n{final_path}"
+            elif fmt == "csv":
+                final_path, count = export_testcases_to_csv(self._tc_raw_md, path)
+                msg = f"已成功导出 {count} 条测试用例 CSV 至：\n{final_path}"
+            elif fmt == "html":
+                final_path = export_testcases_to_html(self._tc_raw_md, path, title=f"{mod_name} - 测试用例")
+                msg = f"HTML 网页测试用例已保存至：\n{final_path}"
+            else:
+                final_path = export_testcases_to_markdown(self._tc_raw_md, path)
+                msg = f"Markdown 测试用例已保存至：\n{final_path}"
         except Exception as exc:
-            show_app_message(self, "warning", "导出 Excel 失败", str(exc))
+            show_app_message(self, "warning", "导出失败", str(exc))
             return
-        show_app_message(self, "success", "导出成功", f"已成功导出 {count} 条测试用例至：\n{final_path}")
+
+        log_user_op("AI助手", f"导出测试用例 ({fmt.upper()})", f"path={final_path}")
+        show_app_message(self, "success", "导出成功", msg)
 
     # ==========================================================================
     # 工具方法与生命周期回收

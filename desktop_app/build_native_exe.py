@@ -566,6 +566,12 @@ def build(build_installer: bool = BUILD_INSTALLER):
     if _ilu.find_spec("lief") is not None:
         cmd.insert(-1, "--hidden-import=lief")
         cmd.insert(-1, "--collect-all=lief")
+    if _ilu.find_spec("pypdf") is not None:
+        cmd.insert(-1, "--hidden-import=pypdf")
+        cmd.insert(-1, "--collect-all=pypdf")
+    if _ilu.find_spec("openpyxl") is not None:
+        cmd.insert(-1, "--hidden-import=openpyxl")
+        cmd.insert(-1, "--collect-all=openpyxl")
 
     print("执行命令: " + " ".join(cmd))
     subprocess.run(cmd, cwd=PROJECT_ROOT, env=build_env, check=True)

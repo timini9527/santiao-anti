@@ -622,6 +622,10 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         ])
     if importlib.util.find_spec("lief") is not None:
         cmd.extend(["--hidden-import=lief", "--collect-all=lief"])
+    if importlib.util.find_spec("pypdf") is not None:
+        cmd.extend(["--hidden-import=pypdf", "--collect-all=pypdf"])
+    if importlib.util.find_spec("openpyxl") is not None:
+        cmd.extend(["--hidden-import=openpyxl", "--collect-all=openpyxl"])
 
     if importlib.util.find_spec("pymobiledevice3") is not None:
         import importlib.metadata as _ilm

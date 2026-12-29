@@ -69,7 +69,6 @@ class AiSettings:
     text_model: str = "qwen-plus"
     vision_model: str = "qwen-vl-max"
     api_key: str = ""
-    timeout_sec: int = 90
     temperature: float = 0.2
     cached_models: List[str] = field(default_factory=list)
 
@@ -127,10 +126,6 @@ def load_ai_settings() -> AiSettings:
     ).strip()
 
     try:
-        timeout_sec = max(15, min(300, int(sec.get("timeout_sec", 90))))
-    except Exception:
-        timeout_sec = 90
-    try:
         temperature = max(0.0, min(1.5, float(sec.get("temperature", 0.2))))
     except Exception:
         temperature = 0.2
@@ -146,7 +141,6 @@ def load_ai_settings() -> AiSettings:
         text_model=text_model,
         vision_model=vision_model,
         api_key=api_key,
-        timeout_sec=timeout_sec,
         temperature=temperature,
         cached_models=cached_models,
     )
@@ -164,7 +158,6 @@ def save_ai_settings(settings: AiSettings) -> None:
     desktop_config.set("ai", "base_url", settings.base_url.strip())
     desktop_config.set("ai", "text_model", settings.text_model.strip())
     desktop_config.set("ai", "vision_model", settings.vision_model.strip())
-    desktop_config.set("ai", "timeout_sec", int(settings.timeout_sec))
     desktop_config.set("ai", "temperature", float(settings.temperature))
     desktop_config.set("ai", "cached_models", [str(m).strip() for m in settings.cached_models if str(m).strip()])
 
@@ -181,7 +174,6 @@ def reset_ai_settings() -> AiSettings:
     desktop_config.set("ai", "base_url", default_settings.base_url)
     desktop_config.set("ai", "text_model", default_settings.text_model)
     desktop_config.set("ai", "vision_model", default_settings.vision_model)
-    desktop_config.set("ai", "timeout_sec", default_settings.timeout_sec)
     desktop_config.set("ai", "temperature", default_settings.temperature)
     desktop_config.set("ai", "cached_models", [])
     _save_secret_map({})
