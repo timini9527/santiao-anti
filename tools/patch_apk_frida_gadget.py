@@ -202,41 +202,93 @@ def _detect_local_frida_version() -> str:
 
 
 def ensure_frida_gadget_so(frida_version: str, abi: str = "arm64-v8a") -> Path:
-    """确保本地缓存存在匹配版本与架构的 libfrida-gadget.so，缺失时自动下载解压。"""
+    """确保本地缓存存在匹配版本与架构的 libfrida-gadget.so：优先缓存 -> 其次内置离线包 -> 最后多源在线下载。"""
     frida_arch = ABI_TO_FRIDA_ARCH.get(abi)
     if not frida_arch:
         raise ValueError(f"不支持的 Android ABI: {abi}")
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cached_so = CACHE_DIR / f"frida-gadget-{frida_version}-android-{frida_arch}.so"
+    so_name = f"frida-gadget-{frida_version}-android-{frida_arch}.so"
+    cached_so = CACHE_DIR / so_name
     if cached_so.is_file() and cached_so.stat().st_size > 5_000_000:
         print(f"✅ 命中本地 Gadget 缓存: {cached_so}")
         return cached_so
 
-    url = (
+    # 1. 优先读取随打包软件内置的离线 Gadget（国内无代理/离线环境免下载直接秒解压）
+    bundled_dir = PROJECT_ROOT / "bin" / "frida-gadget"
+    bundled_so = bundled_dir / so_name
+    if bundled_so.is_file() and bundled_so.stat().st_size > 5_000_000:
+        print(f"✅ 命中软件内置离线 Gadget: {bundled_so}")
+        return bundled_so
+    bundled_xz = bundled_dir / f"{so_name}.xz"
+    if bundled_xz.is_file() and bundled_xz.stat().st_size > 1_000_000:
+        print(f"📦 命中软件内置离线 Gadget 压缩包，正在本地解压: {bundled_xz.name} ...")
+        raw_so = lzma.decompress(bundled_xz.read_bytes())
+        if len(raw_so) <= 5_000_000 or not raw_so.startswith(b"\x7fELF"):
+            raise RuntimeError(f"内置离线 Gadget 校验失败（文件损坏）: {bundled_xz}")
+        tmp_path = cached_so.with_suffix(".tmp")
+        tmp_path.write_bytes(raw_so)
+        tmp_path.replace(cached_so)
+        print(f"✅ 内置离线 Gadget 解压就绪: {cached_so} ({len(raw_so) / (1024 * 1024):.1f} MB)")
+        return cached_so
+
+    # 2. 未命中内置包（如冷门 ABI 或自定义版本）时走在线下载，并支持国内 GitHub 镜像回退
+    official_url = (
         f"https://github.com/frida/frida/releases/download/"
-        f"{frida_version}/frida-gadget-{frida_version}-android-{frida_arch}.so.xz"
+        f"{frida_version}/{so_name}.xz"
     )
-    print(f"⬇️ 正在下载匹配本机 Frida {frida_version} ({frida_arch}) 的 Gadget 库...")
-    print(f"   URL: {url}")
-    resp = requests.get(url, timeout=90, stream=True)
-    resp.raise_for_status()
-    raw_so = lzma.decompress(resp.content)
-    tmp_path = cached_so.with_suffix(".tmp")
-    tmp_path.write_bytes(raw_so)
-    tmp_path.replace(cached_so)
-    print(f"✅ 下载并解压完成: {cached_so} ({len(raw_so) / (1024 * 1024):.1f} MB)")
-    return cached_so
+    download_urls = (
+        official_url,
+        f"https://gh-proxy.com/{official_url}",
+        f"https://ghfast.top/{official_url}",
+    )
+    last_err: Optional[Exception] = None
+    for idx, url in enumerate(download_urls, start=1):
+        try:
+            print(f"⬇️ [{idx}/{len(download_urls)}] 正在下载匹配本机 Frida {frida_version} ({frida_arch}) 的 Gadget 库...")
+            print(f"   URL: {url}")
+            resp = requests.get(url, timeout=(10, 60), stream=True)
+            resp.raise_for_status()
+            raw_so = lzma.decompress(resp.content)
+            if len(raw_so) <= 5_000_000 or not raw_so.startswith(b"\x7fELF"):
+                raise ValueError("解压后的内容不是有效的 Android ELF 动态库")
+            tmp_path = cached_so.with_suffix(".tmp")
+            tmp_path.write_bytes(raw_so)
+            tmp_path.replace(cached_so)
+            print(f"✅ 下载并解压完成: {cached_so} ({len(raw_so) / (1024 * 1024):.1f} MB)")
+            return cached_so
+        except Exception as exc:
+            last_err = exc
+            print(f"⚠️ 当前源下载失败，尝试切换下一镜像源: {exc}")
+
+    raise RuntimeError(
+        f"下载 Frida Gadget ({so_name}.xz) 失败，所有源均不可达: {last_err}\n"
+        f"💡 可手动下载 {official_url} 解压后放至 {cached_so}"
+    )
 
 
 def _find_android_build_tool(tool_base: str) -> Optional[str]:
-    """在 PATH 与 Android SDK build-tools 中定位 zipalign / apksigner。"""
+    """优先从内置 bin/build-tools，其次 PATH 与本机 Android SDK 定位 zipalign / apksigner / aapt2。"""
     ext_candidates = (f"{tool_base}.exe", f"{tool_base}.bat", tool_base) if sys.platform == "win32" else (tool_base,)
+
+    # 1. 优先复用随打包软件内置的 build-tools（macOS .app / Windows 安装包开箱即用，免装 Android SDK）
+    for bundled_dir in (
+        PROJECT_ROOT / "bin" / "build-tools",
+        PROJECT_ROOT / "bin",
+    ):
+        if bundled_dir.is_dir():
+            for name in ext_candidates:
+                cand = bundled_dir / name
+                if cand.is_file():
+                    return str(cand)
+
+    # 2. 检索当前 PATH
     for name in ext_candidates:
         found = shutil.which(name)
         if found:
             return found
 
+    # 3. 检索本机 Android SDK build-tools（含 macOS Android Studio / Homebrew 与 Windows 常见目录）
     sdk_roots = [
         os.environ.get("ANDROID_HOME", ""),
         os.environ.get("ANDROID_SDK_ROOT", ""),
@@ -257,28 +309,74 @@ def _find_android_build_tool(tool_base: str) -> Optional[str]:
     return None
 
 
-def _find_keytool() -> Optional[str]:
-    found = shutil.which("keytool")
-    if found:
-        return found
-    bin_name = "keytool.exe" if sys.platform == "win32" else "keytool"
+def _find_java_home() -> Optional[str]:
+    """定位可用的真实 JDK 根目录（优先环境变量与便携 ~/.local/jdk，规避 macOS /usr/bin/java 占位桩）。"""
+    java_bin = "java.exe" if sys.platform == "win32" else "java"
+
+    def _is_valid(home: str) -> bool:
+        return bool(home) and os.path.isfile(os.path.join(home, "bin", java_bin))
+
     candidates: List[str] = []
     for env_k in ("JAVA_HOME", "JDK_HOME"):
         jh = os.environ.get(env_k, "").strip()
         if jh:
-            candidates.append(os.path.join(jh, "bin", bin_name))
-    # 兼容软件「一键装环境」落盘的绿色 JDK 目录
-    candidates.append(os.path.expanduser(os.path.join("~", ".local", "jdk", "bin", bin_name)))
+            candidates.append(jh)
+    # 兼容软件「一键装环境」落盘的便携 Java 17 JDK
+    candidates.append(os.path.expanduser(os.path.join("~", ".local", "jdk")))
+    candidates.append(os.path.expanduser(os.path.join("~", ".local", "jdk", "Contents", "Home")))
+
     if sys.platform == "darwin":
         for pat in (
-            "/opt/homebrew/opt/openjdk*/bin/keytool",
-            "/usr/local/opt/openjdk*/bin/keytool",
-            "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin/keytool",
+            "/opt/homebrew/opt/openjdk*/libexec/openjdk.jdk/Contents/Home",
+            "/usr/local/opt/openjdk*/libexec/openjdk.jdk/Contents/Home",
+            "/Library/Java/JavaVirtualMachines/*/Contents/Home",
         ):
             candidates.extend(sorted(glob.glob(pat), reverse=True))
+
     for cand in candidates:
-        if cand and os.path.isfile(cand):
+        if _is_valid(cand):
+            return os.path.abspath(cand)
+
+    if sys.platform == "darwin" and os.path.isfile("/usr/libexec/java_home"):
+        try:
+            r = subprocess.run(
+                ["/usr/libexec/java_home"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=5,
+            )
+            mac_home = (r.stdout or "").strip()
+            if r.returncode == 0 and _is_valid(mac_home):
+                return os.path.abspath(mac_home)
+        except Exception:
+            pass
+    return None
+
+
+def _build_java_env() -> Dict[str, str]:
+    """为 apksigner 构造带真实 JAVA_HOME 与 JDK/bin 前置 PATH 的运行环境（兼容 macOS GUI 无 ~/.zshrc 场景）。"""
+    env = os.environ.copy()
+    java_home = _find_java_home()
+    if java_home:
+        env["JAVA_HOME"] = java_home
+        jdk_bin = os.path.join(java_home, "bin")
+        old_path = env.get("PATH", "")
+        env["PATH"] = f"{jdk_bin}{os.pathsep}{old_path}" if old_path else jdk_bin
+    return env
+
+
+def _find_keytool() -> Optional[str]:
+    bin_name = "keytool.exe" if sys.platform == "win32" else "keytool"
+    java_home = _find_java_home()
+    if java_home:
+        cand = os.path.join(java_home, "bin", bin_name)
+        if os.path.isfile(cand):
             return cand
+    found = shutil.which("keytool")
+    # macOS 系统自带 /usr/bin/keytool 占位桩在无真实 JDK 时会弹窗/报错，仅放行真实路径
+    if found and not (sys.platform == "darwin" and os.path.abspath(found) == "/usr/bin/keytool"):
+        return found
     return None
 
 
@@ -293,7 +391,9 @@ def _ensure_debug_keystore() -> Tuple[Path, str, str]:
 
     keytool = _find_keytool()
     if not keytool:
-        raise RuntimeError("未找到 keytool，请确认已配置 JAVA_HOME 或安装 JDK。")
+        raise RuntimeError(
+            "未找到可用的 Java JDK (keytool)，请在软件「移动端测试 → 一键装环境」安装便携 Java 17 JDK，或配置 JAVA_HOME。"
+        )
 
     cmd = [
         keytool, "-genkeypair", "-v",
@@ -567,10 +667,14 @@ def patch_apk_with_gadget(
             text=True,
             errors="replace",
             timeout=120,
+            env=_build_java_env(),
             shell=(sys.platform == "win32" and apksigner.lower().endswith(".bat")),
         )
         if sign_res.returncode != 0 or not output_apk.is_file():
-            raise RuntimeError(f"apksigner 签名失败: {sign_res.stderr or sign_res.stdout}")
+            err_detail = (sign_res.stderr or sign_res.stdout or "").strip()
+            if any(k in err_detail for k in ("Unable to locate a Java Runtime", "java: command not found", "JAVA_HOME")):
+                err_detail += "\n💡 未检测到可用 Java 运行时，请在软件「移动端测试 → 一键装环境」安装便携 Java 17 JDK 后重试。"
+            raise RuntimeError(f"apksigner 签名失败: {err_detail}")
 
     apk_caps = _inspect_apk_capabilities(output_apk)
     debuggable = apk_caps.get("debuggable")

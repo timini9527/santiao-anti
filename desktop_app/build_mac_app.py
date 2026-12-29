@@ -791,6 +791,83 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     except Exception as _e:
         print(f" [Android ADB 警告] 内置 macOS adb 异常: {_e}")
 
+    # 内置精简版 Android build-tools (zipalign + apksigner + lib/apksigner.jar + aapt2 + lib64)
+    # 确保全新 macOS 电脑无需安装 Android Studio 即可开箱执行免 Root APK 注包重签
+    try:
+        import glob as _glob
+        import re as _re
+
+        def _bt_ver_key(p: str):
+            return tuple(int(x) for x in _re.findall(r"\d+", os.path.basename(p)))
+
+        bt_candidates = [os.path.join(PROJECT_ROOT, "bin_mac", "build-tools")]
+        for _sdk_root in (
+            os.environ.get("ANDROID_HOME", ""),
+            os.environ.get("ANDROID_SDK_ROOT", ""),
+            os.path.expanduser("~/Library/Android/sdk"),
+            "/opt/homebrew/share/android-sdk",
+        ):
+            if _sdk_root and os.path.isdir(_sdk_root):
+                bt_candidates.extend(
+                    sorted(_glob.glob(os.path.join(_sdk_root, "build-tools", "*")), key=_bt_ver_key, reverse=True)
+                )
+
+        bt_src = next(
+            (
+                d for d in bt_candidates
+                if d
+                and os.path.isfile(os.path.join(d, "zipalign"))
+                and os.path.isfile(os.path.join(d, "apksigner"))
+                and os.path.isfile(os.path.join(d, "lib", "apksigner.jar"))
+            ),
+            "",
+        )
+        if bt_src:
+            bt_dst = os.path.join(app_path, "Contents", "Resources", "bin", "build-tools")
+            if os.path.exists(bt_dst):
+                shutil.rmtree(bt_dst, ignore_errors=True)
+            os.makedirs(os.path.join(bt_dst, "lib"), exist_ok=True)
+            for _tool_name in ("zipalign", "apksigner", "aapt2"):
+                _src_tool = os.path.join(bt_src, _tool_name)
+                if os.path.isfile(_src_tool):
+                    _dst_tool = os.path.join(bt_dst, _tool_name)
+                    shutil.copy2(_src_tool, _dst_tool)
+                    os.chmod(_dst_tool, 0o755)
+            shutil.copy2(
+                os.path.join(bt_src, "lib", "apksigner.jar"),
+                os.path.join(bt_dst, "lib", "apksigner.jar"),
+            )
+            _src_lib64 = os.path.join(bt_src, "lib64")
+            if os.path.isdir(_src_lib64):
+                _dst_lib64 = os.path.join(bt_dst, "lib64")
+                shutil.copytree(_src_lib64, _dst_lib64, symlinks=False)
+                for _root_d, _dirs, _files in os.walk(_dst_lib64):
+                    for _fn in _files:
+                        if _fn.endswith(".dylib"):
+                            os.chmod(os.path.join(_root_d, _fn), 0o755)
+            print(f" [Build-Tools] 已内置 macOS zipalign/apksigner 至: {bt_dst} (来源: {bt_src})")
+        else:
+            print(" [Build-Tools 警告] 未找到可内置的 Android build-tools，注包重签将依赖本机 Android SDK")
+    except Exception as _e:
+        print(f" [Build-Tools 警告] 内置 macOS build-tools 异常: {_e}")
+
+    # 内置与当前 Frida 版本严格匹配的离线 Frida Gadget 压缩包 (.so.xz)，国内无代理新电脑免联网秒注包
+    try:
+        fg_src = os.path.join(PROJECT_ROOT, "bin_mac", "frida-gadget")
+        if os.path.isdir(fg_src):
+            fg_files = [
+                f for f in os.listdir(fg_src)
+                if f.startswith("frida-gadget-") and (f.endswith(".so.xz") or f.endswith(".so"))
+            ]
+            if fg_files:
+                fg_dst = os.path.join(app_path, "Contents", "Resources", "bin", "frida-gadget")
+                os.makedirs(fg_dst, exist_ok=True)
+                for fn in fg_files:
+                    shutil.copy2(os.path.join(fg_src, fn), os.path.join(fg_dst, fn))
+                print(f" [Frida Gadget] 已内置离线 Gadget 至: {fg_dst} ({', '.join(fg_files)})")
+    except Exception as _e:
+        print(f" [Frida Gadget 警告] 内置离线 Gadget 异常: {_e}")
+
     # 隔离 cv2 与 av (PyAV) 等包的同名动态库冲突（如 libharfbuzz.0.dylib），必须在 codesign 之前执行
     try:
         _fix_macos_cv2_av_dylib_conflicts(app_path)

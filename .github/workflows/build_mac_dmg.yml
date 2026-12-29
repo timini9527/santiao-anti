@@ -138,19 +138,19 @@ jobs:
           test -x allure-cli/bin/allure
           ls -la allure-cli/bin
 
-      - name: 极速恢复 macOS 内置 adb 缓存
+      - name: 极速恢复 macOS 内置 Android 与 Frida Gadget 工具链缓存
         id: cache-mac-adb
         uses: actions/cache@v4
         with:
           path: bin_mac
-          key: mac-adb-platform-tools-r35.0.2
+          key: mac-android-tools-v3-${{ matrix.arch }}-${{ hashFiles('.github/workflows/build_mac_dmg.yml') }}
 
-      - name: 下载并准备内置 macOS Android adb 工具
+      - name: 下载并准备内置 macOS Android adb、精简 build-tools 与离线 Frida Gadget
         if: steps.cache-mac-adb.outputs.cache-hit != 'true'
         run: |
           set -e
-          rm -rf bin_mac adb_tmp adb_mac.zip
-          mkdir -p bin_mac adb_tmp
+          rm -rf bin_mac adb_tmp adb_mac.zip bt_tmp bt_mac.zip
+          mkdir -p bin_mac/build-tools/lib adb_tmp
           curl -fsSL --retry 3 --connect-timeout 15 -o adb_mac.zip "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip" \
             || curl -fsSL --retry 3 --connect-timeout 15 -o adb_mac.zip "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-darwin.zip"
           unzip -q adb_mac.zip "platform-tools/adb" -d adb_tmp
@@ -158,7 +158,94 @@ jobs:
           chmod +x bin_mac/adb
           rm -rf adb_tmp adb_mac.zip
           test -x bin_mac/adb
-          ls -la bin_mac/adb
+
+          # 提取精简 build-tools (zipalign / apksigner / lib/apksigner.jar / aapt2 / lib64)
+          python3 - <<'PYEOF'
+          import glob, os, re, shutil, stat, urllib.request, zipfile
+          from pathlib import Path
+
+          def ver_key(path_str: str):
+              return tuple(int(x) for x in re.findall(r"\d+", os.path.basename(path_str)))
+
+          def is_valid_bt(d: str) -> bool:
+              return (
+                  os.path.isfile(os.path.join(d, "zipalign"))
+                  and os.path.isfile(os.path.join(d, "apksigner"))
+                  and os.path.isfile(os.path.join(d, "lib", "apksigner.jar"))
+              )
+
+          bt_src = ""
+          sdk_roots = [
+              os.environ.get("ANDROID_HOME", ""),
+              os.environ.get("ANDROID_SDK_ROOT", ""),
+              os.path.expanduser("~/Library/Android/sdk"),
+          ]
+          candidates = []
+          for r in sdk_roots:
+              if r and os.path.isdir(os.path.join(r, "build-tools")):
+                  candidates.extend(glob.glob(os.path.join(r, "build-tools", "*")))
+          for cand in sorted(set(candidates), key=ver_key, reverse=True):
+              if is_valid_bt(cand):
+                  bt_src = cand
+                  break
+
+          if not bt_src:
+              print("Runner 未预装 build-tools，从官方仓库索引自动拉取最新 macOS build-tools...")
+              bt_url = ""
+              for repo_url in (
+                  "https://dl.google.com/android/repository/repository2-3.xml",
+                  "https://mirrors.cloud.tencent.com/AndroidSDK/repository2-3.xml",
+              ):
+                  try:
+                      xml = urllib.request.urlopen(repo_url, timeout=20).read().decode("utf-8", errors="ignore")
+                      hits = re.findall(r"build-tools_r[0-9._]+-macosx\.zip", xml)
+                      if hits:
+                          base = repo_url.rsplit("/", 1)[0]
+                          bt_url = f"{base}/{sorted(set(hits), key=ver_key)[-1]}"
+                          break
+                  except Exception as exc:
+                      print(f"拉取索引失败 ({repo_url}): {exc}")
+              assert bt_url, "无法解析 macOS build-tools 下载地址"
+              print(f"下载 macOS build-tools: {bt_url}")
+              with urllib.request.urlopen(bt_url, timeout=60) as resp, open("bt_mac.zip", "wb") as out_f:
+                  shutil.copyfileobj(resp, out_f)
+              with zipfile.ZipFile("bt_mac.zip", "r") as zf:
+                  zf.extractall("bt_tmp")
+              for root_d, _dirs, files in os.walk("bt_tmp"):
+                  if "apksigner" in files and is_valid_bt(root_d):
+                      bt_src = root_d
+                      break
+
+          assert bt_src and is_valid_bt(bt_src), f"未找到有效 build-tools 目录: {bt_src}"
+          print(f"选用 build-tools 来源: {bt_src}")
+
+          dst = Path("bin_mac/build-tools")
+          (dst / "lib").mkdir(parents=True, exist_ok=True)
+          for name in ("zipalign", "apksigner", "aapt2"):
+              src_f = Path(bt_src) / name
+              if src_f.is_file():
+                  dst_f = dst / name
+                  shutil.copy2(src_f, dst_f)
+                  os.chmod(dst_f, os.stat(dst_f).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+          shutil.copy2(Path(bt_src) / "lib" / "apksigner.jar", dst / "lib" / "apksigner.jar")
+          src_lib64 = Path(bt_src) / "lib64"
+          if src_lib64.is_dir():
+              shutil.copytree(src_lib64, dst / "lib64", symlinks=False, dirs_exist_ok=True)
+          for tmp_p in ("bt_tmp", "bt_mac.zip"):
+              if os.path.isdir(tmp_p):
+                  shutil.rmtree(tmp_p, ignore_errors=True)
+              elif os.path.isfile(tmp_p):
+                  os.remove(tmp_p)
+          PYEOF
+
+          # 预下载与当前虚拟环境 Frida 严格同版本的 arm64 离线 Gadget 压缩包 (.so.xz)，国内无代理新电脑免联网秒注包
+          FRIDA_VER="$(.venv/bin/python -c 'import frida; print(frida.__version__)')"
+          mkdir -p bin_mac/frida-gadget
+          GADGET_XZ="bin_mac/frida-gadget/frida-gadget-${FRIDA_VER}-android-arm64.so.xz"
+          curl -fsSL --retry 3 --connect-timeout 20 -o "${GADGET_XZ}" \
+            "https://github.com/frida/frida/releases/download/${FRIDA_VER}/frida-gadget-${FRIDA_VER}-android-arm64.so.xz"
+          .venv/bin/python -c "import lzma; d = lzma.open('${GADGET_XZ}', 'rb').read(4); assert d == b'\x7fELF', f'invalid gadget: {d!r}'"
+          ls -la bin_mac bin_mac/build-tools bin_mac/frida-gadget
 
       - name: 执行自动化打包生成原生 .app 与 .dmg 安装镜像 (${{ matrix.arch }})
         run: |
@@ -167,12 +254,19 @@ jobs:
           APP_BIN="dist/三条IM自动化测试控制台.app/Contents/MacOS/三条IM自动化测试控制台"
           test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/allure-cli/bin/allure"
           test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/adb"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/zipalign"
+          test -x "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/apksigner"
+          test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/lib/apksigner.jar"
+          ls "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/frida-gadget/frida-gadget-"*"-android-arm64.so.xz" >/dev/null
           test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/im_client.py"
           test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/im_group_client.py"
           test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/export_im_database.py"
           test -f "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/patch_apk_frida_gadget.py"
           test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/docs"
           test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/outputs"
+          echo "执行内置 build-tools (zipalign/apksigner) 原生可执行自检..."
+          ("dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/zipalign" 2>&1 || true) | grep -qi "Zip alignment"
+          "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/apksigner" --version
           echo "执行打包产物内置自举 pytest 收集自检 (验证 cv2/rapidocr/config 零异常)..."
           "${APP_BIN}" --internal-pytest --collect-only -q tests/smoke_test/test_smoke_chat.py::TestSmokeChatCore::test_send_text_message
           echo "执行打包产物内置自举 tools 自检 (验证 --internal-tool / frida / pycryptodome 零异常)..."
