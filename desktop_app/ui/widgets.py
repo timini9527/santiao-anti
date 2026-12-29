@@ -45,6 +45,7 @@ _HEADER_EMOJI_TO_SVG: Dict[str, str] = {
     "⚙️": "cpu.svg",
     "📊": "bar_chart_3.svg",
     "🔍": "scan_search.svg",
+    "✨": "sparkles.svg",
 }
 
 

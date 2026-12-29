@@ -100,6 +100,8 @@ def _load_raw_history() -> List[TestcaseHistoryItem]:
 def _save_raw_history(items: List[TestcaseHistoryItem]) -> None:
     os.makedirs(AI_SECRET_DIR, exist_ok=True)
     trimmed = items[:MAX_HISTORY_ITEMS]
+    for dropped in items[MAX_HISTORY_ITEMS:]:
+        _remove_archived_file(dropped.file_path)
     with open(AI_TC_HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump([asdict(x) for x in trimmed], f, ensure_ascii=False, indent=2)
 
@@ -155,7 +157,7 @@ def _remove_archived_file(file_path: str) -> None:
     try:
         abs_p = os.path.abspath(file_path)
         abs_dir = os.path.abspath(AI_TC_FILES_DIR)
-        if abs_p.startswith(abs_dir) and os.path.isfile(abs_p):
+        if os.path.commonpath([abs_p, abs_dir]) == abs_dir and os.path.isfile(abs_p):
             os.remove(abs_p)
     except Exception:
         pass
@@ -232,6 +234,8 @@ def _load_raw_report_history() -> List[TestcaseHistoryItem]:
 def _save_raw_report_history(items: List[TestcaseHistoryItem]) -> None:
     os.makedirs(AI_SECRET_DIR, exist_ok=True)
     trimmed = items[:MAX_HISTORY_ITEMS]
+    for dropped in items[MAX_HISTORY_ITEMS:]:
+        _remove_report_archived_file(dropped.file_path)
     with open(AI_REPORT_HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump([asdict(x) for x in trimmed], f, ensure_ascii=False, indent=2)
 
@@ -242,7 +246,7 @@ def _remove_report_archived_file(file_path: str) -> None:
     try:
         abs_p = os.path.abspath(file_path)
         abs_dir = os.path.abspath(AI_REPORT_FILES_DIR)
-        if abs_p.startswith(abs_dir) and os.path.isfile(abs_p):
+        if os.path.commonpath([abs_p, abs_dir]) == abs_dir and os.path.isfile(abs_p):
             os.remove(abs_p)
     except Exception:
         pass

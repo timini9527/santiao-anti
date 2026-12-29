@@ -92,7 +92,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "text_model": "qwen-plus",
         "vision_model": "qwen-vl-max",
-        "timeout_sec": 90,
         "temperature": 0.2
     },
     # 窗口大小与位置 (支持非最大化时的窗口坐标与尺寸完整记忆)

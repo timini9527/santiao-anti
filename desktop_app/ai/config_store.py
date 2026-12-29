@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 AI 助手模型配置与本机密钥隔离存储模块：
-1. 非敏感配置（供应商预设、Base URL、文本/视觉模型名、超时与温度）保存在 desktop_settings.json；
+1. 非敏感配置（供应商预设、Base URL、文本/视觉模型名、温度等参数）保存在 desktop_settings.json；
 2. API Key 严格隔离存储于本机用户目录 ~/SantiaoAutoTest/ai_secret.json，绝不写入项目仓库或打包目录。
 """
 from __future__ import annotations

@@ -6,13 +6,14 @@
 Phase 1 交付范围：
 1. 顶部统一模型配置抽屉（OpenAI 兼容多供应商预设 + 本机隔离密钥存储 + 连通性检测）；
 2. 失败报告自动分析（支持单条失败用例图文多模态深度归因 & 整份报告失败聚类，联动报告中心直达）；
-3. 需求生成测试用例（支持粘贴 PRD / 导入 .md/.txt/.docx/.pdf / 附带原型截图，对齐 gen-testcases 8 列表格规范，一键导出 Markdown / Excel）；
+3. 需求生成测试用例（支持粘贴 PRD / 导入 .md/.txt/.docx/.pdf / 附带原型截图，对齐 gen-testcases 8 列表格规范，一键导出 XMind / Word / PDF / CSV / HTML / Markdown）；
 4. 二期「辅助写脚本」与三期「AI 操作真机」占位演进视图。
 """
 from __future__ import annotations
 
 import html
 import os
+import re
 import threading
 import time
 from datetime import datetime
@@ -74,7 +75,10 @@ from desktop_app.ai.llm_client import (
     stream_chat_completion,
     test_ai_connection,
 )
-from desktop_app.ai.markdown_renderer import render_markdown_to_html
+from desktop_app.ai.markdown_renderer import (
+    render_markdown_to_html,
+    unwrap_outer_markdown_fence,
+)
 from desktop_app.ai.prompts import BATCH_REPORT_SUMMARY_PROMPT
 from desktop_app.ai.report_analyzer import (
     FailedCaseRecord,
@@ -90,9 +94,7 @@ from desktop_app.ai.template_store import (
 )
 from desktop_app.ai.testcase_generator import (
     build_testcase_generation_prompt,
-    convert_tsv_to_markdown,
     export_testcases_to_csv,
-    export_testcases_to_excel,
     export_testcases_to_html,
     export_testcases_to_markdown,
     export_testcases_to_word,
@@ -166,7 +168,7 @@ class _RequirementPasteEdit(QPlainTextEdit):
                 self.paste_payload_sig.emit(url_imgs, f"已粘贴 {len(url_imgs)} 张本地图片")
                 return
 
-        # 2. 富文本 HTML 粘贴（Word / WPS / 飞书 / 钉钉 / Excel / 网页含表格或内嵌图片）
+        # 2. 富文本 HTML 粘贴（Word / WPS / 飞书 / 钉钉 / 网页含表格或内嵌图片）
         if source.hasHtml():
             html_str = source.html() or ""
             low_html = html_str.lower()
@@ -197,15 +199,6 @@ class _RequirementPasteEdit(QPlainTextEdit):
                 if source.hasText() and source.text().strip():
                     self.insertPlainText(source.text())
                 self.paste_payload_sig.emit([saved], "已从剪贴板直接粘贴 1 张原型图片")
-                return
-
-        # 4. 纯文本 Tab 分隔表格（Excel / WPS / 数据库表格直接复制）
-        if source.hasText():
-            plain = source.text() or ""
-            md_tbl = convert_tsv_to_markdown(plain)
-            if md_tbl:
-                self.insertPlainText(md_tbl)
-                self.paste_payload_sig.emit([], "已自动将粘贴的表格数据转为 Markdown 表格")
                 return
 
         super().insertFromMimeData(source)
@@ -1241,11 +1234,11 @@ class AiPage(QWidget):
 
         self.txt_requirement = _RequirementPasteEdit()
         self.txt_requirement.setPlaceholderText(
-            "在此直接粘贴 Word / 飞书 / Excel / 网页需求（自动识别表格与截图），或点击上方「导入需求文档」...\n\n"
+            "在此直接粘贴 Word / 飞书 / 网页需求（自动识别表格与截图），或点击上方「导入需求文档」...\n\n"
             "AI 将严格按照项目 gen-testcases 规范输出：\n"
             "- 冒烟 / 正向 / 反向 / 异常 / 边界值五类全覆盖\n"
             "- 严格 P0 → P1 → P2 排序与标准 8 列表格\n"
-            "- 自动识别需求待确认项，支持一键导出 Excel (.xlsx)"
+            "- 自动识别需求待确认项，支持导出 XMind / Word / PDF / CSV / HTML / Markdown"
         )
         self.txt_requirement.setStyleSheet(
             "QPlainTextEdit { background: transparent; border: none; "
@@ -1331,7 +1324,7 @@ class AiPage(QWidget):
 
         self.btn_export_tc_menu = QPushButton("导出文档 ▾")
         self.btn_export_tc_menu.setFixedHeight(28)
-        self.btn_export_tc_menu.setToolTip("下拉选择导出格式：Excel / XMind / Word / PDF / CSV / HTML / Markdown")
+        self.btn_export_tc_menu.setToolTip("下拉选择导出格式：XMind / Word / PDF / CSV / HTML / Markdown")
         self.btn_export_tc_menu.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_export_tc_menu.setStyleSheet(self._secondary_btn_qss())
         apply_lucide_icon(self.btn_export_tc_menu, "file.svg", "#2563eb", 13)
@@ -1371,7 +1364,7 @@ class AiPage(QWidget):
         self.browser_tc_output = QTextBrowser()
         self.browser_tc_output.setOpenExternalLinks(True)
         self.browser_tc_output.setPlaceholderText(
-            "生成的标准化测试用例文档将在完成后直接呈现，支持下拉一键导出 Excel / XMind / Word / PDF / CSV / HTML / Markdown。"
+            "生成的标准化测试用例文档将在完成后直接呈现，支持下拉一键导出 XMind / Word / PDF / CSV / HTML / Markdown。"
         )
         self.browser_tc_output.setStyleSheet(self._markdown_browser_qss())
         self.tc_right_stack.addWidget(self.browser_tc_output)
@@ -2220,7 +2213,7 @@ class AiPage(QWidget):
         def _on_done(full_text: str, cancelled: bool) -> None:
             if self._report_ai_worker is worker:
                 self._report_ai_worker = None
-            self._report_raw_md = full_text or self._report_raw_md
+            self._report_raw_md = unwrap_outer_markdown_fence(full_text or self._report_raw_md)
             self._render_report_output()
             self.lbl_report_ai_status.setText("已手动停止" if cancelled else "分析完成")
             self.btn_analyze_single.setEnabled(True)
@@ -2270,6 +2263,8 @@ class AiPage(QWidget):
         )
         if not path:
             return
+        if not path.lower().endswith(".md"):
+            path = f"{path}.md"
         export_testcases_to_markdown(self._report_raw_md, path)
         show_app_message(self, "success", "导出成功", f"已保存至：\n{path}")
 
@@ -2385,9 +2380,8 @@ class AiPage(QWidget):
             return
 
         self.txt_requirement.setPlainText(text)
-        if extracted_imgs:
-            self._req_images.clear()
-            self._append_requirement_images(extracted_imgs)
+        self._req_images.clear()
+        self._append_requirement_images(extracted_imgs)
         if not self.edit_tc_module.text().strip():
             self.edit_tc_module.setText(os.path.splitext(os.path.basename(path))[0])
         self._update_req_attach_label(extra_note=note)
@@ -2645,7 +2639,7 @@ class AiPage(QWidget):
         def _on_done(full_text: str, cancelled: bool) -> None:
             if self._tc_ai_worker is worker:
                 self._tc_ai_worker = None
-            self._tc_raw_md = full_text or "".join(self._tc_stream_buf)
+            self._tc_raw_md = unwrap_outer_markdown_fence(full_text or "".join(self._tc_stream_buf))
             self._render_tc_output()
             parsed_count = len(parse_markdown_testcase_tables(self._tc_raw_md))
             if not cancelled and not self._tc_raw_md.strip():
@@ -2694,7 +2688,7 @@ class AiPage(QWidget):
             show_app_message(self, "info", "本地目录路径", f"未能自动拉起系统文件管理器，本地归档目录为：\n{folder}")
 
     def _on_show_tc_export_menu(self) -> None:
-        """弹出统一多格式导出菜单，支持 Excel / XMind / Word / PDF / CSV / HTML / Markdown。"""
+        """弹出统一多格式导出菜单，支持 XMind / Word / PDF / CSV / HTML / Markdown。"""
         if not self._tc_raw_md.strip():
             show_app_message(self, "info", "提示", "暂无可导出的测试用例内容。")
             return
@@ -2702,7 +2696,6 @@ class AiPage(QWidget):
         apply_translucent_menu_style(menu)
 
         primary_items = (
-            ("xlsx", "Excel 工作簿 (.xlsx)  — 美化表头与列宽"),
             ("xmind", "XMind 思维导图 (.xmind)  — 按模块/场景自动分层"),
             ("docx", "Word 文档 (.docx)  — 规范排版与表格"),
             ("pdf", "PDF 文档 (.pdf)  — 适合评审归档打印"),
@@ -2719,6 +2712,9 @@ class AiPage(QWidget):
         for fmt, label in secondary_items:
             act = menu.addAction(label)
             act.triggered.connect(lambda _checked=False, f=fmt: self._on_export_tc_format(f))
+        menu.addSeparator()
+        act_copy = menu.addAction("复制 Markdown 原文  — 写入系统剪贴板")
+        act_copy.triggered.connect(lambda _checked=False: self._copy_text(self._tc_raw_md, "测试用例 Markdown"))
 
         pos = self.btn_export_tc_menu.mapToGlobal(QPoint(0, self.btn_export_tc_menu.height() + 4))
         menu.exec(pos)
@@ -2738,14 +2734,25 @@ class AiPage(QWidget):
         doc.print(writer)
         return output_path
 
+    def _resolve_active_tc_module_name(self) -> str:
+        """优先读取当前回看历史记录的模块名，其次读取左侧模块输入框，兜底返回默认名称。"""
+        if self._active_tc_history_id:
+            matched = next(
+                (x for x in self._tc_history if x.record_id == self._active_tc_history_id),
+                None,
+            )
+            if matched is not None and (matched.module_name or "").strip():
+                return matched.module_name.strip()
+        return self.edit_tc_module.text().strip() or "AI测试用例"
+
     def _on_export_tc_format(self, fmt: str) -> None:
         if not self._tc_raw_md.strip():
             show_app_message(self, "info", "提示", "暂无可导出的测试用例内容。")
             return
-        mod_name = self.edit_tc_module.text().strip() or "AI测试用例"
+        mod_name = self._resolve_active_tc_module_name()
+        safe_mod_name = re.sub(r'[\\/:*?"<>|\s]+', "_", mod_name).strip("_")[:36] or "AI测试用例"
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         meta_map = {
-            "xlsx": ("导出 Excel 测试用例", "xlsx", "Excel 工作簿 (*.xlsx)"),
             "xmind": ("导出 XMind 思维导图", "xmind", "XMind 思维导图 (*.xmind)"),
             "docx": ("导出 Word 测试用例文档", "docx", "Word 文档 (*.docx)"),
             "pdf": ("导出 PDF 测试用例文档", "pdf", "PDF 文档 (*.pdf)"),
@@ -2754,16 +2761,15 @@ class AiPage(QWidget):
             "md": ("导出 Markdown 测试用例", "md", "Markdown 文件 (*.md)"),
         }
         dlg_title, ext, file_filter = meta_map.get(fmt, meta_map["md"])
-        default_path = os.path.join(ensure_tc_files_dir(), f"{mod_name}_测试用例_{stamp}.{ext}")
+        default_path = os.path.join(ensure_tc_files_dir(), f"{safe_mod_name}_测试用例_{stamp}.{ext}")
         path, _ = QFileDialog.getSaveFileName(self, dlg_title, default_path, file_filter)
         if not path:
             return
+        if not path.lower().endswith(f".{ext}"):
+            path = f"{path}.{ext}"
 
         try:
-            if fmt == "xlsx":
-                final_path, count = export_testcases_to_excel(self._tc_raw_md, path)
-                msg = f"已成功导出 {count} 条测试用例至：\n{final_path}"
-            elif fmt == "xmind":
+            if fmt == "xmind":
                 final_path, count = export_testcases_to_xmind(self._tc_raw_md, path, root_title=mod_name)
                 msg = f"已成功生成包含 {count} 条用例的 XMind 思维导图：\n{final_path}"
             elif fmt == "docx":

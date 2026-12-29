@@ -11,7 +11,7 @@ import json
 import os
 import time
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from desktop_app.ai.config_store import AI_SECRET_DIR
 from desktop_app.ai.prompts import (

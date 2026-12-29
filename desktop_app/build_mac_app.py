@@ -582,6 +582,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--exclude-module=tkinter",
         "--exclude-module=matplotlib",
         "--exclude-module=pandas",
+        "--exclude-module=openpyxl",
         "--exclude-module=PyQt6.QtWebEngineCore",
     ]
     if mac_target_arch:
@@ -623,9 +624,18 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     if importlib.util.find_spec("lief") is not None:
         cmd.extend(["--hidden-import=lief", "--collect-all=lief"])
     if importlib.util.find_spec("pypdf") is not None:
-        cmd.extend(["--hidden-import=pypdf", "--collect-all=pypdf"])
-    if importlib.util.find_spec("openpyxl") is not None:
-        cmd.extend(["--hidden-import=openpyxl", "--collect-all=openpyxl"])
+        cmd.extend([
+            "--hidden-import=pypdf",
+            "--collect-all=pypdf",
+            "--exclude-module=pymupdf",
+            "--exclude-module=fitz",
+            "--exclude-module=PyPDF2",
+        ])
+    elif importlib.util.find_spec("pymupdf") is not None:
+        print(" [PDF 提示] 本机未安装轻量 pypdf，当前回退收集 pymupdf；建议安装 pypdf 以瘦身安装包。")
+        cmd.extend(["--hidden-import=pymupdf", "--collect-all=pymupdf"])
+    else:
+        print(" [PDF 警告] 当前打包环境未安装 pypdf / pymupdf，macOS 打包版导入中文 PDF 将降级！")
 
     if importlib.util.find_spec("pymobiledevice3") is not None:
         import importlib.metadata as _ilm

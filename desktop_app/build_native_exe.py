@@ -150,7 +150,7 @@ Password={install_password.strip()}
     python_section = ""
     if py_runtime_src and os.path.exists(py_runtime_src):
         python_section = f"""; 3. 内置独立免安装 Python 运行环境
-Source: "{py_runtime_src}\\*"; DestDir: "{{app}}\\python_runtime"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,Doc,include,tcl,__pycache__,paddle*,scipy*,sympy*,wandb*,modelscope*,*polars*,Lib\\test"
+Source: "{py_runtime_src}\\*"; DestDir: "{{app}}\\python_runtime"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,Doc,include,tcl,__pycache__,paddle*,scipy*,sympy*,wandb*,modelscope*,*polars*,pymupdf*,fitz*,Lib\\test"
 """
 
     # 动态扫描识别全部测试业务目录与核心配置文件，彻底消除人工遗漏
@@ -418,8 +418,14 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=desktop_app.core.device_manager",
         "--hidden-import=desktop_app.core.test_collector",
         "--hidden-import=desktop_app.core.test_runner",
+        "--hidden-import=desktop_app.core.file_watcher",
+        "--hidden-import=desktop_app.core.report_scanner",
         "--hidden-import=desktop_app.core.operation_logger",
         "--hidden-import=desktop_app.ui",
+        "--hidden-import=desktop_app.ui.widgets",
+        "--hidden-import=desktop_app.ui.splash_screen",
+        "--hidden-import=desktop_app.ui.allure_dashboard",
+        "--hidden-import=desktop_app.ui.receipt_dialog",
         "--hidden-import=desktop_app.ui.main_window",
         "--hidden-import=desktop_app.ui.mobile_page",
         "--hidden-import=desktop_app.ui.web_page",
@@ -471,7 +477,11 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=PyQt6",
         "--hidden-import=PyQt6.QtCore",
         "--hidden-import=PyQt6.QtGui",
+        "--hidden-import=PyQt6.QtSvg",
         "--hidden-import=PyQt6.QtWidgets",
+        "--hidden-import=PIL",
+        "--hidden-import=requests",
+        "--hidden-import=yaml",
         "--hidden-import=pytest",
         "--hidden-import=allure_pytest",
         "--hidden-import=av",
@@ -513,6 +523,7 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--exclude-module=matplotlib",
         "--exclude-module=skimage",
         "--exclude-module=pandas",
+        "--exclude-module=openpyxl",
         "--exclude-module=IPython",
         "--exclude-module=jupyter",
         "--exclude-module=notebook",
@@ -566,12 +577,22 @@ def build(build_installer: bool = BUILD_INSTALLER):
     if _ilu.find_spec("lief") is not None:
         cmd.insert(-1, "--hidden-import=lief")
         cmd.insert(-1, "--collect-all=lief")
+    if _ilu.find_spec("hmnextauto") is not None:
+        cmd.insert(-1, "--hidden-import=hmnextauto")
+        cmd.insert(-1, "--collect-all=hmnextauto")
     if _ilu.find_spec("pypdf") is not None:
         cmd.insert(-1, "--hidden-import=pypdf")
         cmd.insert(-1, "--collect-all=pypdf")
-    if _ilu.find_spec("openpyxl") is not None:
-        cmd.insert(-1, "--hidden-import=openpyxl")
-        cmd.insert(-1, "--collect-all=openpyxl")
+        # 已内置轻量纯 Python pypdf（<1MB），显式排除 100MB+ 的 pymupdf/fitz 防止 Windows 包体积暴涨
+        cmd.insert(-1, "--exclude-module=pymupdf")
+        cmd.insert(-1, "--exclude-module=fitz")
+        cmd.insert(-1, "--exclude-module=PyPDF2")
+    elif _ilu.find_spec("pymupdf") is not None:
+        print("[PDF 提示] 本机未安装轻量 pypdf，当前回退收集 pymupdf（约 100MB）；建议 pip install pypdf 以瘦身安装包。")
+        cmd.insert(-1, "--hidden-import=pymupdf")
+        cmd.insert(-1, "--collect-all=pymupdf")
+    else:
+        print("[PDF 警告] 本机未安装 pypdf / pymupdf，打包后 AI 助手导入中文 PDF 将降级，请执行 pip install pypdf！")
 
     print("执行命令: " + " ".join(cmd))
     subprocess.run(cmd, cwd=PROJECT_ROOT, env=build_env, check=True)

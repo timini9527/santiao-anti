@@ -30,7 +30,7 @@ def _escape_and_inline(text: str) -> str:
 
     s = re.sub(r"`([^`]+)`", _replace_code, s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
-    s = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", s)
+    s = re.sub(r"(?<!\*)\*(?!\s|\.)([^*]+?)(?<!\s)\*(?!\*)", r"<i>\1</i>", s)
 
     for idx, token_html in enumerate(code_tokens):
         s = s.replace(f"__CODE_TOK_{idx}__", token_html)
@@ -40,12 +40,11 @@ def _escape_and_inline(text: str) -> str:
 
 def _split_table_row(line: str) -> List[str]:
     """拆分 Markdown 表格行并保护转义管道符 \\|。"""
-    raw = line.strip()
+    raw = line.strip().replace(r"\|", "__ESC_PIPE__")
     if raw.startswith("|"):
         raw = raw[1:]
     if raw.endswith("|"):
         raw = raw[:-1]
-    raw = raw.replace(r"\|", "__ESC_PIPE__")
     return [cell.strip().replace("__ESC_PIPE__", "|") for cell in raw.split("|")]
 
 
@@ -98,9 +97,53 @@ def _render_table_html(header_line: str, body_lines: List[str]) -> str:
     )
 
 
-def render_markdown_to_html(md_text: str) -> str:
-    """将完整 Markdown 文本转换为适合 PyQt6 QTextBrowser 稳定展示的 HTML 文档。"""
-    lines = (md_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+def unwrap_outer_markdown_fence(md_text: str) -> str:
+    """
+    自动剥离大模型偶尔套在整篇回复最外层的 ```markdown ... ``` 代码围栏，
+    避免整篇文档被渲染为代码块或导出 Word / CSV / XMind 时残余围栏标记（不影响正文内部的合法代码块）。
+    """
+    normalized = (md_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+
+    start = 0
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    end = len(lines) - 1
+    while end >= start and not lines[end].strip():
+        end -= 1
+    if end - start < 2:
+        return normalized
+
+    first = lines[start].strip()
+    last = lines[end].strip()
+    open_m = re.match(r"^(?P<fence>`{3,})(?P<lang>markdown|md)?\s*$", first, flags=re.IGNORECASE)
+    if not open_m:
+        return normalized
+    fence = open_m.group("fence")
+    if not re.match(rf"^{re.escape(fence)}\s*$", last):
+        return normalized
+
+    inner_lines = lines[start + 1 : end]
+    inner_fence_count = sum(1 for ln in inner_lines if ln.strip().startswith("```"))
+    lang = (open_m.group("lang") or "").lower()
+    if lang in ("markdown", "md"):
+        if inner_fence_count % 2 == 0:
+            return "\n".join(inner_lines)
+        return normalized
+
+    # 无语言标注的裸围栏：仅当内部不含其他围栏且明显包含 Markdown 标题或表格时才剥离
+    if inner_fence_count == 0:
+        inner_text = "\n".join(inner_lines)
+        if re.search(r"(?m)^#{1,6}\s+", inner_text) or any(
+            _is_table_separator(ln) for ln in inner_lines
+        ):
+            return inner_text
+    return normalized
+
+
+def render_markdown_to_html_fragment(md_text: str) -> str:
+    """将完整 Markdown 文本转换为不含外层 <html>/<body> 包裹的 HTML 片段，供网页导出与 QTextBrowser 共用。"""
+    lines = unwrap_outer_markdown_fence(md_text).split("\n")
     blocks: List[str] = []
     i = 0
     total = len(lines)
@@ -147,17 +190,24 @@ def render_markdown_to_html(md_text: str) -> str:
             blocks.append(_render_table_html(header_line, body_lines))
             continue
 
-        # 3. 标题 # ~ ####
-        heading_m = re.match(r"^(#{1,4})\s+(.+)$", stripped)
+        # 3. 标题 # ~ ######
+        heading_m = re.match(r"^(#{1,6})\s+(.+)$", stripped)
         if heading_m:
             level = len(heading_m.group(1))
             text = _escape_and_inline(heading_m.group(2).strip())
-            size_map = {1: 18, 2: 15, 3: 13.5, 4: 12.5}
-            margin_map = {1: "6px 0 10px 0", 2: "14px 0 8px 0", 3: "10px 0 6px 0", 4: "8px 0 4px 0"}
+            size_map = {1: 18, 2: 15, 3: 13.5, 4: 12.5, 5: 12, 6: 12}
+            margin_map = {
+                1: "6px 0 10px 0",
+                2: "14px 0 8px 0",
+                3: "10px 0 6px 0",
+                4: "8px 0 4px 0",
+                5: "6px 0 4px 0",
+                6: "6px 0 4px 0",
+            }
             border_b = "border-bottom:1px solid #e2e8f0; padding-bottom:4px;" if level <= 2 else ""
             blocks.append(
-                f'<div style="font-size:{size_map[level]}px; font-weight:800; color:#0f172a; '
-                f'margin:{margin_map[level]}; {border_b}">{text}</div>'
+                f'<div style="font-size:{size_map.get(level, 12)}px; font-weight:800; color:#0f172a; '
+                f'margin:{margin_map.get(level, "6px 0 4px 0")}; {border_b}">{text}</div>'
             )
             i += 1
             continue
@@ -217,7 +267,12 @@ def render_markdown_to_html(md_text: str) -> str:
             i += 1
         blocks.append(f'<p style="margin:4px 0 8px 0;">{"<br/>".join(para_lines)}</p>')
 
-    body_html = "\n".join(blocks)
+    return "\n".join(blocks)
+
+
+def render_markdown_to_html(md_text: str) -> str:
+    """将完整 Markdown 文本转换为适合 PyQt6 QTextBrowser 稳定展示的完整 HTML 文档。"""
+    body_html = render_markdown_to_html_fragment(md_text)
     return (
         "<html><body style=\"font-family:'Microsoft YaHei','Segoe UI',sans-serif; "
         "font-size:13px; color:#0f172a; line-height:160%; margin:0; padding:2px;\">"

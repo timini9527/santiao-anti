@@ -295,7 +295,11 @@ if getattr(sys, "frozen", False) and os.path.isdir(os.path.join(PROJECT_ROOT, "d
             sys.meta_path.remove(importlib.machinery.PathFinder)
         sys.meta_path.insert(0, importlib.machinery.PathFinder)
         for _mod_name in list(sys.modules.keys()):
-            if _mod_name.startswith("desktop_app.ui") or _mod_name == "desktop_app.style":
+            if (
+                _mod_name.startswith("desktop_app.ui")
+                or _mod_name.startswith("desktop_app.ai")
+                or _mod_name == "desktop_app.style"
+            ):
                 sys.modules.pop(_mod_name, None)
     except Exception:
         pass

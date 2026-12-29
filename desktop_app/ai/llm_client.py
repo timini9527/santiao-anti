@@ -58,7 +58,13 @@ def encode_image_to_data_url(image_path: str, max_side: int = 1440, quality: int
         raise AiClientError(f"图片文件不存在：{image_path}")
 
     with Image.open(image_path) as img:
-        rgb = img.convert("RGB")
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            rgba = img.convert("RGBA")
+            white_bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            white_bg.paste(rgba, mask=rgba.getchannel("A"))
+            rgb = white_bg
+        else:
+            rgb = img.convert("RGB")
         w, h = rgb.size
         longest = max(w, h)
         if longest > max_side and longest > 0:

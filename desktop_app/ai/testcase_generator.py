@@ -3,7 +3,7 @@
 需求文档解析与标准化测试用例导出引擎：
 1. 支持导入 .md / .txt / .docx / .pdf 需求文档及多模态原型截图；
 2. 构造符合项目 gen-testcases 规范的生成 Prompt；
-3. 解析 AI 生成的 8 列 Markdown 用例表格，一键导出 Markdown 或美化格式 Excel (.xlsx)。
+3. 解析 AI 生成的 8 列 Markdown 用例表格，一键导出 XMind / Word / CSV / HTML / Markdown。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import hashlib
 from html.parser import HTMLParser
 import io
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -24,20 +25,9 @@ import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as _xml_escape
 import zipfile
 
-STANDARD_COLUMNS = [
-    "所属模块",
-    "用例编号",
-    "场景类型",
-    "优先级",
-    "用例标题",
-    "前置条件",
-    "执行步骤",
-    "期待结果",
-    "实际结果",
-]
-
 MAX_REQUIREMENT_CHARS = 24000
 MAX_REQUIREMENT_IMAGES: Optional[int] = None
+_XML_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -110,23 +100,6 @@ def format_markdown_table(rows: List[List[str]]) -> str:
     return "\n".join(lines)
 
 
-def convert_tsv_to_markdown(plain_text: str) -> Optional[str]:
-    """检测从 Excel / WPS / 表格工具复制的 Tab 分隔文本，并自动转为 Markdown 表格。"""
-    raw_lines = [ln.rstrip("\r") for ln in (plain_text or "").splitlines()]
-    non_empty = [ln for ln in raw_lines if ln.strip()]
-    if len(non_empty) < 2:
-        return None
-    tab_lines = [ln for ln in non_empty if "\t" in ln]
-    if len(tab_lines) < 2 or len(tab_lines) < int(len(non_empty) * 0.7):
-        return None
-
-    rows = [[cell.strip() for cell in ln.split("\t")] for ln in non_empty]
-    if max(len(r) for r in rows) < 2:
-        return None
-    md_tbl = format_markdown_table(rows)
-    return md_tbl or None
-
-
 def _heading_level_from_style(style_val: str) -> int:
     s = (style_val or "").strip().lower()
     if not s:
@@ -165,11 +138,14 @@ def _read_docx_stdlib(
                 rels_root = ET.fromstring(zf.read("word/_rels/document.xml.rels"))
                 for rel in rels_root.findall(f"{{{_PKG_REL_NS}}}Relationship"):
                     rid = (rel.attrib.get("Id") or "").strip()
-                    target = (rel.attrib.get("Target") or "").strip().lstrip("/")
-                    if rid and target:
-                        if not target.startswith("word/"):
-                            target = f"word/{target}"
-                        rel_map[rid] = target
+                    raw_target = (rel.attrib.get("Target") or "").strip().replace("\\", "/")
+                    if rid and raw_target:
+                        if raw_target.startswith("/"):
+                            norm_target = posixpath.normpath(raw_target.lstrip("/"))
+                        else:
+                            norm_target = posixpath.normpath(posixpath.join("word", raw_target))
+                        if not norm_target.startswith("../"):
+                            rel_map[rid] = norm_target
             except Exception:
                 pass
 
@@ -353,7 +329,7 @@ def _resolve_clipboard_img_src(src: str) -> Optional[str]:
 
 
 class _ClipboardHtmlParser(HTMLParser):
-    """纯标准库 HTML 转 Markdown + 图片提取器（专用于 Word / 飞书 / 钉钉 / Excel / 网页复制粘贴）。"""
+    """纯标准库 HTML 转 Markdown + 图片提取器（专用于 Word / 飞书 / 钉钉 / 网页复制粘贴）。"""
 
     _SKIP_TAGS = frozenset(("head", "style", "script", "title", "xml", "noscript", "meta", "link"))
     _BLOCK_TAGS = frozenset(("p", "div", "section", "article", "blockquote", "pre", "hr"))
@@ -535,7 +511,8 @@ def parse_clipboard_html(
 
 def _read_text_file_smart(file_path: str) -> str:
     """读取纯文本/Markdown 文档，自动兼容 UTF-8-SIG 与 Windows 中文 GB18030/GBK 编码。"""
-    raw_bytes = open(file_path, "rb").read()
+    with open(file_path, "rb") as fh:
+        raw_bytes = fh.read()
     for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
         try:
             return raw_bytes.decode(enc)
@@ -631,7 +608,8 @@ def _read_pdf_with_images(
     # 3. 极简兜底：无 pypdf/fitz 时尝试用标准库 zlib 解压 PDF 文本算子
     import zlib
 
-    raw_pdf = open(file_path, "rb").read()
+    with open(file_path, "rb") as fh:
+        raw_pdf = fh.read()
     fallback_parts: List[str] = []
     for stream_m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_pdf, flags=re.DOTALL):
         chunk = stream_m.group(1)
@@ -737,25 +715,28 @@ def build_testcase_generation_prompt(
 
 
 def _split_md_row(line: str) -> List[str]:
-    """拆分单行 Markdown 表格单元格并清理首尾管道符与 HTML 换行标记。"""
-    stripped = line.strip()
+    """拆分单行 Markdown 表格单元格，保护转义竖线 \\| 并还原 <br> 为换行符。"""
+    stripped = line.strip().replace(r"\|", "__ESC_PIPE__")
     if stripped.startswith("|"):
         stripped = stripped[1:]
     if stripped.endswith("|"):
         stripped = stripped[:-1]
-    cells = [c.strip() for c in stripped.split("|")]
+    cells = [c.strip().replace("__ESC_PIPE__", "|") for c in stripped.split("|")]
     return [re.sub(r"<br\s*/?>", "\n", c, flags=re.IGNORECASE).strip() for c in cells]
 
 
 def _is_separator_row(cells: List[str]) -> bool:
-    return bool(cells) and all(bool(re.match(r"^:?-{2,}:?$", c.replace(" ", ""))) for c in cells if c)
+    non_empty = [c for c in cells if c]
+    return bool(non_empty) and all(bool(re.match(r"^:?-{2,}:?$", c.replace(" ", ""))) for c in non_empty)
 
 
 def _is_testcase_table_header(header_cells: List[str]) -> bool:
-    """识别是否为测试用例明细表头（兼容标准 8 列、精简 6/7 列及任意自定义模板表头）。"""
+    """识别测试用例明细表头（兼容 8 列标准表与自定义模板表，显式排除冒烟总览/回归规范等汇总表）。"""
     if len(header_cells) < 4:
         return False
     joined = " ".join(header_cells)
+    if any(k in joined for k in ("冒烟主流程", "建议自动化方式", "自动化状态", "执行口径", "已实现测试方法")):
+        return False
     has_id_or_title = any(k in joined for k in ("用例编号", "编号", "ID", "用例标题", "测试场景", "测试点"))
     has_step_or_expect = any(k in joined for k in ("执行步骤", "操作步骤", "步骤", "期待结果", "预期结果", "前置条件"))
     return has_id_or_title and has_step_or_expect
@@ -765,17 +746,28 @@ def parse_markdown_testcase_tables(md_text: str) -> List[Dict[str, str]]:
     """
     从 AI 生成的 Markdown 文档中提取所有测试用例表格行：
     同时兼容标准 8 列模板、精简 7 列模板（如含“端侧/测试场景/操作步骤/预期结果”）及任意自定义模板列名，
-    并自动识别上方最近的二级/三级标题作为“所属模块”。
+    自动剥离最外层 ```markdown 围栏、跳过正文内部代码块，并识别上方最近的标题作为“所属模块”。
     """
+    from desktop_app.ai.markdown_renderer import unwrap_outer_markdown_fence
+
     rows: List[Dict[str, str]] = []
     current_module = "默认模块"
-    lines = (md_text or "").replace("\r\n", "\n").splitlines()
+    lines = unwrap_outer_markdown_fence(md_text).splitlines()
     i = 0
     total = len(lines)
+    in_code_block = False
 
     while i < total:
         line = lines[i].strip()
-        heading_m = re.match(r"^#{2,4}\s+(.+)$", line)
+        if line.startswith("```"):
+            in_code_block = not in_code_block
+            i += 1
+            continue
+        if in_code_block:
+            i += 1
+            continue
+
+        heading_m = re.match(r"^#{2,6}\s+(.+)$", line)
         if heading_m:
             current_module = heading_m.group(1).strip()
             i += 1
@@ -787,7 +779,7 @@ def parse_markdown_testcase_tables(md_text: str) -> List[Dict[str, str]]:
             if _is_separator_row(sep_cells) and _is_testcase_table_header(header_cells):
                 raw_headers = _split_md_row(line)
                 i += 2
-                while i < total and "|" in lines[i]:
+                while i < total and "|" in lines[i] and not lines[i].strip().startswith("```"):
                     row_cells = _split_md_row(lines[i])
                     if len(row_cells) >= 3 and not _is_separator_row(row_cells) and any(row_cells):
                         record: Dict[str, str] = {"所属模块": current_module}
@@ -796,6 +788,8 @@ def parse_markdown_testcase_tables(md_text: str) -> List[Dict[str, str]]:
                             if not clean_col:
                                 continue
                             val = row_cells[c_idx] if c_idx < len(row_cells) else ""
+                            if clean_col == "所属模块" and not val:
+                                continue
                             record[clean_col] = val
                         if any(v for k, v in record.items() if k != "所属模块"):
                             rows.append(record)
@@ -807,10 +801,12 @@ def parse_markdown_testcase_tables(md_text: str) -> List[Dict[str, str]]:
 
 
 def export_testcases_to_markdown(md_text: str, output_path: str) -> str:
-    """将测试用例 Markdown 文本保存至指定路径。"""
+    """将测试用例 Markdown 文本（自动剥离外层代码围栏）保存至指定路径。"""
+    from desktop_app.ai.markdown_renderer import unwrap_outer_markdown_fence
+
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
-        f.write(md_text)
+        f.write(unwrap_outer_markdown_fence(md_text))
     return output_path
 
 
@@ -826,100 +822,30 @@ def _resolve_export_columns(rows: List[Dict[str, str]]) -> List[str]:
     return cols
 
 
-def export_testcases_to_excel(md_text: str, output_path: str) -> Tuple[str, int]:
-    """
-    将 Markdown 中的测试用例表格导出为带样式的 Excel (.xlsx)；
-    兼容标准 8 列与任意自定义模板表头；若环境缺少 openpyxl，自动降级为 UTF-8-SIG CSV。
-    返回 (最终导出文件路径, 导出用例总条数)。
-    """
-    rows = parse_markdown_testcase_tables(md_text)
-    if not rows:
-        raise RuntimeError("未在生成内容中识别到测试用例 Markdown 表格（需包含编号/标题及步骤/预期列）。")
-
-    export_columns = _resolve_export_columns(rows)
-    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-
-    try:
-        from openpyxl import Workbook  # type: ignore
-        from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore
-        from openpyxl.utils import get_column_letter  # type: ignore
-    except ImportError:
-        csv_path = os.path.splitext(output_path)[0] + ".csv"
-        with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=export_columns)
-            writer.writeheader()
-            writer.writerows(rows)
-        return csv_path, len(rows)
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "测试用例"
-
-    header_fill = PatternFill(start_color="EFF6FF", end_color="EFF6FF", fill_type="solid")
-    header_font = Font(name="Microsoft YaHei", size=10, bold=True, color="1D4ED8")
-    body_font = Font(name="Microsoft YaHei", size=10, color="0F172A")
-
-    ws.append(export_columns)
-    for col_idx in range(1, len(export_columns) + 1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[1].height = 24
-
-    center_keywords = ("编号", "优先级", "端侧", "场景类型", "实际结果", "状态")
-    wide_keywords = ("步骤", "预期", "期待", "前置", "标题", "场景")
-
-    for row_dict in rows:
-        ws.append([row_dict.get(col, "") for col in export_columns])
-        r_idx = ws.max_row
-        for col_idx, col_name in enumerate(export_columns, start=1):
-            cell = ws.cell(row=r_idx, column=col_idx)
-            cell.font = body_font
-            horiz = "center" if any(k in col_name for k in center_keywords) and "场景" not in col_name.replace("场景类型", "") else "left"
-            cell.alignment = Alignment(horizontal=horiz, vertical="top", wrap_text=True)
-
-    for col_idx, col_name in enumerate(export_columns, start=1):
-        col_letter = get_column_letter(col_idx)
-        if any(k in col_name for k in ("步骤", "预期", "期待")):
-            width = 42
-        elif any(k in col_name for k in ("标题", "测试场景", "前置")):
-            width = 28
-        elif any(k in col_name for k in ("模块", "编号")):
-            width = 22
-        elif any(k in col_name for k in ("优先级", "端侧")):
-            width = 10
-        elif any(k in col_name for k in wide_keywords):
-            width = 24
-        else:
-            width = 16
-        ws.column_dimensions[col_letter].width = width
-    ws.freeze_panes = "A2"
-
-    wb.save(output_path)
-    return output_path, len(rows)
-
-
 def export_testcases_to_csv(md_text: str, output_path: str) -> Tuple[str, int]:
     """将 Markdown 中的测试用例表格导出为 UTF-8-SIG CSV（适配禅道 / Jira / TAPD / 飞书多维表格导入）。"""
     rows = parse_markdown_testcase_tables(md_text)
     if not rows:
         raise RuntimeError("未在生成内容中识别到测试用例 Markdown 表格（需包含编号/标题及步骤/预期列）。")
     export_columns = _resolve_export_columns(rows)
+    clean_rows = [
+        {k: _strip_md_inline(v) for k, v in row.items()}
+        for row in rows
+    ]
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, "w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=export_columns)
         writer.writeheader()
-        writer.writerows(rows)
-    return output_path, len(rows)
+        writer.writerows(clean_rows)
+    return output_path, len(clean_rows)
 
 
 def export_testcases_to_html(md_text: str, output_path: str, title: str = "测试用例文档") -> str:
     """将测试用例 Markdown 导出为自包含单文件美化 HTML 网页文档。"""
-    from desktop_app.ai.markdown_renderer import render_markdown_to_html
+    from desktop_app.ai.markdown_renderer import render_markdown_to_html_fragment
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    inner_html = render_markdown_to_html(md_text)
+    inner_html = render_markdown_to_html_fragment(md_text)
     safe_title = _xml_escape(title or "测试用例文档")
     full_html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -928,7 +854,7 @@ def export_testcases_to_html(md_text: str, output_path: str, title: str = "测�
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{safe_title}</title>
 <style>
-  body {{ margin: 0; padding: 28px 20px; background: #f8fafc; color: #0f172a; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }}
+  body {{ margin: 0; padding: 28px 20px; background: #f8fafc; color: #0f172a; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; font-size: 13px; line-height: 1.6; }}
   .doc-card {{ max-width: 1120px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px 32px; box-shadow: 0 2px 12px rgba(15,23,42,0.04); }}
   table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 12.5px; }}
   th, td {{ border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; vertical-align: top; }}
@@ -947,21 +873,33 @@ def export_testcases_to_html(md_text: str, output_path: str, title: str = "测�
 
 
 def _strip_md_inline(text: str) -> str:
-    """剥离行内 Markdown 粗体/斜体/代码标记，保留纯文本内容供 Word / XMind 展示。"""
-    s = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    """剥离行内 Markdown 粗体/代码标记，保留多行换行与纯文本内容供 Word / XMind / CSV 展示。"""
+    s = re.sub(r"\*\*(.+?)\*\*", r"\1", text or "")
     s = re.sub(r"`([^`]+)`", r"\1", s)
     return s.strip()
 
 
 def export_testcases_to_word(md_text: str, output_path: str, title: str = "测试用例文档") -> str:
-    """纯 Python 标准库零依赖导出规范排版的 Word 文档 (.docx)，支持标题、正文与带边框美化表格。"""
+    """纯 Python 标准库零依赖导出规范排版的 Word 文档 (.docx)，支持标题、引用块、正文与带边框美化表格。"""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
-    def _w_p(text: str, *, bold: bool = False, size_half_pt: int = 20, color: str = "0F172A", space_after: int = 80) -> str:
-        clean = _xml_escape(_strip_md_inline(text))
+    def _w_p(
+        text: str,
+        *,
+        bold: bool = False,
+        size_half_pt: int = 20,
+        color: str = "0F172A",
+        space_after: int = 80,
+        indent_left: int = 0,
+        strip_md: bool = True,
+    ) -> str:
+        raw_txt = _strip_md_inline(text) if strip_md else str(text or "")
+        safe_txt = _XML_CTRL_CHARS_RE.sub("", raw_txt)
+        clean = _xml_escape(safe_txt)
         b_xml = "<w:b/>" if bold else ""
+        ind_xml = f'<w:ind w:left="{indent_left}"/>' if indent_left > 0 else ""
         return (
-            f'<w:p><w:pPr><w:spacing w:after="{space_after}"/></w:pPr>'
+            f'<w:p><w:pPr><w:spacing w:after="{space_after}"/>{ind_xml}</w:pPr>'
             f'<w:r><w:rPr><w:rFonts w:ascii="Microsoft YaHei" w:hAnsi="Microsoft YaHei" w:eastAsia="Microsoft YaHei"/>'
             f'{b_xml}<w:color w:val="{color}"/><w:sz w:val="{size_half_pt}"/><w:szCs w:val="{size_half_pt}"/></w:rPr>'
             f'<w:t xml:space="preserve">{clean}</w:t></w:r></w:p>'
@@ -1012,27 +950,66 @@ def export_testcases_to_word(md_text: str, output_path: str, title: str = "测�
             '<w:p><w:pPr><w:spacing w:after="60"/></w:pPr></w:p>'
         )
 
-    body_xml: List[str] = [_w_p(title or "测试用例文档", bold=True, size_half_pt=32, color="0F172A", space_after=160)]
-    lines = (md_text or "").replace("\r\n", "\n").splitlines()
+    from desktop_app.ai.markdown_renderer import unwrap_outer_markdown_fence
+
+    lines = unwrap_outer_markdown_fence(md_text).splitlines()
+    first_non_empty = next((ln.strip() for ln in lines if ln.strip()), "")
+    has_doc_h1 = bool(re.match(r"^#\s+.+", first_non_empty))
+    body_xml: List[str] = (
+        []
+        if has_doc_h1
+        else [_w_p(title or "测试用例文档", bold=True, size_half_pt=32, color="0F172A", space_after=160)]
+    )
     i = 0
     total = len(lines)
+    in_code_block = False
     while i < total:
         raw = lines[i].strip()
         if not raw:
             i += 1
             continue
-        hm = re.match(r"^(#{1,4})\s+(.+)$", raw)
+        if raw.startswith("```"):
+            in_code_block = not in_code_block
+            i += 1
+            continue
+        if in_code_block:
+            body_xml.append(
+                _w_p(lines[i], bold=False, size_half_pt=18, color="334155", space_after=30, strip_md=False)
+            )
+            i += 1
+            continue
+        if re.match(r"^[-*_]{3,}$", raw):
+            i += 1
+            continue
+        if raw.startswith(">"):
+            quote_txt = raw.lstrip(">").strip()
+            if quote_txt:
+                body_xml.append(
+                    _w_p(quote_txt, bold=False, size_half_pt=19, color="475569", space_after=50, indent_left=240)
+                )
+            i += 1
+            continue
+        hm = re.match(r"^(#{1,6})\s+(.+)$", raw)
         if hm:
             lvl = len(hm.group(1))
-            sz_map = {1: 28, 2: 24, 3: 22, 4: 20}
-            body_xml.append(_w_p(hm.group(2), bold=True, size_half_pt=sz_map.get(lvl, 20), color="1D4ED8" if lvl <= 2 else "0F172A", space_after=100))
+            sz_map = {1: 32, 2: 24, 3: 22, 4: 20, 5: 19, 6: 19}
+            col_map = {1: "0F172A", 2: "1D4ED8", 3: "0F172A", 4: "0F172A", 5: "334155", 6: "334155"}
+            body_xml.append(
+                _w_p(
+                    hm.group(2),
+                    bold=True,
+                    size_half_pt=sz_map.get(lvl, 19),
+                    color=col_map.get(lvl, "0F172A"),
+                    space_after=140 if lvl == 1 else 100,
+                )
+            )
             i += 1
             continue
         if "|" in raw and i + 1 < total and "|" in lines[i + 1] and _is_separator_row(_split_md_row(lines[i + 1])):
             hdrs = _split_md_row(raw)
             i += 2
             t_rows: List[List[str]] = []
-            while i < total and "|" in lines[i]:
+            while i < total and "|" in lines[i] and not lines[i].strip().startswith("```"):
                 cells = _split_md_row(lines[i])
                 if any(cells) and not _is_separator_row(cells):
                     t_rows.append(cells)
@@ -1087,7 +1064,7 @@ def export_testcases_to_xmind(md_text: str, output_path: str, root_title: str = 
     def _node(title: str, children: Optional[List[Dict[str, object]]] = None) -> Dict[str, object]:
         obj: Dict[str, object] = {
             "id": uuid.uuid4().hex[:24],
-            "title": str(title or "").strip() or "-",
+            "title": _strip_md_inline(str(title or "")) or "-",
         }
         if children:
             obj["children"] = {"attached": children}

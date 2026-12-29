@@ -340,8 +340,16 @@ class AiTemplateDialog(QDialog):
         if not path:
             return
         try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                raw = f.read().strip()
+            with open(path, "rb") as f:
+                raw_bytes = f.read()
+            decoded = None
+            for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
+                try:
+                    decoded = raw_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            raw = (decoded if decoded is not None else raw_bytes.decode("utf-8", errors="ignore")).strip()
         except Exception as exc:
             show_app_message(self, "warning", "导入失败", f"读取模板文件失败：{exc}")
             return
