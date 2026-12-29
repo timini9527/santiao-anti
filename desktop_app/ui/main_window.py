@@ -32,6 +32,7 @@ from .api_page import ApiPage
 from .devices_page import DevicesPage
 from .reports_page import ReportsPage
 from .inspector_page import InspectorPage
+from .ai_page import AiPage
 from .widgets import install_modern_tooltips, get_lucide_pixmap
 
 class BrandLogoWidget(QWidget):
@@ -192,6 +193,7 @@ class HighEndNavButton(QWidget):
             "grid": "cpu.svg",
             "allure": "bar_chart_3.svg",
             "tool": "scan_search.svg",
+            "ai": "sparkles.svg",
         }
         icon_dim = 19
         pix = get_lucide_pixmap(nav_svg_map.get(self.icon_type, "smartphone.svg"), icon_hex, size=icon_dim)
@@ -235,6 +237,9 @@ class HighEndNavButton(QWidget):
         elif tag_lower == "tool":
             bg_color = QColor("#0284c7")     # 科技亮天蓝
             badge_w = 20.0
+        elif tag_lower == "ai":
+            bg_color = QColor("#7c3aed")     # 智能紫
+            badge_w = 15.0
         else:
             bg_color = QColor("#d97706")     # 琥珀金
             badge_w = 23.0
@@ -290,7 +295,7 @@ class ModernSidebar(QFrame):
         layout.addWidget(self.brand_logo, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(6)
 
-        # 2. 导航按键组 (严格对齐：移动 IM, Web 测试, 接口压测, 设备矩阵, 报告中心, UI 审查)
+        # 2. 导航按键组 (严格对齐：移动 IM, Web 测试, 接口压测, 设备矩阵, 报告中心, UI 审查, AI 助手)
         nav_defs = [
             {"title": "移动 IM", "tag": "Core", "icon": "core", "index": 0},
             {"title": "Web 测试", "tag": "UI", "icon": "ui", "index": 1},
@@ -298,6 +303,7 @@ class ModernSidebar(QFrame):
             {"title": "设备矩阵", "tag": "Grid", "icon": "grid", "index": 3},
             {"title": "报告中心", "tag": "Allure", "icon": "allure", "index": 4},
             {"title": "UI 审查", "tag": "Tool", "icon": "tool", "index": 5},
+            {"title": "AI 助手", "tag": "AI", "icon": "ai", "index": 6},
         ]
 
         for item in nav_defs:
@@ -459,6 +465,8 @@ class MainWindow(QMainWindow):
         self.page_devices = DevicesPage()
         self.page_reports = ReportsPage()
         self.page_inspector = InspectorPage()
+        self.page_ai = AiPage()
+        self.page_reports.ai_analyze_requested.connect(self._open_ai_report_analysis)
 
         self.stacked_widget.addWidget(self.page_mobile)     # index 0
         self.stacked_widget.addWidget(self.page_web)        # index 1
@@ -466,6 +474,7 @@ class MainWindow(QMainWindow):
         self.stacked_widget.addWidget(self.page_devices)    # index 3
         self.stacked_widget.addWidget(self.page_reports)    # index 4
         self.stacked_widget.addWidget(self.page_inspector)  # index 5
+        self.stacked_widget.addWidget(self.page_ai)         # index 6
 
         root_layout.addWidget(self.stacked_widget, stretch=1)
 
@@ -496,6 +505,11 @@ class MainWindow(QMainWindow):
             if hasattr(self, "page_inspector") and getattr(self.page_inspector, "inspector", None) is not None:
                 try:
                     self.page_inspector.inspector.stop_screencast()
+                except Exception:
+                    pass
+            if hasattr(self, "page_ai") and hasattr(self.page_ai, "shutdown"):
+                try:
+                    self.page_ai.shutdown()
                 except Exception:
                     pass
             desktop_config.save()
@@ -541,6 +555,7 @@ class MainWindow(QMainWindow):
             3: "设备中心",
             4: "测试报告",
             5: "UI审查器",
+            6: "AI助手",
         }
         from desktop_app.core.operation_logger import log_user_op
         log_user_op("主控制台", "切换页面", f"{index}:{_page_names.get(index, '未知页')}")
@@ -599,6 +614,19 @@ class MainWindow(QMainWindow):
                     pill.refresh_all()
             if hasattr(self.page_reports, "refresh_reports"):
                 self.page_reports.refresh_reports(force=False)
+        elif index == 6:
+            if hasattr(self.page_ai, "top_status_pill"):
+                pill = self.page_ai.top_status_pill
+                if hasattr(pill, "refresh_all_async"):
+                    pill.refresh_all_async(broadcast=False)
+            if hasattr(self.page_ai, "refresh_reports_async"):
+                self.page_ai.refresh_reports_async()
+
+    def _open_ai_report_analysis(self, task_data: Dict[str, object]) -> None:
+        """从报告中心一键跳转至 AI 助手失败报告分析页并自动定位该批次报告"""
+        self.sidebar._on_item_clicked(6)
+        if hasattr(self, "page_ai") and hasattr(self.page_ai, "open_report_for_analysis"):
+            self.page_ai.open_report_for_analysis(dict(task_data), auto_batch=False)
 
     def show(self) -> None:
         """上屏前一步写入最大化状态，避免先按普通尺寸弹出再二次跳变"""
@@ -677,6 +705,13 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
+        ai_pg = getattr(self, "page_ai", None)
+        if ai_pg is not None and hasattr(ai_pg, "shutdown"):
+            try:
+                ai_pg.shutdown()
+            except Exception:
+                pass
+
         pm = getattr(self, "page_mobile", None)
         if pm is not None:
             if hasattr(pm, "_cancel_live_sync"):
@@ -708,6 +743,7 @@ class MainWindow(QMainWindow):
             getattr(self, "page_api", None),
             getattr(self, "page_devices", None),
             getattr(self, "page_reports", None),
+            getattr(self, "page_ai", None),
         ):
             if page_obj is None:
                 continue

@@ -86,6 +86,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "target_env": "dev",
         "concurrency": 1
     },
+    # AI 智能助手默认配置（API Key 单独隔离在本机用户目录 ~/SantiaoAutoTest/ai_secret.json，绝不写入此处）
+    "ai": {
+        "provider": "qwen",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "text_model": "qwen-plus",
+        "vision_model": "qwen-vl-max",
+        "timeout_sec": 90,
+        "temperature": 0.2
+    },
     # 窗口大小与位置 (支持非最大化时的窗口坐标与尺寸完整记忆)
     "window": {
         "x": None,

@@ -145,6 +145,8 @@ class ReportHistoryItem(QFrame):
 class ReportsPage(QWidget):
     """测试报告与质量门禁看板 (图 5 像素级复刻)"""
 
+    ai_analyze_requested = pyqtSignal(dict)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.history_data: List[Dict[str, Any]] = []
@@ -508,6 +510,19 @@ class ReportsPage(QWidget):
         self.combo_role.currentIndexChanged.connect(self._on_role_changed)
         top_bar.addWidget(self.combo_role)
 
+        btn_ai_analyze = QPushButton("AI 归因分析")
+        btn_ai_analyze.setFixedHeight(30)
+        btn_ai_analyze.setToolTip("在 AI 助手中打开当前报告，智能分析失败/异常用例根因")
+        btn_ai_analyze.setStyleSheet(
+            "QPushButton { color: #7c3aed; background: #f5f3ff; border: 1px solid #ddd6fe; "
+            "font-size: 12px; font-weight: 700; padding: 0 12px; border-radius: 6px; } "
+            "QPushButton:hover { background: #ede9fe; border-color: #c4b5fd; }"
+        )
+        apply_lucide_icon(btn_ai_analyze, "sparkles.svg", "#7c3aed", 13)
+        btn_ai_analyze.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_ai_analyze.clicked.connect(self._request_ai_analysis)
+        top_bar.addWidget(btn_ai_analyze)
+
         btn_open_external = QPushButton("新窗口全屏打开")
         btn_open_external.setProperty("class", "btn-secondary")
         btn_open_external.setFixedHeight(30)
@@ -534,6 +549,13 @@ class ReportsPage(QWidget):
         role = self.combo_role.currentData() or "business"
         if hasattr(self, "allure_dashboard") and self.allure_dashboard:
             self.allure_dashboard.set_role_view(role)
+
+    def _request_ai_analysis(self):
+        """将当前选中的历史报告发送至 AI 助手进行失败归因分析"""
+        if not self.selected_task or not self.selected_task.get("task_id"):
+            show_app_message(self, "info", "提示", "当前暂无可分析的测试报告，请先执行用例生成报告。")
+            return
+        self.ai_analyze_requested.emit(dict(self.selected_task))
 
     def _open_selected_in_browser(self):
         curr_task = getattr(self, "selected_task", {})
