@@ -849,10 +849,15 @@ class IMGroupClient:
         return None
 
     def discover_groups(self, limit: int = 50) -> List[GroupMetadata]:
-        """直读 App 本地 SQLite 数据库，获取当前设备所有可见的群聊列表。"""
+        """直读 App 本地 SQLite 数据库，获取当前设备所有真实存活的群聊列表（排除已解散/被移除/无效占位群）。"""
         sql = (
             "SELECT conv_id, conv_name, is_top, is_muted "
-            "FROM conversation WHERE conv_type=2 "
+            "FROM conversation "
+            "WHERE conv_type = 2 AND state = 1 AND status = 1 "
+            "AND conv_name != '' AND conv_name != 'default1' "
+            "AND last_msg_content NOT LIKE '%已解散该群聊%' "
+            "AND last_msg_content NOT LIKE '%移除群聊%' "
+            "AND last_msg_content NOT LIKE '%移出群%' "
             f"ORDER BY is_top DESC, last_msg_time DESC LIMIT {limit};"
         )
         lines = self._query_sqlite(sql)
@@ -860,7 +865,9 @@ class IMGroupClient:
         for line in lines:
             parts = line.split("|")
             if len(parts) >= 4:
-                c_id, c_name = parts[0], parts[1]
+                c_id, c_name = parts[0].strip(), parts[1].strip()
+                if not c_id or not c_id.isdigit() or not c_name:
+                    continue
                 is_top = bool(int(parts[2])) if parts[2].isdigit() else False
                 is_muted = bool(int(parts[3])) if parts[3].isdigit() else False
                 groups.append(GroupMetadata(
@@ -1529,12 +1536,12 @@ class IMGroupClient:
         return created_groups
 
     def get_group_server_id(self, group_name_or_id: str, match_mode: str = "exact") -> Optional[str]:
-        """根据群名称或会话 ID 获取服务端真实 group_id（支持 exact 精确匹配 / fuzzy 模糊匹配）。
+        """根据群名称或会话 ID 获取服务端真实存活 group_id（支持 exact 精确匹配 / fuzzy 模糊匹配）。
 
-        解析优先级：
-          1. 若输入已是服务端真实 group_id 或 conversation.conv_id，直接返回；
-          2. exact 模式：要求 group_name / conv_name 完全一致（同名多命中时拦截防误操作）；
-          3. fuzzy 模式：先尝试精确匹配，否则按名称包含匹配（命中多个时拦截防误操作）。
+        解析优先级（严格过滤已解散/已退出群，仅查真实存活群并按最近活跃倒序）：
+          1. 若输入已是服务端真实 group_id，直接返回；
+          2. exact 模式：要求存活群名完全一致（多同名存活群时打印全部 group_id 并拦截防误删）；
+          3. fuzzy 模式：在存活群中按名称包含匹配（优先完全同名，命中多个时默认选用最新活跃的 1 个并列出其余候选）。
         """
         query = (group_name_or_id or "").strip()
         if not query:
@@ -1548,11 +1555,61 @@ class IMGroupClient:
         if res and res[0]:
             return res[0].strip()
 
-        # 2. 按群名在 group_table 中检索
+        def _pick_from_rows(rows: List[Tuple[str, str]], source_label: str) -> Tuple[Optional[str], bool]:
+            """按 match_mode 从存活候选行中选择唯一目标，返回 (命中的ID, 是否已明确拦截)。"""
+            exact_hits = [r for r in rows if r[1] == query or r[0] == query]
+            if len(exact_hits) == 1:
+                return exact_hits[0][0], False
+            if len(exact_hits) > 1:
+                detail = "、".join(f"{r[1]}({r[0]})" for r in exact_hits[:6])
+                if mode == "exact":
+                    print(
+                        f"[{self.device_id}] ⚠️ {source_label}存在 {len(exact_hits)} 个完全同名的存活群聊【{query}】，"
+                        f"精确模式已拦截防误操作，请直接填 group_id：{detail}"
+                    )
+                    return None, True
+                chosen_id, chosen_name = exact_hits[0]
+                others = "、".join(f"{r[1]}({r[0]})" for r in exact_hits[1:5])
+                print(
+                    f"[{self.device_id}] 🔎 [模糊匹配] 命中 {len(exact_hits)} 个同名存活群【{query}】，"
+                    f"已默认选用最新活跃群: 【{chosen_name}】 ({chosen_id})；其余候选: {others}"
+                )
+                return chosen_id, False
+
+            if mode == "fuzzy" and rows:
+                chosen_id, chosen_name = rows[0]
+                if len(rows) == 1:
+                    print(
+                        f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中唯一存活群: "
+                        f"【{chosen_name}】 ({chosen_id})"
+                    )
+                else:
+                    others = "、".join(f"{r[1]}({r[0]})" for r in rows[1:5])
+                    print(
+                        f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中 {len(rows)} 个存活群，"
+                        f"已默认选用最新活跃群: 【{chosen_name}】 ({chosen_id})；其余候选: {others}"
+                    )
+                return chosen_id, False
+
+            return None, False
+
+        # 2. 按群名在 group_table 存活群中检索（严格过滤 group_status = 1 及非成员浏览缓存）
+        alive_gt_cond = (
+            "group_status = 1 AND group_name != '' AND group_name != 'default1' "
+            "AND (ext_bytes IS NULL OR hex(ext_bytes) NOT LIKE '%6001')"
+        )
         if mode == "fuzzy":
-            sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_name LIKE '%{safe_q}%' LIMIT 50;"
+            sql_gt = (
+                f"SELECT group_id, group_name FROM group_table "
+                f"WHERE {alive_gt_cond} AND group_name LIKE '%{safe_q}%' "
+                f"ORDER BY updated_time DESC, id DESC LIMIT 50;"
+            )
         else:
-            sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_name = '{safe_q}' LIMIT 50;"
+            sql_gt = (
+                f"SELECT group_id, group_name FROM group_table "
+                f"WHERE {alive_gt_cond} AND group_name = '{safe_q}' "
+                f"ORDER BY updated_time DESC, id DESC LIMIT 50;"
+            )
         gt_rows: List[Tuple[str, str]] = []
         seen_ids: Set[str] = set()
         for line in self._query_sqlite(sql_gt):
@@ -1563,27 +1620,30 @@ class IMGroupClient:
                     seen_ids.add(gid)
                     gt_rows.append((gid, gname))
 
-        exact_gt = [r for r in gt_rows if r[1] == query]
-        if len(exact_gt) == 1:
-            return exact_gt[0][0]
-        if len(exact_gt) > 1:
-            detail = "、".join(f"{r[1]}({r[0]})" for r in exact_gt[:5])
-            print(f"[{self.device_id}] ⚠️ 存在 {len(exact_gt)} 个完全同名的群聊【{query}】，为防误操作已拦截，请直接填 group_id：{detail}")
-            return None
-        if mode == "fuzzy":
-            if len(gt_rows) == 1:
-                print(f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中唯一群聊: 【{gt_rows[0][1]}】 (group_id: {gt_rows[0][0]})")
-                return gt_rows[0][0]
-            if len(gt_rows) > 1:
-                detail = "、".join(f"{r[1]}({r[0]})" for r in gt_rows[:5])
-                print(f"[{self.device_id}] ⚠️ 模糊匹配「{query}」命中 {len(gt_rows)} 个群聊，单群操作已拦截防误操作，请输入更完整群名或 group_id：{detail}")
-                return None
+        chosen_gt, blocked_gt = _pick_from_rows(gt_rows, "群组表")
+        if chosen_gt or blocked_gt:
+            return chosen_gt
 
-        # 3. 兜底从 conversation 表查找 conv_id
+        # 3. 兜底从 conversation 存活会话表查找 conv_id（排除已解散/被移除群）
+        conv_alive = (
+            "conv_type = 2 AND state = 1 AND status = 1 "
+            "AND conv_name != '' AND conv_name != 'default1' "
+            "AND last_msg_content NOT LIKE '%已解散该群聊%' "
+            "AND last_msg_content NOT LIKE '%移除群聊%' "
+            "AND last_msg_content NOT LIKE '%移出群%'"
+        )
         if mode == "fuzzy":
-            sql_conv = f"SELECT conv_id, conv_name FROM conversation WHERE conv_type = 2 AND conv_name LIKE '%{safe_q}%' LIMIT 50;"
+            sql_conv = (
+                f"SELECT conv_id, conv_name FROM conversation "
+                f"WHERE {conv_alive} AND conv_name LIKE '%{safe_q}%' "
+                f"ORDER BY last_msg_time DESC LIMIT 50;"
+            )
         else:
-            sql_conv = f"SELECT conv_id, conv_name FROM conversation WHERE conv_type = 2 AND (conv_name = '{safe_q}' OR conv_id = '{safe_q}') LIMIT 50;"
+            sql_conv = (
+                f"SELECT conv_id, conv_name FROM conversation "
+                f"WHERE {conv_alive} AND (conv_name = '{safe_q}' OR conv_id = '{safe_q}') "
+                f"ORDER BY last_msg_time DESC LIMIT 50;"
+            )
         conv_rows: List[Tuple[str, str]] = []
         seen_cids: Set[str] = set()
         for line in self._query_sqlite(sql_conv):
@@ -1594,22 +1654,8 @@ class IMGroupClient:
                     seen_cids.add(cid)
                     conv_rows.append((cid, cname))
 
-        exact_conv = [r for r in conv_rows if r[1] == query or r[0] == query]
-        if len(exact_conv) == 1:
-            return exact_conv[0][0]
-        if len(exact_conv) > 1:
-            detail = "、".join(f"{r[1]}({r[0]})" for r in exact_conv[:5])
-            print(f"[{self.device_id}] ⚠️ 会话表存在 {len(exact_conv)} 个同名群聊【{query}】，已拦截防误操作：{detail}")
-            return None
-        if mode == "fuzzy" and len(conv_rows) == 1:
-            print(f"[{self.device_id}] 🔎 [模糊匹配] 「{query}」命中唯一会话群聊: 【{conv_rows[0][1]}】 (conv_id: {conv_rows[0][0]})")
-            return conv_rows[0][0]
-        if mode == "fuzzy" and len(conv_rows) > 1:
-            detail = "、".join(f"{r[1]}({r[0]})" for r in conv_rows[:5])
-            print(f"[{self.device_id}] ⚠️ 模糊匹配「{query}」命中 {len(conv_rows)} 个会话群聊，已拦截防误操作：{detail}")
-            return None
-
-        return None
+        chosen_conv, _ = _pick_from_rows(conv_rows, "会话表")
+        return chosen_conv
 
     def find_friend_open_id(self, target_identifier: str) -> Optional[str]:
         """根据手机号、昵称、备注或 cust_id 智能检索目标好友的唯一 open_id (用于转让群主)."""
@@ -1685,12 +1731,9 @@ class IMGroupClient:
     ) -> List[GroupMetadata]:
         """按模糊匹配 / 精确匹配及可选起止序号范围对群列表进行过滤。
 
-        - exact（精确匹配）：
-          1) 群名完全等于 prefix；
-          2) 或群名严格为 `prefix + 纯数字序号` / `纯数字序号 + prefix` 且序号落在 [start_index, end_index] 内。
-        - fuzzy（模糊匹配）：
-          群名包含 prefix（不区分大小写）即命中；若提取到前缀/后缀序号且指定了起止区间，则按序号范围过滤；
-          不含纯数字序号的普通含关键词群在模糊模式下保留命中。
+        - exact（精确匹配）：群名必须与关键词完全一致（`gname == prefix`），不误命中带额外前后缀或数字序号的群；
+        - fuzzy（模糊匹配）：群名包含关键词（不区分大小写）即命中；若提取到紧邻关键词的数字序号且指定了起止区间，
+          则按 [start_index, end_index] 过滤；不含数字序号的普通含关键词群在模糊模式下同样保留命中。
         """
         kw = (prefix or "").strip()
         if not kw:
@@ -1704,75 +1747,93 @@ class IMGroupClient:
             if not gname:
                 continue
 
-            idx: Optional[int] = None
-            is_exact_match = False
+            if mode == "exact":
+                if gname == kw or g.chat_id == kw:
+                    filtered.append((0, g))
+                continue
 
-            if gname == kw:
-                is_exact_match = True
-            elif gname.startswith(kw):
+            if kw_lower not in gname.lower():
+                continue
+
+            idx: Optional[int] = None
+            if gname.lower().startswith(kw_lower):
                 suffix = gname[len(kw):].strip()
-                if suffix.isdigit():
-                    idx = int(suffix)
-                    is_exact_match = True
-                elif mode == "fuzzy":
-                    digits = ""
-                    for ch in suffix:
-                        if ch.isdigit():
-                            digits += ch
-                        else:
-                            break
-                    if digits:
-                        idx = int(digits)
-            elif gname.endswith(kw):
+                digits = ""
+                for ch in suffix:
+                    if ch.isdigit():
+                        digits += ch
+                    else:
+                        break
+                if digits:
+                    idx = int(digits)
+            elif gname.lower().endswith(kw_lower):
                 head = gname[:-len(kw)].strip()
                 if head.isdigit():
                     idx = int(head)
-                    is_exact_match = True
 
-            if mode == "exact":
-                if not is_exact_match:
+            if idx is not None:
+                if start_index is not None and idx < start_index:
                     continue
-                if idx is not None:
-                    if start_index is not None and idx < start_index:
-                        continue
-                    if end_index is not None and idx > end_index:
-                        continue
-                    filtered.append((idx, g))
-                else:
-                    # 完全等于 kw 的无序号群在 exact 模式下直接命中
-                    filtered.append((0, g))
+                if end_index is not None and idx > end_index:
+                    continue
+                filtered.append((idx, g))
             else:
-                if kw_lower not in gname.lower():
-                    continue
-                if idx is not None:
-                    if start_index is not None and idx < start_index:
-                        continue
-                    if end_index is not None and idx > end_index:
-                        continue
-                    filtered.append((idx, g))
-                else:
-                    filtered.append((0, g))
+                filtered.append((0, g))
 
         filtered.sort(key=lambda x: (x[0], x[1].name))
         return [item[1] for item in filtered]
 
     def _get_all_candidate_groups(self, limit: int = 500) -> List[GroupMetadata]:
-        """合并读取 group_table 群组表与 conversation 会话表，按真实群 ID 去重，保留同名多群完整列表。"""
-        merged: Dict[str, GroupMetadata] = {}
-        seen_names_from_gt: Set[str] = set()
+        """读取当前账号真实存活群聊（与 App 通讯录群列表口径严格一致）：
+        以 group_table (group_status=1) 为权威源并按最新创建倒序，
+        自动过滤非成员浏览缓存（ext_bytes 尾标 0x6001）与会话表已解散/被移除残留群；
+        仅当 group_table 为空时兜底读取 conversation 存活群。
+        """
+        dead_conv_ids: Set[str] = set()
+        sql_dead_conv = (
+            "SELECT conv_id FROM conversation "
+            "WHERE conv_type = 2 AND ("
+            "state != 1 OR status != 1 "
+            "OR last_msg_content LIKE '%已解散该群聊%' "
+            "OR last_msg_content LIKE '%移除群聊%' "
+            "OR last_msg_content LIKE '%移出群%'"
+            ");"
+        )
+        for line in self._query_sqlite(sql_dead_conv):
+            cid = line.strip()
+            if cid:
+                dead_conv_ids.add(cid)
 
-        sql_gt = f"SELECT group_id, group_name FROM group_table WHERE group_status = 1 AND group_name != '' AND group_name != 'default1' LIMIT {limit};"
+        # 同步将 group_table 中已标记失效/解散 (group_status != 1) 的群 ID 纳入死群集合，防会话表残留复活
+        for line in self._query_sqlite("SELECT group_id FROM group_table WHERE group_status != 1;"):
+            gid = line.strip()
+            if gid:
+                dead_conv_ids.add(gid)
+                num_id = SessionTargetManager._decode_open_id_to_chat_id(gid)
+                if num_id:
+                    dead_conv_ids.add(num_id)
+
+        merged: Dict[str, GroupMetadata] = {}
+        sql_gt = (
+            "SELECT group_id, group_name FROM group_table "
+            "WHERE group_status = 1 AND group_name != '' AND group_name != 'default1' "
+            "AND (ext_bytes IS NULL OR hex(ext_bytes) NOT LIKE '%6001') "
+            f"ORDER BY created_time DESC, id DESC LIMIT {limit};"
+        )
         for r in self._query_sqlite(sql_gt):
             p = r.split("|")
             if len(p) >= 2 and p[0].strip() and p[1].strip():
                 gid, gname = p[0].strip(), p[1].strip()
+                num_id = SessionTargetManager._decode_open_id_to_chat_id(gid)
+                if num_id and num_id in dead_conv_ids:
+                    continue
                 if gid not in merged:
                     merged[gid] = GroupMetadata(chat_id=gid, name=gname)
-                    seen_names_from_gt.add(gname)
 
-        for g in self.discover_groups(limit=limit):
-            if g.name and g.chat_id and g.chat_id not in merged and g.name not in seen_names_from_gt:
-                merged[g.chat_id] = g
+        if not merged:
+            for g in self.discover_groups(limit=limit):
+                if g.name and g.chat_id and g.chat_id not in dead_conv_ids and g.chat_id not in merged:
+                    merged[g.chat_id] = g
 
         return list(merged.values())
 
@@ -2328,8 +2389,10 @@ if __name__ == "__main__":
             try:
                 payload = json.loads(Path(q_args.task_json).read_text(encoding="utf-8"))
                 sys.exit(_run_group_cli_task(payload))
-            except (KeyboardInterrupt, SystemExit):
+            except KeyboardInterrupt:
                 sys.exit(0)
+            except SystemExit:
+                raise
             except Exception as exc:
                 print(f"❌ [群拓扑任务异常] {exc}", flush=True)
                 sys.exit(1)

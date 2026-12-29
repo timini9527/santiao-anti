@@ -42,7 +42,7 @@ import sys
 import tempfile
 import time
 import zipfile
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
@@ -56,10 +56,45 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+def _resolve_writable_root() -> Path:
+    """解析可写工作区目录：macOS DMG 只读卷或 /Applications 只读 .app 内自动回落至 ~/SantiaoAutoTest。"""
+    try:
+        resolved = PROJECT_ROOT.resolve()
+        resolved_posix = resolved.as_posix()
+        if sys.platform == "darwin" and (
+            resolved_posix.startswith("/Volumes/")
+            or ".app/Contents/Resources" in resolved_posix
+        ):
+            raise PermissionError("macOS 只读应用包目录")
+        probe_dir = resolved / "logs"
+        probe_dir.mkdir(parents=True, exist_ok=True)
+        probe_file = probe_dir / ".gadget_write_probe"
+        probe_file.write_text("ok", encoding="utf-8")
+        probe_file.unlink()
+        return resolved
+    except Exception:
+        fallback = Path.home() / "SantiaoAutoTest"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CACHE_DIR = PROJECT_ROOT / "logs" / "frida_cache"
+WRITABLE_ROOT = _resolve_writable_root()
+CACHE_DIR = WRITABLE_ROOT / "logs" / "frida_cache"
 DEFAULT_PACKAGE = "com.santiaotalk.im"
 DEFAULT_GADGET_PORT = 27042
+
+_METRICS_LINE_PREFIX = "__IM_METRICS__"
+_DISCOVER_LINE_PREFIX = "__IM_DISCOVER__"
+_SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
+
+
+def _emit_structured_event(prefix: str, payload: Dict[str, Any]) -> None:
+    """向标准输出发射结构化 JSON 协议行（纯 ASCII 编码传输，免疫 Windows 管道编码异常）。"""
+    try:
+        print(f"{prefix}{json.dumps(payload, ensure_ascii=True)}", flush=True)
+    except Exception as exc:
+        print(f"⚠️ [协议事件发射异常] {prefix}: {exc}", file=sys.stderr, flush=True)
 
 # 优先选择 IM 启动阶段必定被加载的公共原生库（按命中优先级排序）
 PREFERRED_HOST_SO_CANDIDATES: Tuple[str, ...] = (
@@ -207,6 +242,9 @@ def _find_android_build_tool(tool_base: str) -> Optional[str]:
         os.environ.get("ANDROID_SDK_ROOT", ""),
         os.path.expanduser("~/AppData/Local/Android/Sdk"),
         os.path.expanduser("~/Library/Android/sdk"),
+        "/opt/homebrew/share/android-sdk",
+        "/opt/homebrew/share/android-commandlinetools",
+        "/usr/local/share/android-sdk",
         "D:/data/Android/android-sdk",
     ]
     for root in sdk_roots:
@@ -223,12 +261,24 @@ def _find_keytool() -> Optional[str]:
     found = shutil.which("keytool")
     if found:
         return found
+    bin_name = "keytool.exe" if sys.platform == "win32" else "keytool"
+    candidates: List[str] = []
     for env_k in ("JAVA_HOME", "JDK_HOME"):
         jh = os.environ.get(env_k, "").strip()
         if jh:
-            cand = os.path.join(jh, "bin", "keytool.exe" if sys.platform == "win32" else "keytool")
-            if os.path.isfile(cand):
-                return cand
+            candidates.append(os.path.join(jh, "bin", bin_name))
+    # 兼容软件「一键装环境」落盘的绿色 JDK 目录
+    candidates.append(os.path.expanduser(os.path.join("~", ".local", "jdk", "bin", bin_name)))
+    if sys.platform == "darwin":
+        for pat in (
+            "/opt/homebrew/opt/openjdk*/bin/keytool",
+            "/usr/local/opt/openjdk*/bin/keytool",
+            "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin/keytool",
+        ):
+            candidates.extend(sorted(glob.glob(pat), reverse=True))
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand
     return None
 
 
@@ -500,7 +550,7 @@ def patch_apk_with_gadget(
         if align_res.returncode != 0 or not aligned_apk.is_file():
             raise RuntimeError(f"zipalign 失败: {align_res.stderr or align_res.stdout}")
 
-        # 4. apksigner V1/V2/V3 签名
+        # 4. apksigner V1/V2/V3/V4 签名
         output_apk.parent.mkdir(parents=True, exist_ok=True)
         sign_cmd = [
             apksigner, "sign",
@@ -1018,7 +1068,341 @@ rpc.exports = {
     return result
 
 
+def _list_online_adb_devices() -> List[str]:
+    """扫描当前 ADB 实时在线设备（真机优先、模拟器其次）。"""
+    try:
+        res = subprocess.run(
+            ["adb", "devices"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return []
+        devs: List[str] = []
+        for line in (res.stdout or "").splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] == "device":
+                devs.append(parts[0])
+        return sorted(devs, key=lambda d: (d.startswith("emulator-") or d.startswith("127.0.0.1:"), d))
+    except Exception:
+        return []
+
+
+def _probe_device_env_state(device_id: str, package: str = DEFAULT_PACKAGE) -> Dict[str, Any]:
+    """轻量探测单台 Android 真机的系统版本、是否安装目标包、是否 debuggable 及当前环境。"""
+    info: Dict[str, Any] = {
+        "device_id": device_id,
+        "online": True,
+        "installed": False,
+        "debuggable": False,
+        "current_env": "",
+        "android_release": "",
+    }
+    try:
+        rel = subprocess.run(
+            ["adb", "-s", device_id, "shell", "getprop", "ro.build.version.release"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=3,
+        )
+        if rel.returncode == 0:
+            info["android_release"] = (rel.stdout or "").strip()
+    except Exception:
+        pass
+
+    try:
+        pm = subprocess.run(
+            ["adb", "-s", device_id, "shell", f"pm list packages {package}"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=4,
+        )
+        if pm.returncode == 0 and package in (pm.stdout or ""):
+            info["installed"] = True
+    except Exception:
+        pass
+
+    if info["installed"]:
+        try:
+            ra = subprocess.run(
+                ["adb", "-s", device_id, "shell", f"run-as {package} cat shared_prefs/{ENV_PREFS_FILENAME} 2>/dev/null || run-as {package} id"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=4,
+            )
+            out = ra.stdout or ""
+            if "uid=" in out or "<map>" in out:
+                info["debuggable"] = True
+            m = re.search(r'<string\s+name="name">([^<]+)</string>', out)
+            if m:
+                info["current_env"] = m.group(1).strip()
+            elif info["debuggable"]:
+                info["current_env"] = "default(development)"
+        except Exception:
+            pass
+    return info
+
+
+def _discover_gadget_snapshot_json(package: str = DEFAULT_PACKAGE) -> Dict[str, Any]:
+    """生成桌面端注包与切环境工具所需的实时在线设备与环境快照。"""
+    online = _list_online_adb_devices()
+    devices_info = [_probe_device_env_state(dev, package=package) for dev in online]
+    installed = [d["device_id"] for d in devices_info if d.get("installed")]
+    return {
+        "online_devices": online,
+        "installed_devices": installed,
+        "discovery_device": installed[0] if installed else (online[0] if online else ""),
+        "devices": devices_info,
+        "package_name": package,
+        "local_frida": _detect_local_frida_version(),
+    }
+
+
+def _install_patched_apk(
+    device_id: str,
+    apk_path: Path,
+    package: str,
+    uninstall_first: bool = False,
+) -> Tuple[bool, str]:
+    """将重签名 APK 安装至目标设备，支持首次切签名自动卸载原包。"""
+    if uninstall_first:
+        print(f"🗑️ 正在卸载设备 {device_id} 上的原签名应用 {package} ...", flush=True)
+        subprocess.run(
+            ["adb", "-s", device_id, "uninstall", package],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
+        )
+    print(f"📲 正在安装重签包至设备 {device_id}: {apk_path.name} ...", flush=True)
+    cmd = ["adb", "-s", device_id, "install", str(apk_path)] if uninstall_first else ["adb", "-s", device_id, "install", "-r", str(apk_path)]
+    inst = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=120)
+    out_msg = (inst.stderr or inst.stdout or "").strip()
+    if inst.returncode == 0 and "Success" in (inst.stdout or "Success"):
+        print("✅ 安装成功！请打开三条 IM 并登录，随后即可直连发消息压测或批量建群。", flush=True)
+        return True, "安装成功"
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out_msg:
+        print(
+            "⚠️ 覆盖安装失败（原包与重签包签名证书不一致）：请勾选【首次切签名时先卸载原包】后重试。",
+            flush=True,
+        )
+        return False, "签名不一致，请先卸载原包"
+    print(f"❌ 安装失败: {out_msg}", flush=True)
+    return False, out_msg[:120] or "安装失败"
+
+
+def _run_gadget_cli_task(task_cfg: Dict[str, Any]) -> int:
+    """消费桌面端下发的 JSON 配置执行一键切环境 / Gadget 体检 / 注包重签任务，并输出结构化战报。"""
+    action = str(task_cfg.get("action") or "switch_env").strip().lower()
+    device_id = str(task_cfg.get("device_id") or "").strip()
+    package = str(task_cfg.get("package") or DEFAULT_PACKAGE).strip() or DEFAULT_PACKAGE
+    target_env = str(task_cfg.get("target_env") or "official").strip().lower()
+    apk_path_raw = str(task_cfg.get("apk_path") or "").strip()
+    abi = str(task_cfg.get("abi") or "arm64-v8a").strip() or "arm64-v8a"
+    target_so = str(task_cfg.get("target_so") or "").strip()
+    gadget_port = max(1024, min(65535, int(task_cfg.get("port") or DEFAULT_GADGET_PORT)))
+    output_dir_raw = str(task_cfg.get("output_dir") or "").strip()
+    auto_install = bool(task_cfg.get("auto_install", False))
+    uninstall_first = bool(task_cfg.get("uninstall_first", False))
+
+    online = _list_online_adb_devices()
+    if not device_id and (action != "patch_local_apk" or auto_install):
+        device_id = online[0] if online else ""
+    if not device_id and (action != "patch_local_apk" or auto_install):
+        print("❌ 未检测到在线 Android 设备，请确认已开启 USB 调试并连接电脑。", flush=True)
+        return 1
+
+    started_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    t0 = time.time()
+    out_dir = Path(output_dir_raw).resolve() if output_dir_raw else (WRITABLE_ROOT / "outputs" / "gadget_apks")
+    rows: List[List[Any]] = []
+    columns = ["检查/执行项", "目标", "详情", "状态"]
+    status = "passed"
+    headline = ""
+    summary_output_dir = ""
+    succ_cnt = 0
+    total_cnt = 1
+
+    try:
+        if action == "switch_env":
+            res = switch_environment_via_gadget(
+                device_id=device_id,
+                env_name=target_env,
+                package=package,
+                gadget_port=gadget_port,
+                restart_app=True,
+            )
+            enum_name = str(res.get("enum_name") or target_env.upper())
+            mode_used = str(res.get("mode") or "gadget")
+            api_url = str(res.get("api_base_url") or res.get("config") or "-")
+            socket_host = str(res.get("socket_host") or "-")
+            rows = [
+                ["环境写入与持久化", f"{device_id} ({package})", f"{enum_name} (通道: {mode_used})", "通过"],
+                ["业务 API 地址", enum_name, api_url, "通过"],
+                ["长连接 Socket", enum_name, socket_host, "通过"],
+            ]
+            succ_cnt = 1
+            total_cnt = 1
+            headline = f"环境切换成功：{device_id} 已持久化切换至 {enum_name} 并重启生效"
+
+        elif action == "check_gadget":
+            info = diagnose_gadget_on_device(
+                device_id=device_id,
+                package=package,
+                gadget_port=gadget_port,
+            )
+            step1 = bool(info.get("gadget_attached"))
+            step2 = bool(info.get("js_ping_ok"))
+            step3 = bool(info.get("java_perform_ok"))
+            total_cnt = 3
+            succ_cnt = int(step1) + int(step2) + int(step3)
+            rows = [
+                ["[1/3] Frida Gadget TCP 附着", f"{device_id}:{gadget_port}", f"Android {info.get('android_release') or '未知'} (API {info.get('android_sdk') or '?'})", "通过" if step1 else "失败"],
+                ["[2/3] 纯 JS RPC 连通性", f"Frida {info.get('local_frida')}", str(info.get("ping") or "-"), "通过" if step2 else "失败"],
+                ["[3/3] Java.perform 兼容性", package, str(info.get("java") or info.get("java_error") or "-"), "通过" if step3 else "失败"],
+            ]
+            if succ_cnt == 3:
+                status = "passed"
+                headline = f"Gadget 体检通过 (3/3)：{device_id} 可直接用于免 Root 协议压测与批量建群"
+            elif succ_cnt > 0:
+                status = "partial"
+                headline = f"Gadget 体检部分通过 ({succ_cnt}/3)：请查看下方 Java.perform 诊断建议"
+            else:
+                status = "failed"
+                headline = "Gadget 体检失败 (0/3)：请确认已安装注包版 APK 且处于前台"
+
+        elif action in ("patch_from_device", "patch_local_apk"):
+            out_dir.mkdir(parents=True, exist_ok=True)
+            summary_output_dir = str(out_dir)
+            if action == "patch_from_device":
+                input_apk = pull_apk_from_device(device_id, package, out_dir)
+                rows.append(["拉取设备原包", device_id, input_apk.name, "通过"])
+            else:
+                if not apk_path_raw or not Path(apk_path_raw).is_file():
+                    raise FileNotFoundError(f"未找到本地 APK 文件: {apk_path_raw}")
+                input_apk = Path(apk_path_raw).resolve()
+                rows.append(["读取本地 APK", input_apk.name, f"{input_apk.stat().st_size / (1024 * 1024):.1f} MB", "通过"])
+
+            clean_stem = input_apk.stem.removesuffix("_gadget_signed")
+            output_apk = out_dir / f"{clean_stem}_gadget_signed.apk"
+            if output_apk.resolve() == input_apk.resolve():
+                output_apk = out_dir / f"{clean_stem}_gadget_upgraded.apk"
+            final_apk = patch_apk_with_gadget(
+                input_apk=input_apk,
+                output_apk=output_apk,
+                abi=abi,
+                target_so_name=target_so,
+                gadget_port=gadget_port,
+            )
+            rows.append(["注入 Gadget 并重签名", f"{abi} / :{gadget_port}", str(final_apk), "通过"])
+            total_cnt = 2
+            succ_cnt = 2
+
+            if auto_install and device_id:
+                total_cnt += 1
+                inst_ok, inst_msg = _install_patched_apk(
+                    device_id=device_id,
+                    apk_path=final_apk,
+                    package=package,
+                    uninstall_first=uninstall_first,
+                )
+                rows.append(["自动安装至真机", device_id, inst_msg, "通过" if inst_ok else "失败"])
+                if inst_ok:
+                    succ_cnt += 1
+                else:
+                    status = "partial"
+            headline = (
+                f"注包重签完成：{final_apk.name}" + ("（已安装至设备）" if auto_install and status == "passed" else "")
+                if status == "passed"
+                else f"注包成功但自动安装失败：{final_apk.name}，可手动安装或勾选先卸载原包重试"
+            )
+        else:
+            print(f"❌ 不支持的操作类型: {action}", flush=True)
+            return 2
+    except Exception as exc:
+        status = "failed"
+        headline = f"执行失败：{exc}"
+        rows.append(["任务异常", device_id or apk_path_raw or "-", str(exc), "失败"])
+        print(f"❌ [注包与切环境异常] {exc}", flush=True)
+
+    elapsed = max(0.01, time.time() - t0)
+    fail_cnt = max(0, total_cnt - succ_cnt)
+    _emit_structured_event(_METRICS_LINE_PREFIX, {
+        "ready_devices": 1 if device_id in online else 0,
+        "total_devices": max(1, len(online)),
+        "completed": total_cnt,
+        "total": total_cnt,
+        "success": succ_cnt,
+        "fail": fail_cnt,
+        "retried": 0,
+        "tps": round(succ_cnt / elapsed, 2),
+        "inflight": 0,
+        "round": 1,
+        "elapsed": round(elapsed, 2),
+    })
+    _emit_structured_event(_SUMMARY_LINE_PREFIX, {
+        "tool_id": "apk_gadget",
+        "tool_name": "APK 注包与切环境",
+        "status": status,
+        "headline": headline,
+        "started_at": started_at,
+        "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "duration_seconds": round(elapsed, 2),
+        "output_dir": summary_output_dir,
+        "metrics": [
+            {"label": "执行动作", "value": action},
+            {"label": "通过 / 总项", "value": f"{succ_cnt} / {total_cnt}"},
+            {"label": "本机 Frida", "value": _detect_local_frida_version()},
+            {"label": "总耗时", "value": f"{elapsed:.2f}s"},
+        ],
+        "columns": columns,
+        "rows": rows,
+        "tps_series": [],
+        "config_snapshot": {
+            "action": action,
+            "device_id": device_id,
+            "package": package,
+            "target_env": target_env,
+        },
+    })
+    return 0 if status != "failed" else 1
+
+
 def main() -> None:
+    # 桌面端结构化 CLI 快捷入口（--discover-json / --task-json）
+    if "--discover-json" in sys.argv or "--task-json" in sys.argv:
+        q_parser = argparse.ArgumentParser(description="三条 IM APK 注包与切环境引擎 (桌面端模式)")
+        q_parser.add_argument("--discover-json", action="store_true")
+        q_parser.add_argument("--discover-out", type=str, default="")
+        q_parser.add_argument("--package", type=str, default=DEFAULT_PACKAGE)
+        q_parser.add_argument("--task-json", type=str, default="")
+        q_args, _ = q_parser.parse_known_args()
+        if q_args.discover_json:
+            snap = _discover_gadget_snapshot_json(package=q_args.package)
+            if q_args.discover_out:
+                try:
+                    Path(q_args.discover_out).write_text(json.dumps(snap, ensure_ascii=True), encoding="utf-8")
+                except Exception:
+                    pass
+            _emit_structured_event(_DISCOVER_LINE_PREFIX, snap)
+            sys.exit(0)
+        if q_args.task_json:
+            try:
+                payload = json.loads(Path(q_args.task_json).read_text(encoding="utf-8"))
+                sys.exit(_run_gadget_cli_task(payload))
+            except KeyboardInterrupt:
+                sys.exit(0)
+            except SystemExit:
+                raise
+            except Exception as exc:
+                print(f"❌ [注包与切环境异常] {exc}", flush=True)
+                sys.exit(1)
+
     parser = argparse.ArgumentParser(description="三条 IM 免 Root 真机 Frida Gadget 一键 APK 注入与切环境工具")
     parser.add_argument("apk", nargs="?", default="", help="待注入的本地 APK 文件路径（不填则配合 --from-device 自动拉取）")
     parser.add_argument("--from-device", type=str, default="", help="直接从在线 Android 设备拉取已安装 APK (填 UDID)")
@@ -1068,7 +1452,7 @@ def main() -> None:
         )
         return
 
-    out_dir = PROJECT_ROOT / "outputs" / "gadget_apks"
+    out_dir = WRITABLE_ROOT / "outputs" / "gadget_apks"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.from_device:

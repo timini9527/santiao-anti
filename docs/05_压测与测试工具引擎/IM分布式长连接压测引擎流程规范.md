@@ -180,22 +180,25 @@ sequenceDiagram
     - **推荐 Debug 母包（`developmentDebug`）**：自带 `android:debuggable="true"` 与 `com.bm.santiaotalk.environment.DebugEnvironment` 切环境模块，注包后**一包通吃测试/灰度/正式三套环境**，且支持免 Root `run-as` 实时读库与数据库导出；
     - **Release 单环境包**：编译时已裁剪 `DebugEnvironment` 且关闭 `debuggable="false"`，无法使用 `--switch-env` 动态切环境，也无法通过 `run-as` 读取本地数据库；若必须测 Release 包，需按测试/灰度/正式分别拿对应环境 Release APK 单独注包安装。
     ```powershell
-    # 1. 从真机拉取原签名 Debug 包并注入与本机同版本的 Frida Gadget（确认输出 "Debug 可切环境包"）
+    # 1. 提取真机原签名 Debug 包（或指定本地 Debug APK）并注入与本机同版本的 Frida Gadget（确认输出 "Debug 可切环境包"）
     python tools/patch_apk_frida_gadget.py --from-device <UDID>
-
+    # 若已有本地 Debug APK 文件，也可直接离线注包重签名：
+    python tools/patch_apk_frida_gadget.py <本地Debug包.apk> -o outputs\gadget_apks\<输出重签包.apk>
+    
     # 2. 首次切换签名：卸载原签名包，安装刚生成的 Gadget 注入包
     adb -s <UDID> uninstall com.santiaotalk.im
     adb -s <UDID> install outputs\gadget_apks\com.santiaotalk.im_<UDID>_orig_gadget_signed.apk
-
-    # 3. 免 Root 切换并持久化业务环境（重签名后不再用手机端切换器，走 run-as 0.2s 直写 santiao_environment.xml）
+    
+    # 3. 免 Root 切换并持久化业务环境（重签名后不再用手机端切换器，走 run-as 0.2s 直写 santiao_environment.xml 并自动拉起 App）
     python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env dev       # 测试服
     python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env gray      # 灰度服
     python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env official  # 正式服
-
+    python tools/patch_apk_frida_gadget.py --device <UDID> --switch-env store     # 商店服
+    
     # 4. 原地升级已注包 APK 内的 Gadget 版本并无损覆盖安装（保留环境配置与登录态）
     python tools/patch_apk_frida_gadget.py outputs\gadget_apks\<旧包>.apk -o outputs\gadget_apks\<新包>.apk
     adb -s <UDID> install -r outputs\gadget_apks\<新包>.apk
-
+    
     # 5. 诊断真机 Android 版本、Gadget 连通性与 Java.perform 兼容性（3/3 全绿即就绪）
     python tools/patch_apk_frida_gadget.py --device <UDID> --check-gadget
     ```
@@ -317,14 +320,14 @@ flowchart LR
   ```powershell
   # 1. 切换 adbd 为 root 身份（模拟器重启后会退回 shell 身份，必须先提权）
   adb -s emulator-5562 root
-
+  
   # 2. 清理可能以 shell 权限残留占端口的旧进程，再以 root 身份后台拉起
   adb -s emulator-5562 shell "killall -9 frida-server 2>/dev/null"
   adb -s emulator-5562 shell "nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &"
-
+  
   # 若设备不支持 adb root 而需通过 su 提权，改用：
   adb -s <设备号> shell "su -c 'killall -9 frida-server 2>/dev/null; nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'"
-
+  
   # 3. 核查进程状态（确认 frida-server 第一列属主为 root，而非 shell）
   adb -s emulator-5562 shell "ps -Af | grep -E 'frida|santiaotalk'"
   ```

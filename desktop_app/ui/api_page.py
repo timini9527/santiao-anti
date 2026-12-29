@@ -227,6 +227,7 @@ class StressHistoryCard(QFrame):
         "im_send": ("#1d4ed8", "#eff6ff", "#bfdbfe"),
         "im_group": ("#6d28d9", "#f5f3ff", "#ddd6fe"),
         "im_db_export": ("#0369a1", "#f0f9ff", "#bae6fd"),
+        "apk_gadget": ("#047857", "#ecfdf5", "#a7f3d0"),
     }
 
     _STATUS_STYLE: Dict[str, Tuple[str, str, str, str]] = {
@@ -253,7 +254,7 @@ class StressHistoryCard(QFrame):
 
         self.chk_select = QCheckBox()
         self.chk_select.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_select.setToolTip("勾选此条参与基线对比或批量删除")
+        self.chk_select.setToolTip("勾选此条参与基线对比")
         self.chk_select.stateChanged.connect(lambda _s: self.check_changed.emit())
         row1.addWidget(self.chk_select)
 
@@ -712,6 +713,7 @@ class ApiPage(QWidget):
         head_row.addStretch()
 
         self.btn_save_params = QPushButton("保存配置")
+        self.btn_save_params.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_save_params.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save_params.setFixedHeight(27)
         self.btn_save_params.setToolTip("立即将当前所有工具的参数配置持久化保存到本地，下次启动自动恢复")
@@ -725,6 +727,7 @@ class ApiPage(QWidget):
         head_row.addWidget(self.btn_save_params)
 
         self.btn_discover = QPushButton("探测设备与会话")
+        self.btn_discover.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_discover.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_discover.setFixedHeight(27)
         apply_lucide_icon(self.btn_discover, "scan_search.svg", "#1d4ed8", 13)
@@ -1134,7 +1137,8 @@ class ApiPage(QWidget):
         self._hist_btn_default_qss = (
             "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
             "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; min-height: 26px; } "
-            "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; }"
+            "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; } "
+            "QPushButton:disabled { background-color: #f8fafc; color: #cbd5e1; border-color: #f1f5f9; }"
         )
         self._hist_btn_primary_qss = (
             "QPushButton { background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb; "
@@ -1143,7 +1147,8 @@ class ApiPage(QWidget):
         )
         self.btn_hist_refresh = QPushButton("刷新")
         self.btn_hist_compare = QPushButton("基线对比 (0/2)")
-        self.btn_hist_delete = QPushButton("删除选中")
+        self.btn_hist_delete = QPushButton("全部删除")
+        self.btn_hist_delete.setToolTip("一键清空全部历史战报记录")
         apply_lucide_icon(self.btn_hist_refresh, "refresh.svg", "#475569", 12)
         apply_lucide_icon(self.btn_hist_compare, "list_checks.svg", "#2563eb", 13)
         apply_lucide_icon(self.btn_hist_delete, "trash_2.svg", "#dc2626", 12)
@@ -1154,7 +1159,7 @@ class ApiPage(QWidget):
 
         self.btn_hist_refresh.clicked.connect(self._refresh_history_table)
         self.btn_hist_compare.clicked.connect(self._compare_selected_history)
-        self.btn_hist_delete.clicked.connect(self._delete_selected_history)
+        self.btn_hist_delete.clicked.connect(self._delete_all_history)
 
         self.lbl_hist_count = QLabel("共 0 条 · 点击卡片回放详情")
         self.lbl_hist_count.setStyleSheet("color: #94a3b8; font-size: 11px;")
@@ -1607,6 +1612,13 @@ class ApiPage(QWidget):
         else:
             val, sub, color = panel.on_discover_result(snap)
             self.kpi_devices.set_metric(val, sub, color)
+            # 一次探测作用于整个压测与造数板块，自动同步在线设备至其余全部工具面板
+            for idx, other_panel in enumerate(self._tool_panels):
+                if idx != panel_idx:
+                    try:
+                        other_panel.sync_shared_devices(snap)
+                    except Exception:
+                        pass
 
         if self._discover_process is not None:
             self._discover_process.deleteLater()
@@ -1629,13 +1641,14 @@ class ApiPage(QWidget):
         task_cfg = panel.build_task_config()
         if task_cfg is None:
             return
-        # macOS 只读卷/无权限应用目录下自动将默认导库输出指向可写工作区
+        # macOS 只读卷/无权限应用目录下自动将默认导库/注包输出指向可写工作区
         if (
-            panel.tool_id == "im_db_export"
+            panel.tool_id in ("im_db_export", "apk_gadget")
             and not str(task_cfg.get("output_dir") or "").strip()
             and os.path.abspath(_WRITABLE_ROOT) != os.path.abspath(self._get_workspace_root())
         ):
-            task_cfg["output_dir"] = os.path.join(_WRITABLE_ROOT, "local_databases")
+            sub_dir = "local_databases" if panel.tool_id == "im_db_export" else os.path.join("outputs", "gadget_apks")
+            task_cfg["output_dir"] = os.path.join(_WRITABLE_ROOT, sub_dir)
         self._save_persisted_state()
 
         self._cleanup_temp_task_file()
@@ -1664,7 +1677,7 @@ class ApiPage(QWidget):
         self._set_running_ui(True)
         self._switch_right_tab(0)
 
-        unit_map = {"im_group": "群/秒", "im_db_export": "MB/s"}
+        unit_map = {"im_group": "群/秒", "im_db_export": "MB/s", "apk_gadget": "项/秒"}
         unit = unit_map.get(panel.tool_id, "msg/s")
         self.tps_chart.reset(unit=unit, title=f"{panel.tool_short_label} · 实时吞吐走势")
 
@@ -1758,7 +1771,7 @@ class ApiPage(QWidget):
 
         tool_idx = self._running_tool_index if self._running_tool_index is not None else self._active_tool_index
         cur_tid = self._tool_panels[tool_idx].tool_id
-        rate_unit = {"im_group": "群/秒", "im_db_export": "MB/s"}.get(cur_tid, "msg/s")
+        rate_unit = {"im_group": "群/秒", "im_db_export": "MB/s", "apk_gadget": "项/秒"}.get(cur_tid, "msg/s")
 
         self.kpi_devices.set_metric(
             f"{ready}/{total_dev} 就绪",
@@ -1851,7 +1864,7 @@ class ApiPage(QWidget):
                 lbl_v.setText("-")
 
         tool_id = str(summary.get("tool_id") or "")
-        unit = "群/秒" if tool_id == "im_group" else "msg/s"
+        unit = {"im_group": "群/秒", "im_db_export": "MB/s", "apk_gadget": "项/秒"}.get(tool_id, "msg/s")
         tps_series = summary.get("tps_series") or []
         if tps_series:
             self.tps_chart.set_series(
@@ -1976,6 +1989,7 @@ class ApiPage(QWidget):
             self._history_cards.append(card)
 
         self._sync_history_selection_state()
+        self.btn_hist_delete.setEnabled(count > 0)
         self.lbl_hist_count.setText(f"共 {count} 条 · 点击卡片回放详情")
 
     def _on_history_card_replayed(self, record: Dict[str, Any]) -> None:
@@ -2013,18 +2027,27 @@ class ApiPage(QWidget):
         diff_text = compare_records(older_rec, newer_rec)
         show_app_message(self, "info", "历史战报基线对比", diff_text)
 
-    def _delete_selected_history(self) -> None:
-        checked = self._get_checked_history_indices()
-        if not checked:
-            show_app_message(self, "warning", "未勾选记录", "请先勾选要删除的历史战报卡片。")
+    def _delete_all_history(self) -> None:
+        all_records = list_stress_records(self._reports_dir, limit=10000)
+        if not all_records:
+            show_app_message(self, "info", "暂无记录", "当前没有可清空的历史战报记录。")
+            return
+        total = len(all_records)
+        if not show_app_message(
+            self,
+            "warning_confirm",
+            "确认全部删除",
+            f"确定要一键清空全部 {total} 条历史战报记录吗？此操作不可恢复。",
+            ["确认清空", "取消"],
+        ):
             return
         deleted = 0
-        for idx in checked:
-            rec_id = str(self._history_records[idx].get("record_id") or "")
+        for rec in all_records:
+            rec_id = str(rec.get("record_id") or "")
             if rec_id and delete_stress_record(self._reports_dir, rec_id):
                 deleted += 1
         self._refresh_history_table()
-        self._append_log(f"🗑️ 已删除 {deleted} 条历史战报。")
+        self._append_log(f"🗑️ 已一键清空全部 {deleted} 条历史战报。")
 
     # ------------------------------------------------------------------
     # 日志操作与资源清理

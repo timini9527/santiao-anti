@@ -871,54 +871,202 @@ def create_console_header(
 _TRACKED_POPUP_COMBOS: "weakref.WeakSet[QComboBox]" = weakref.WeakSet()
 _TRACKED_POPUP_MENUS: "weakref.WeakSet[QMenu]" = weakref.WeakSet()
 _POPUP_APP_GUARD_INSTALLED: bool = False
+_POPUP_APP_DISMISS_FILTER: Optional["_GlobalPopupDismissFilter"] = None
 
 
-def _on_app_state_changed_dismiss_popups(state: Qt.ApplicationState) -> None:
-    """应用失焦/切换到其他软件时立即收起所有展开的下拉框与浮层菜单，杜绝弹窗浮在其他软件顶部。"""
-    if state == Qt.ApplicationState.ApplicationActive:
-        return
+def _dismiss_all_open_popups(exclude_widget: Optional[QWidget] = None) -> None:
+    """安全收起当前所有处于可见状态的下拉框与浮层菜单（仅操作真正展开的实例，杜绝空调用扰动隐藏控件）。"""
     for combo in list(_TRACKED_POPUP_COMBOS):
         try:
             view = combo.view()
-            if view is not None and view.isVisible():
-                combo.hidePopup()
+            popup = view.window() if view is not None else None
+            if popup is None or not popup.isVisible():
+                continue
+            if exclude_widget is not None:
+                if (
+                    exclude_widget is combo
+                    or combo.isAncestorOf(exclude_widget)
+                    or exclude_widget is popup
+                    or popup.isAncestorOf(exclude_widget)
+                ):
+                    continue
+            guard = getattr(combo, "_santiao_popup_guard", None)
+            if guard is not None:
+                guard.reset_intent()
+            combo.hidePopup()
         except RuntimeError:
             pass
     for menu in list(_TRACKED_POPUP_MENUS):
         try:
-            if menu.isVisible():
-                menu.close()
+            if not menu.isVisible():
+                continue
+            if exclude_widget is not None and (exclude_widget is menu or menu.isAncestorOf(exclude_widget)):
+                continue
+            menu.close()
         except RuntimeError:
             pass
 
 
+def _on_app_state_changed_dismiss_popups(state: Qt.ApplicationState) -> None:
+    """应用失焦/切换到其他软件时立即收起所有展开的下拉框与浮层菜单，杜绝弹窗浮在其他软件顶部。"""
+    if state != Qt.ApplicationState.ApplicationActive:
+        _dismiss_all_open_popups()
+
+
+class _GlobalPopupDismissFilter(QObject):
+    """全局低开销事件过滤器：点击外部按钮/控件或应用失活时立刻收起残留浮层。"""
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        try:
+            etype = event.type()
+            if etype == QEvent.Type.ApplicationDeactivate:
+                _dismiss_all_open_popups()
+            elif etype == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget):
+                _dismiss_all_open_popups(exclude_widget=watched)
+        except RuntimeError:
+            pass
+        return False
+
+
 def _ensure_popup_app_guard() -> None:
-    """为全局 QApplication 注册一次失焦收起监听，兼容全部窗口切换与多屏点击场景。"""
-    global _POPUP_APP_GUARD_INSTALLED
+    """为全局 QApplication 注册一次失焦与外部点击收起监听，兼容全部窗口切换与多屏点击场景。"""
+    global _POPUP_APP_GUARD_INSTALLED, _POPUP_APP_DISMISS_FILTER
     if _POPUP_APP_GUARD_INSTALLED:
         return
     app = QApplication.instance()
     if app is not None:
         app.applicationStateChanged.connect(_on_app_state_changed_dismiss_popups)
+        _POPUP_APP_DISMISS_FILTER = _GlobalPopupDismissFilter(app)
+        app.installEventFilter(_POPUP_APP_DISMISS_FILTER)
         _POPUP_APP_GUARD_INSTALLED = True
 
 
-class _ComboPopupDeactivateFilter(QObject):
-    """监听下拉框浮层失焦事件，窗口切换或应用失活时立刻隐藏下拉层。"""
+_COMBO_GUARD_EVENTS = frozenset((
+    QEvent.Type.MouseButtonPress,
+    QEvent.Type.KeyPress,
+    QEvent.Type.Show,
+    QEvent.Type.Hide,
+    QEvent.Type.WindowDeactivate,
+    QEvent.Type.ApplicationDeactivate,
+))
+
+
+class _ComboPopupGuard(QObject):
+    """QComboBox 浮层双态守卫：
+    1. 仅放行真实鼠标点击或显式键盘展开触发的下拉展示，彻底拦截点击其他按钮、焦点漂移或 Windows 透明浮层重排引发的误弹；
+    2. 浮层失活/隐藏时立即归零展开许可并收起，杜绝残留在其他软件顶部。
+    """
 
     def __init__(self, combo: QComboBox, parent: Optional[QObject] = None) -> None:
-        super().__init__(parent)
+        super().__init__(parent or combo)
         self._combo_ref = weakref.ref(combo)
+        self._allow_until: float = 0.0
+        self._suppressing: bool = False
+
+    def reset_intent(self) -> None:
+        self._allow_until = 0.0
+
+    def _grant_intent(self, duration_sec: float = 0.5) -> None:
+        self._allow_until = time.monotonic() + duration_sec
+
+    def _is_intent_valid(self) -> bool:
+        return time.monotonic() <= self._allow_until
+
+    def _safe_hide_popup(self) -> None:
+        combo = self._combo_ref()
+        if combo is None:
+            return
+        try:
+            combo.hidePopup()
+        except RuntimeError:
+            pass
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() in (QEvent.Type.WindowDeactivate, QEvent.Type.ApplicationDeactivate):
-            combo = self._combo_ref()
-            if combo is not None:
-                try:
-                    combo.hidePopup()
-                except RuntimeError:
-                    pass
-        return super().eventFilter(watched, event)
+        etype = event.type()
+        if etype not in _COMBO_GUARD_EVENTS:
+            return False
+
+        combo = self._combo_ref()
+        if combo is None:
+            return False
+
+        try:
+            # 1. 监听下拉框本体与内嵌输入框：仅真实左键点击下拉框或显式键盘展开快捷键才授权弹出
+            if watched == combo:
+                if etype == QEvent.Type.MouseButtonPress:
+                    if (
+                        getattr(event, "button", None)
+                        and event.button() == Qt.MouseButton.LeftButton
+                        and combo.isEnabled()
+                        and combo.isVisible()
+                    ):
+                        self._grant_intent(0.6)
+                elif etype == QEvent.Type.KeyPress:
+                    key = getattr(event, "key", lambda: 0)()
+                    mods = getattr(event, "modifiers", lambda: Qt.KeyboardModifier.NoModifier)()
+                    is_alt_arrow = bool(mods & Qt.KeyboardModifier.AltModifier) and key in (
+                        Qt.Key.Key_Down,
+                        Qt.Key.Key_Up,
+                    )
+                    if combo.isEnabled() and (
+                        key in (Qt.Key.Key_Space, Qt.Key.Key_F4, Qt.Key.Key_Select) or is_alt_arrow
+                    ):
+                        self._grant_intent(0.6)
+                return False
+
+            if combo.isEditable() and watched == combo.lineEdit():
+                if etype == QEvent.Type.KeyPress:
+                    key = getattr(event, "key", lambda: 0)()
+                    mods = getattr(event, "modifiers", lambda: Qt.KeyboardModifier.NoModifier)()
+                    is_alt_arrow = bool(mods & Qt.KeyboardModifier.AltModifier) and key in (
+                        Qt.Key.Key_Down,
+                        Qt.Key.Key_Up,
+                    )
+                    if combo.isEnabled() and (key == Qt.Key.Key_F4 or is_alt_arrow):
+                        self._grant_intent(0.6)
+                return False
+
+            # 2. 监听下拉浮层容器（动态取 C++ 容器对象，避免 PyQt6 临时 Python 包装被回收导致 weakref 失效）
+            view = combo.view()
+            popup = view.window() if view is not None else None
+            if popup is not None and watched == popup:
+                if etype == QEvent.Type.Show:
+                    app = QApplication.instance()
+                    app_active = (app is None) or (app.applicationState() == Qt.ApplicationState.ApplicationActive)
+                    if (
+                        not self._is_intent_valid()
+                        or not combo.isEnabled()
+                        or not combo.isVisible()
+                        or not app_active
+                    ):
+                        self._allow_until = 0.0
+                        if not self._suppressing:
+                            self._suppressing = True
+                            try:
+                                event.ignore()
+                                combo.hidePopup()
+                                popup.hide()
+                                QTimer.singleShot(0, self._safe_hide_popup)
+                            except RuntimeError:
+                                pass
+                            finally:
+                                self._suppressing = False
+                        return True
+                elif etype == QEvent.Type.Hide:
+                    self._allow_until = 0.0
+                elif etype in (QEvent.Type.WindowDeactivate, QEvent.Type.ApplicationDeactivate):
+                    self._allow_until = 0.0
+                    if popup.isVisible() and not self._suppressing:
+                        self._suppressing = True
+                        try:
+                            combo.hidePopup()
+                        except RuntimeError:
+                            pass
+                        finally:
+                            self._suppressing = False
+        except RuntimeError:
+            return False
+        return False
 
 
 class _ComboPopupItemDelegate(QStyledItemDelegate):
@@ -941,7 +1089,7 @@ def apply_translucent_combo_popup(
     selected_bg: str = "#dbeafe",
     font_size: int = 12,
 ) -> None:
-    """为 QComboBox 统一应用无黑角纯白圆角卡片浮层，杜绝行高坍塌重叠与底色透出串字"""
+    """为 QComboBox 统一应用无黑角纯白圆角卡片浮层，杜绝行高坍塌重叠、点击其他按钮误弹与切屏置顶残留"""
     list_view = QListView(combo)
     list_view.setFrameShape(QListView.Shape.NoFrame)
     list_view.setMouseTracking(True)
@@ -951,7 +1099,7 @@ def apply_translucent_combo_popup(
     combo.setView(list_view)
 
     popup = list_view.window()
-    if popup is not None:
+    if popup is not None and popup != combo.window():
         popup.setWindowFlags(
             Qt.WindowType.Popup
             | Qt.WindowType.FramelessWindowHint
@@ -959,9 +1107,12 @@ def apply_translucent_combo_popup(
         )
         popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         popup.setStyleSheet("background: transparent; border: none;")
-        deactivate_filter = _ComboPopupDeactivateFilter(combo, parent=popup)
-        popup.installEventFilter(deactivate_filter)
-        setattr(popup, "_santiao_deactivate_filter", deactivate_filter)
+        guard = _ComboPopupGuard(combo, parent=combo)
+        combo.installEventFilter(guard)
+        popup.installEventFilter(guard)
+        if combo.isEditable() and combo.lineEdit() is not None:
+            combo.lineEdit().installEventFilter(guard)
+        setattr(combo, "_santiao_popup_guard", guard)
 
     _ensure_popup_app_guard()
     _TRACKED_POPUP_COMBOS.add(combo)

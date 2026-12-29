@@ -2264,6 +2264,7 @@ class SessionTargetManager:
                 f"WHERE conv_type=2 AND state=1 AND status=1 "
                 f"AND conv_name != '' AND conv_name != 'default1' "
                 f"AND last_msg_content NOT LIKE '%已解散该群聊%' "
+                f"AND last_msg_content NOT LIKE '%移除群聊%' "
                 f"AND last_msg_content NOT LIKE '%移出群%' "
                 f"AND {conv_filter} "
                 f"ORDER BY {conv_order} LIMIT {max_groups}"
@@ -3221,8 +3222,10 @@ if __name__ == "__main__":
             task_payload = json.loads(Path(cli_args.task_json).read_text(encoding="utf-8"))
             exit_code = asyncio.run(_run_cli_task(task_payload))
             sys.exit(exit_code)
-        except (KeyboardInterrupt, SystemExit):
+        except KeyboardInterrupt:
             sys.exit(0)
+        except SystemExit:
+            raise
         except Exception as exc:
             print(f"❌ [任务执行异常] {exc}", flush=True)
             sys.exit(1)

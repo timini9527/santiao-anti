@@ -80,7 +80,9 @@ def form_input_qss() -> str:
         "QComboBox:disabled { padding: 2px 8px; } "
         "QComboBox:disabled::drop-down { width: 0px; background: transparent; border-left: none; } "
         "QComboBox:disabled::down-arrow { image: none; width: 0px; height: 0px; } "
-        "QComboBox:disabled QLineEdit { color: #94a3b8; }"
+        "QComboBox:disabled QLineEdit { color: #94a3b8; } "
+        "QCheckBox:disabled { color: #a1aebf; } "
+        "QCheckBox::indicator:disabled { background: #f1f5f9; border: 1px solid #dbe4ee; border-radius: 3px; }"
     )
 
 
@@ -201,6 +203,67 @@ class BaseStressToolPanel(QWidget):
         """消费探测 JSON 结果，返回首张 KPI 卡 (主值, 副文本, 颜色HEX)。"""
         online = snap.get("online_devices") or []
         return f"{len(online)} 台在线", ", ".join(online[:3]) or "无在线设备", "#059669" if online else "#dc2626"
+
+    def _apply_shared_device_list(self, snap: Dict[str, Any]) -> List[str]:
+        """将任意工具探测到的实时在线设备快照同步到当前面板的 combo_device，免切换工具重复刷新。"""
+        online_list: List[str] = [str(d).strip() for d in (snap.get("online_devices") or []) if str(d).strip()]
+        raw_devices = [
+            info for info in (snap.get("devices") or [])
+            if isinstance(info, dict) and str(info.get("device_id") or "").strip() and info.get("online", True)
+        ]
+        seen_ids = {str(info.get("device_id")).strip() for info in raw_devices}
+        for dev_id in online_list:
+            if dev_id not in seen_ids:
+                raw_devices.append({"device_id": dev_id, "online": True})
+                seen_ids.add(dev_id)
+
+        combo = getattr(self, "combo_device", None)
+        if not isinstance(combo, QComboBox):
+            return online_list
+
+        prev_raw = combo.currentData() or combo.currentText().strip()
+        prev_dev = str(prev_raw).split()[0] if prev_raw else ""
+        discovery_dev = str(snap.get("discovery_device") or "").strip()
+        installed = [str(d).strip() for d in (snap.get("installed_devices") or []) if str(d).strip()]
+        online_set = set(online_list) or seen_ids
+
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for info in raw_devices:
+                dev_id = str(info.get("device_id", "")).strip()
+                if not dev_id:
+                    continue
+                user_name = str(info.get("sender_name") or "").strip()
+                cur_env = str(info.get("current_env") or "").strip()
+                android_rel = str(info.get("android_release") or "").strip()
+                if user_name:
+                    label = f"{dev_id} ({user_name} · 在线)"
+                elif cur_env or android_rel:
+                    meta_parts = [p for p in (f"Android {android_rel}" if android_rel else "", f"环境: {cur_env}" if cur_env else "") if p]
+                    label = f"{dev_id} ({' · '.join(meta_parts)})"
+                elif "installed" in info:
+                    tag = "已安装目标包" if info.get("installed") else "未安装目标包"
+                    label = f"{dev_id} ({tag})"
+                else:
+                    label = f"{dev_id} (在线)"
+                combo.addItem(label, dev_id)
+
+            if not raw_devices:
+                if combo.isEditable():
+                    combo.setEditText("")
+            else:
+                fallback_dev = discovery_dev or (installed[0] if installed else str(raw_devices[0].get("device_id", "")))
+                preferred_dev = prev_dev if (prev_dev and prev_dev in online_set) else fallback_dev
+                matched_idx = combo.findData(preferred_dev)
+                combo.setCurrentIndex(matched_idx if matched_idx >= 0 else 0)
+        finally:
+            combo.blockSignals(False)
+        return online_list
+
+    def sync_shared_devices(self, snap: Dict[str, Any]) -> None:
+        """接收同板块其他工具的探测快照并同步在线设备列表（子类可按需更新提示文案）。"""
+        self._apply_shared_device_list(snap)
 
     def build_task_config(self) -> Optional[Dict[str, Any]]:
         """校验界面输入并返回任务 JSON 字典；校验不通过返回 None。"""
@@ -1020,6 +1083,17 @@ class ImSendToolPanel(BaseStressToolPanel):
             "#059669" if online_list else "#dc2626",
         )
 
+    def sync_shared_devices(self, snap: Dict[str, Any]) -> None:
+        online_list = self._apply_shared_device_list(snap)
+        cur_txt = self.lbl_target_preview.text()
+        if not cur_txt or cur_txt.startswith(("提示：", "已同步")):
+            if online_list:
+                self.lbl_target_preview.setText(
+                    f"已同步 {len(online_list)} 台在线设备 ({', '.join(online_list[:3])})，可直接开始发送"
+                )
+            else:
+                self.lbl_target_preview.setText("已同步探测结果：当前无在线 ADB 设备")
+
     def build_task_config(self) -> Optional[Dict[str, Any]]:
         if self._target_source == "manual" and not self.edit_manual_id.text().strip():
             show_app_message(self, "warning", "缺少发送目标", "手动指定目标模式下，请输入目标群名称/好友昵称，或 19 位数字 ID。")
@@ -1098,14 +1172,14 @@ class ImGroupToolPanel(BaseStressToolPanel):
     )
 
     _MODE_ITEMS: Tuple[Tuple[str, str], ...] = (
-        ("batch_single", "单机批量递增建群 (batch_single)"),
-        ("single", "单机创建单个群聊 (single)"),
+        ("single", "单群创建 (single)"),
+        ("single_transfer", "单群转让群主 (single_transfer)"),
+        ("single_quit", "单群退出群聊 (single_quit)"),
+        ("single_disband", "单群解散群聊 (single_disband)"),
+        ("batch_single", "批量递增建群 (batch_single)"),
         ("batch_transfer", "批量转让群主 (batch_transfer)"),
         ("batch_quit", "批量退出群聊 (batch_quit)"),
         ("batch_disband", "批量解散群聊 (batch_disband)"),
-        ("single_transfer", "单群转让群主 (single_transfer)"),
-        ("single_quit", "单群退出 (single_quit)"),
-        ("single_disband", "单群解散 (single_disband)"),
     )
 
     def __init__(
@@ -1181,8 +1255,8 @@ class ImGroupToolPanel(BaseStressToolPanel):
         mm_row.addWidget(self.lbl_match_mode)
         self.combo_match_mode = QComboBox()
         self.combo_match_mode.setFixedHeight(32)
-        self.combo_match_mode.addItem("模糊匹配 (群名包含关键词)", "fuzzy")
-        self.combo_match_mode.addItem("精确匹配 (群名完全一致 / 严格前缀序号)", "exact")
+        self.combo_match_mode.addItem("模糊匹配 (包含关键词)", "fuzzy")
+        self.combo_match_mode.addItem("精确匹配 (名称完全一致)", "exact")
         _configure_compact_combo(self.combo_match_mode, font_size=12)
         mm_row.addWidget(self.combo_match_mode, stretch=1)
         s2.addLayout(mm_row)
@@ -1612,6 +1686,17 @@ class ImGroupToolPanel(BaseStressToolPanel):
             "#059669" if online_list else "#dc2626",
         )
 
+    def sync_shared_devices(self, snap: Dict[str, Any]) -> None:
+        online_list = self._apply_shared_device_list(snap)
+        cur_txt = self.lbl_group_preview.text()
+        if not cur_txt or cur_txt.startswith(("提示：", "已同步")):
+            if online_list:
+                self.lbl_group_preview.setText(
+                    f"已同步 {len(online_list)} 台在线设备 ({', '.join(online_list[:3])})，可直接执行群拓扑任务"
+                )
+            else:
+                self.lbl_group_preview.setText("已同步探测结果：当前无在线 ADB 设备")
+
     def build_task_config(self) -> Optional[Dict[str, Any]]:
         mode = str(self.combo_mode.currentData() or "batch_single")
         raw_dev = self.combo_device.currentData() or self.combo_device.currentText().strip()
@@ -1647,9 +1732,13 @@ class ImGroupToolPanel(BaseStressToolPanel):
         }
 
     def format_start_banner(self, task_cfg: Dict[str, Any]) -> str:
+        mode = str(task_cfg.get("mode") or "")
+        is_single = mode in ("single", "single_transfer", "single_quit", "single_disband")
+        target_label = f"单群: {task_cfg.get('target_group_name')}" if is_single else f"前缀/关键词: {task_cfg.get('group_prefix')}"
+        mm_txt = "精确匹配" if str(task_cfg.get("match_mode") or "").lower() == "exact" else "模糊匹配"
         return (
-            f"\n🚀 启动协议群拓扑治理 | 模式: {task_cfg.get('mode')} | "
-            f"设备: {task_cfg.get('device_id') or '集群'} | 前缀/群名: {task_cfg.get('group_prefix') or task_cfg.get('target_group_name')}"
+            f"\n🚀 启动协议群拓扑治理 | 模式: {mode} | "
+            f"设备: {task_cfg.get('device_id') or '自动在线设备'} | {target_label} | 匹配: {mm_txt}"
         )
 
 
@@ -1870,6 +1959,17 @@ class ImDbExportToolPanel(BaseStressToolPanel):
             "#059669" if installed else "#dc2626",
         )
 
+    def sync_shared_devices(self, snap: Dict[str, Any]) -> None:
+        online_list = self._apply_shared_device_list(snap)
+        cur_txt = self.lbl_db_preview.text()
+        if not cur_txt or cur_txt.startswith(("提示：", "已同步")):
+            if online_list:
+                self.lbl_db_preview.setText(
+                    f"已同步 {len(online_list)} 台在线设备 ({', '.join(online_list[:3])})，可直接导出数据库"
+                )
+            else:
+                self.lbl_db_preview.setText("已同步探测结果：当前无在线 ADB 设备")
+
     def build_task_config(self) -> Optional[Dict[str, Any]]:
         pkg = self.edit_package.text().strip()
         if not pkg:
@@ -1893,9 +1993,498 @@ class ImDbExportToolPanel(BaseStressToolPanel):
         return f"\n🚀 启动本地 SQLite 数据库穿透导出 | 范围: {scope_txt} | 包名: {task_cfg.get('package_name')}"
 
 
+# ======================================================================
+# 插件 4：免 Root APK 注包重签、一键切环境与 Frida Gadget 体检
+# ======================================================================
+class ApkGadgetToolPanel(BaseStressToolPanel):
+    """Android 真机免 Root Frida Gadget 注包重签、环境切换与通道体检面板。"""
+
+    tool_id = "apk_gadget"
+    tool_name = "APK 注包与切环境"
+    tool_short_label = "APK 注包与切环境"
+    tool_category = "设备与包管理"
+    tool_icon = "smartphone.svg"
+    tool_desc = "免 Root 真机 Frida Gadget 一键注包重签、切换测试/灰度/正式/商店环境与通道体检"
+    script_rel_path = os.path.join("tools", "patch_apk_frida_gadget.py")
+    start_button_text = "执行包治理任务"
+    discover_button_text = "探测设备与环境"
+    kpi_titles = (
+        "在线 Android 设备",
+        "处理速率",
+        "执行进度 (通过/总项)",
+        "当前阶段 / 运行耗时",
+    )
+
+    _ACTION_ITEMS: Tuple[Tuple[str, str], ...] = (
+        ("patch_from_device", "1. 从真机提取并注包重签 (patch_from_device)"),
+        ("patch_local_apk", "2. 本地 APK 注包重签 (patch_local_apk)"),
+        ("switch_env", "3. 一键切换业务环境 (switch_env)"),
+        ("check_gadget", "4. Frida Gadget 通道体检 (check_gadget)"),
+    )
+
+    _ENV_ITEMS: Tuple[Tuple[str, str], ...] = (
+        ("dev", "测试服 (dev · 27.155.82.46)"),
+        ("gray", "灰度服 (gray · api.3tai.vip)"),
+        ("official", "正式服 (official · gateway.3ts.xin)"),
+        ("store", "商店服 (store · gateway.3ts.xin)"),
+    )
+
+    def __init__(
+        self,
+        workspace_root_getter: Callable[[], str],
+        log_callback: Callable[[str], None],
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(workspace_root_getter, log_callback, parent)
+        self._init_ui()
+        self._bind_auto_persist()
+
+    def _init_ui(self) -> None:
+        form = QVBoxLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(10)
+        form.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        # ---- 区块 1：操作模式与目标设备 ----
+        sec1 = make_section_box("1. 操作类型与目标设备")
+        s1 = sec1.layout()
+
+        r1 = QHBoxLayout()
+        r1.setSpacing(8)
+        lbl_act = QLabel("操作类型")
+        lbl_act.setFixedWidth(64)
+        lbl_act.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        r1.addWidget(lbl_act)
+        self.combo_action = QComboBox()
+        self.combo_action.setFixedHeight(32)
+        for key, title in self._ACTION_ITEMS:
+            self.combo_action.addItem(title, key)
+        sw_idx = self.combo_action.findData("switch_env")
+        if sw_idx >= 0:
+            self.combo_action.setCurrentIndex(sw_idx)
+        _configure_compact_combo(self.combo_action, font_size=12)
+        self.combo_action.currentIndexChanged.connect(self._sync_action_fields)
+        r1.addWidget(self.combo_action, stretch=1)
+        s1.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        r2.setSpacing(8)
+        self.lbl_gadget_device = QLabel("目标设备")
+        self.lbl_gadget_device.setFixedWidth(64)
+        self.lbl_gadget_device.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        r2.addWidget(self.lbl_gadget_device)
+        self.combo_device = QComboBox()
+        self.combo_device.setEditable(True)
+        self.combo_device.setFixedHeight(32)
+        if self.combo_device.lineEdit() is not None:
+            self.combo_device.lineEdit().setPlaceholderText("待探测在线设备（留空自动选用首台在线设备）")
+        _configure_compact_combo(self.combo_device, font_size=12)
+        r2.addWidget(self.combo_device, stretch=1)
+        s1.addLayout(r2)
+
+        self.lbl_gadget_preview = QLabel("提示：点击右上角【探测设备与环境】可查看设备 Android 版本、是否 Debug 包与当前业务环境")
+        self.lbl_gadget_preview.setWordWrap(True)
+        self.lbl_gadget_preview.setStyleSheet(
+            "color: #64748b; font-size: 11px; background: #f8fafc; "
+            "border: 1px solid #e2e8f0; border-radius: 5px; padding: 5px 8px;"
+        )
+        s1.addWidget(self.lbl_gadget_preview)
+        form.addWidget(sec1)
+
+        # ---- 区块 2：环境切换 / 注包重签参数 ----
+        sec2 = make_section_box("2. 环境与注包参数配置")
+        s2 = sec2.layout()
+
+        env_row = QHBoxLayout()
+        env_row.setSpacing(8)
+        self.lbl_target_env = QLabel("目标环境")
+        self.lbl_target_env.setFixedWidth(64)
+        self.lbl_target_env.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        env_row.addWidget(self.lbl_target_env)
+        self.combo_target_env = QComboBox()
+        self.combo_target_env.setFixedHeight(32)
+        for key, title in self._ENV_ITEMS:
+            self.combo_target_env.addItem(title, key)
+        self.combo_target_env.setCurrentIndex(2)  # 默认正式服
+        _configure_compact_combo(self.combo_target_env, font_size=12)
+        env_row.addWidget(self.combo_target_env, stretch=1)
+        s2.addLayout(env_row)
+
+        apk_row = QHBoxLayout()
+        apk_row.setSpacing(8)
+        self.lbl_apk_path = QLabel("本地 APK")
+        self.lbl_apk_path.setFixedWidth(64)
+        self.lbl_apk_path.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        apk_row.addWidget(self.lbl_apk_path)
+        self.edit_apk_path = QLineEdit("")
+        self.edit_apk_path.setFixedHeight(32)
+        self.edit_apk_path.setPlaceholderText("选择本地 Debug APK 文件进行无损注包与重签名")
+        apk_row.addWidget(self.edit_apk_path, stretch=1)
+        self.btn_browse_apk = QPushButton("选择 APK")
+        self.btn_browse_apk.setFixedHeight(32)
+        self.btn_browse_apk.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(self.btn_browse_apk, "file.svg", "#475569", 13)
+        self.btn_browse_apk.setStyleSheet(
+            "QPushButton { background: #ffffff; color: #334155; border: 1px solid #cbd5e1; "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; } "
+            "QPushButton:hover { background: #f1f5f9; } "
+            "QPushButton:disabled { background: #f8fafc; color: #94a3b8; border: 1px dashed #dbe4ee; }"
+        )
+        self.btn_browse_apk.clicked.connect(self._browse_apk_file)
+        apk_row.addWidget(self.btn_browse_apk)
+        s2.addLayout(apk_row)
+
+        out_row = QHBoxLayout()
+        out_row.setSpacing(8)
+        self.lbl_out_dir = QLabel("输出目录")
+        self.lbl_out_dir.setFixedWidth(64)
+        self.lbl_out_dir.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        out_row.addWidget(self.lbl_out_dir)
+        self.edit_output_dir = QLineEdit("")
+        self.edit_output_dir.setFixedHeight(32)
+        self.edit_output_dir.setPlaceholderText("留空默认保存至 outputs/gadget_apks/")
+        out_row.addWidget(self.edit_output_dir, stretch=1)
+        self.btn_browse_out = QPushButton("选择目录")
+        self.btn_browse_out.setFixedHeight(32)
+        self.btn_browse_out.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(self.btn_browse_out, "file.svg", "#475569", 13)
+        self.btn_browse_out.setStyleSheet(
+            "QPushButton { background: #ffffff; color: #334155; border: 1px solid #cbd5e1; "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; } "
+            "QPushButton:hover { background: #f1f5f9; } "
+            "QPushButton:disabled { background: #f8fafc; color: #94a3b8; border: 1px dashed #dbe4ee; }"
+        )
+        self.btn_browse_out.clicked.connect(self._browse_output_dir)
+        out_row.addWidget(self.btn_browse_out)
+        s2.addLayout(out_row)
+
+        chk_row = QHBoxLayout()
+        chk_row.setSpacing(14)
+        self.chk_auto_install = QCheckBox("注包完成后自动安装到目标设备")
+        self.chk_auto_install.setChecked(True)
+        self.chk_auto_install.setStyleSheet(
+            "QCheckBox { color: #334155; font-size: 11.5px; } "
+            "QCheckBox:disabled { color: #a1aebf; }"
+        )
+        self.chk_auto_install.toggled.connect(self._sync_action_fields)
+        chk_row.addWidget(self.chk_auto_install)
+
+        self.chk_uninstall_first = QCheckBox("首次切签名先卸载原包")
+        self.chk_uninstall_first.setToolTip("首次从官方原签名切换为本地调试签名时勾选，避免 INSTALL_FAILED_UPDATE_INCOMPATIBLE")
+        self.chk_uninstall_first.setChecked(False)
+        self.chk_uninstall_first.setStyleSheet(
+            "QCheckBox { color: #334155; font-size: 11.5px; } "
+            "QCheckBox:disabled { color: #a1aebf; }"
+        )
+        chk_row.addWidget(self.chk_uninstall_first)
+        chk_row.addStretch()
+        s2.addLayout(chk_row)
+
+        form.addWidget(sec2)
+
+        # ---- 区块 3：底层高级参数（默认折叠，日常三条 IM 无需修改） ----
+        self.btn_toggle_adv = QPushButton("展开高级参数 (包名 / ABI / 宿主 .so / 端口)")
+        self.btn_toggle_adv.setCursor(Qt.CursorShape.PointingHandCursor)
+        apply_lucide_icon(self.btn_toggle_adv, "chevron_right.svg", "#475569", 13)
+        self.btn_toggle_adv.setStyleSheet(
+            "QPushButton { text-align: left; background: #ffffff; color: #475569; "
+            "border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 700; } "
+            "QPushButton:hover { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }"
+        )
+        self.btn_toggle_adv.clicked.connect(self._toggle_advanced_panel)
+        form.addWidget(self.btn_toggle_adv)
+
+        self.adv_panel = QFrame()
+        self.adv_panel.setObjectName("apiAdvPanel")
+        self.adv_panel.setStyleSheet(
+            "QFrame#apiAdvPanel { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }"
+        )
+        adv_layout = QVBoxLayout(self.adv_panel)
+        adv_layout.setContentsMargins(10, 8, 10, 8)
+        adv_layout.setSpacing(8)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(8)
+
+        self.lbl_pkg = QLabel("应用包名")
+        self.lbl_pkg.setFixedWidth(64)
+        self.lbl_pkg.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        grid.addWidget(self.lbl_pkg, 0, 0)
+        self.edit_package = QLineEdit("com.santiaotalk.im")
+        self.edit_package.setFixedHeight(32)
+        _compact_grid_input(self.edit_package, 64)
+        grid.addWidget(self.edit_package, 0, 1)
+
+        self.lbl_abi = QLabel("目标 ABI")
+        self.lbl_abi.setFixedWidth(56)
+        self.lbl_abi.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        grid.addWidget(self.lbl_abi, 0, 2)
+        self.combo_abi = QComboBox()
+        self.combo_abi.setFixedHeight(32)
+        for abi_val in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+            self.combo_abi.addItem(abi_val, abi_val)
+        _configure_compact_combo(self.combo_abi, font_size=12)
+        grid.addWidget(self.combo_abi, 0, 3)
+
+        self.lbl_target_so = QLabel("宿主 .so")
+        self.lbl_target_so.setFixedWidth(64)
+        self.lbl_target_so.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        grid.addWidget(self.lbl_target_so, 1, 0)
+        self.edit_target_so = QLineEdit("")
+        self.edit_target_so.setFixedHeight(32)
+        self.edit_target_so.setPlaceholderText("留空自动选 libmmkv.so")
+        _compact_grid_input(self.edit_target_so, 64)
+        grid.addWidget(self.edit_target_so, 1, 1)
+
+        self.lbl_port = QLabel("监听端口")
+        self.lbl_port.setFixedWidth(56)
+        self.lbl_port.setStyleSheet("color: #334155; font-size: 12px; font-weight: 700;")
+        grid.addWidget(self.lbl_port, 1, 2)
+        self.spin_port = QSpinBox()
+        self.spin_port.setRange(1024, 65535)
+        self.spin_port.setValue(27042)
+        self.spin_port.setToolTip("默认 27042，需与压测/建群引擎保持一致，非必要勿改")
+        self.spin_port.setFixedHeight(32)
+        _compact_grid_input(self.spin_port, 64)
+        grid.addWidget(self.spin_port, 1, 3)
+
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        adv_layout.addLayout(grid)
+
+        self.adv_panel.setVisible(False)
+        form.addWidget(self.adv_panel)
+        self._sync_action_fields()
+
+    def _toggle_advanced_panel(self) -> None:
+        visible = not self.adv_panel.isVisible()
+        self.adv_panel.setVisible(visible)
+        self.btn_toggle_adv.setText(
+            "收起高级参数 (包名 / ABI / 宿主 .so / 端口)"
+            if visible
+            else "展开高级参数 (包名 / ABI / 宿主 .so / 端口)"
+        )
+        apply_lucide_icon(
+            self.btn_toggle_adv,
+            "chevron_down.svg" if visible else "chevron_right.svg",
+            "#2563eb" if visible else "#475569",
+            13,
+        )
+
+    def _default_gadget_dir(self) -> str:
+        """优先定位存在的可写 gadget_apks 目录（兼容 macOS 只读 .app 回落至 ~/SantiaoAutoTest）。"""
+        root_dir = self._get_workspace_root()
+        for cand in (
+            os.path.join(root_dir, "outputs", "gadget_apks"),
+            os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "outputs", "gadget_apks"),
+            root_dir,
+        ):
+            if cand and os.path.isdir(cand):
+                return cand
+        return os.path.expanduser("~")
+
+    def _browse_apk_file(self) -> None:
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择本地 Android APK 文件",
+            self._default_gadget_dir(),
+            "Android 安装包 (*.apk);;所有文件 (*)",
+        )
+        if chosen:
+            self.edit_apk_path.setText(chosen)
+
+    def _browse_output_dir(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "选择注包重签输出目录",
+            self._default_gadget_dir(),
+        )
+        if chosen:
+            self.edit_output_dir.setText(chosen)
+
+    def _sync_action_fields(self) -> None:
+        action = str(self.combo_action.currentData() or "switch_env")
+        is_switch = action == "switch_env"
+        is_patch = action in ("patch_from_device", "patch_local_apk")
+        is_local_apk = action == "patch_local_apk"
+        need_device = (not is_local_apk) or self.chk_auto_install.isChecked()
+
+        field_states: Tuple[Tuple[QWidget, Optional[QLabel], bool], ...] = (
+            (self.combo_device, self.lbl_gadget_device, need_device),
+            (self.combo_target_env, self.lbl_target_env, is_switch),
+            (self.edit_apk_path, self.lbl_apk_path, is_local_apk),
+            (self.btn_browse_apk, None, is_local_apk),
+            (self.edit_package, self.lbl_pkg, True),
+            (self.combo_abi, self.lbl_abi, is_patch),
+            (self.edit_target_so, self.lbl_target_so, is_patch),
+            (self.spin_port, self.lbl_port, True),
+            (self.edit_output_dir, self.lbl_out_dir, is_patch),
+            (self.btn_browse_out, None, is_patch),
+            (self.chk_auto_install, None, is_patch),
+            (self.chk_uninstall_first, None, is_patch and self.chk_auto_install.isChecked()),
+        )
+        for widget, label, enabled in field_states:
+            widget.setEnabled(enabled)
+            if label is not None:
+                label.setStyleSheet(
+                    "color: #334155; font-size: 12px; font-weight: 700;"
+                    if enabled
+                    else "color: #a1aebf; font-size: 12px; font-weight: 500;"
+                )
+
+    def reset_to_config(self) -> str:
+        """恢复为 APK 注包与切环境默认参数。"""
+        sw_idx = self.combo_action.findData("switch_env")
+        self.combo_action.setCurrentIndex(sw_idx if sw_idx >= 0 else 0)
+        self.combo_target_env.setCurrentIndex(2)
+        self.edit_apk_path.clear()
+        self.edit_package.setText("com.santiaotalk.im")
+        self.combo_abi.setCurrentIndex(0)
+        self.edit_target_so.clear()
+        self.spin_port.setValue(27042)
+        self.edit_output_dir.clear()
+        self.chk_auto_install.setChecked(True)
+        self.chk_uninstall_first.setChecked(False)
+        self._sync_action_fields()
+        return "已重置为 APK 注包与切环境默认参数 (com.santiaotalk.im · 27042)"
+
+    def export_state(self) -> Dict[str, Any]:
+        return {
+            "action": str(self.combo_action.currentData() or "switch_env"),
+            "target_env": str(self.combo_target_env.currentData() or "official"),
+            "apk_path": self.edit_apk_path.text(),
+            "package": self.edit_package.text(),
+            "abi": str(self.combo_abi.currentData() or "arm64-v8a"),
+            "target_so": self.edit_target_so.text(),
+            "port": int(self.spin_port.value()),
+            "output_dir": self.edit_output_dir.text(),
+            "auto_install": self.chk_auto_install.isChecked(),
+            "uninstall_first": self.chk_uninstall_first.isChecked(),
+        }
+
+    def import_state(self, state: Dict[str, Any]) -> None:
+        if not isinstance(state, dict) or not state:
+            return
+        if "action" in state:
+            idx = self.combo_action.findData(str(state["action"]))
+            if idx >= 0:
+                self.combo_action.setCurrentIndex(idx)
+        if "target_env" in state:
+            idx = self.combo_target_env.findData(str(state["target_env"]))
+            if idx >= 0:
+                self.combo_target_env.setCurrentIndex(idx)
+        if "abi" in state:
+            idx = self.combo_abi.findData(str(state["abi"]))
+            if idx >= 0:
+                self.combo_abi.setCurrentIndex(idx)
+        if "apk_path" in state:
+            self.edit_apk_path.setText(str(state["apk_path"]))
+        if "package" in state:
+            self.edit_package.setText(str(state["package"]))
+        if "target_so" in state:
+            self.edit_target_so.setText(str(state["target_so"]))
+        if "output_dir" in state:
+            self.edit_output_dir.setText(str(state["output_dir"]))
+        if "port" in state:
+            try:
+                self.spin_port.setValue(max(1024, min(65535, int(state["port"]))))
+            except (TypeError, ValueError):
+                pass
+        if "auto_install" in state:
+            self.chk_auto_install.setChecked(bool(state["auto_install"]))
+        if "uninstall_first" in state:
+            self.chk_uninstall_first.setChecked(bool(state["uninstall_first"]))
+        self._sync_action_fields()
+
+    def build_discover_args(self) -> List[str]:
+        pkg = self.edit_package.text().strip() or "com.santiaotalk.im"
+        return ["--discover-json", "--package", pkg]
+
+    def on_discover_result(self, snap: Dict[str, Any]) -> Tuple[str, str, str]:
+        online_list = self._apply_shared_device_list(snap)
+        devices_info: List[Dict[str, Any]] = snap.get("devices") or []
+        frida_ver = str(snap.get("local_frida") or "").strip()
+        summary_parts: List[str] = []
+        for info in devices_info[:3]:
+            dev_id = str(info.get("device_id") or "")
+            if not dev_id:
+                continue
+            rel = str(info.get("android_release") or "")
+            env_tag = str(info.get("current_env") or ("Release/非Debug" if info.get("installed") and not info.get("debuggable") else "未装包"))
+            summary_parts.append(f"{dev_id} (Android {rel or '?'} · {env_tag})")
+        self.lbl_gadget_preview.setText(
+            (f"本机 Frida {frida_ver} | " if frida_ver else "")
+            + ("在线设备：" + "；".join(summary_parts) if summary_parts else "未检测到在线 Android 设备")
+        )
+        self._append_log(f"🔍 设备与环境探测完成：实时在线 {len(online_list)} 台" + (f" | 本机 Frida {frida_ver}" if frida_ver else "") + "。")
+        return (
+            f"{len(online_list)} 台在线",
+            "在线 ADB: " + (", ".join(online_list[:3]) if online_list else "无在线设备"),
+            "#059669" if online_list else "#dc2626",
+        )
+
+    def sync_shared_devices(self, snap: Dict[str, Any]) -> None:
+        online_list = self._apply_shared_device_list(snap)
+        cur_txt = self.lbl_gadget_preview.text()
+        if not cur_txt or cur_txt.startswith(("提示：", "已同步")):
+            if online_list:
+                self.lbl_gadget_preview.setText(
+                    f"已同步 {len(online_list)} 台在线设备 ({', '.join(online_list[:3])})，可直接切环境、体检或注包"
+                )
+            else:
+                self.lbl_gadget_preview.setText("已同步探测结果：当前无在线 ADB 设备")
+
+    def build_task_config(self) -> Optional[Dict[str, Any]]:
+        action = str(self.combo_action.currentData() or "switch_env")
+        raw_dev = self.combo_device.currentData() or self.combo_device.currentText().strip()
+        selected_dev = str(raw_dev).split()[0] if raw_dev else ""
+        pkg = self.edit_package.text().strip() or "com.santiaotalk.im"
+        apk_path = self.edit_apk_path.text().strip()
+
+        if action == "patch_local_apk":
+            if not apk_path:
+                show_app_message(self, "warning", "缺少本地 APK", "请选择待注入 Frida Gadget 的本地 APK 文件。")
+                return None
+            if not os.path.isfile(apk_path):
+                show_app_message(self, "warning", "APK 文件不存在", f"未找到指定本地 APK：\n{apk_path}")
+                return None
+        if action in ("switch_env", "check_gadget", "patch_from_device") and not selected_dev:
+            # 允许留空由底层自动选用首台在线设备，无需硬阻断
+            pass
+
+        return {
+            "action": action,
+            "device_id": selected_dev,
+            "package": pkg,
+            "target_env": str(self.combo_target_env.currentData() or "official"),
+            "apk_path": apk_path,
+            "abi": str(self.combo_abi.currentData() or "arm64-v8a"),
+            "target_so": self.edit_target_so.text().strip(),
+            "port": int(self.spin_port.value()),
+            "output_dir": self.edit_output_dir.text().strip(),
+            "auto_install": self.chk_auto_install.isChecked(),
+            "uninstall_first": self.chk_uninstall_first.isChecked(),
+        }
+
+    def format_start_banner(self, task_cfg: Dict[str, Any]) -> str:
+        act = str(task_cfg.get("action") or "")
+        act_label = {
+            "switch_env": f"一键切换环境 -> {task_cfg.get('target_env')}",
+            "check_gadget": "Frida Gadget 通道体检",
+            "patch_from_device": "真机提取并注包重签",
+            "patch_local_apk": f"本地 APK 注包重签 ({os.path.basename(str(task_cfg.get('apk_path') or ''))})",
+        }.get(act, act)
+        return (
+            f"\n🚀 启动 APK 注包与切环境 | 动作: {act_label} | "
+            f"设备: {task_cfg.get('device_id') or '自动首台在线设备'} | 包名: {task_cfg.get('package')}"
+        )
+
+
 # 插件注册表：后续新增 Locust / 富媒体压测 仅需追加 Panel 类即可自动挂载到主控制台
 STRESS_TOOL_PANELS: Tuple[Type[BaseStressToolPanel], ...] = (
     ImSendToolPanel,
     ImGroupToolPanel,
     ImDbExportToolPanel,
+    ApkGadgetToolPanel,
 )

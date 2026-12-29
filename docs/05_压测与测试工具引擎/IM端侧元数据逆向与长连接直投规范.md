@@ -463,9 +463,18 @@ if (completed - last_report_count >= report_interval) or (last_report_count == 0
 
 > 其余 2 个公共字段均为：`api_encryption_enabled = true`、`oss_endpoint_config_url = "https://v06xlyjw.oss-cn-beijing.aliyuncs.com/logo.png"`。
 
-* **免 Root 一键切环境命令**（已集成至 [`tools/patch_apk_frida_gadget.py`](file:///d:/projects/santiao-anti/tools/patch_apk_frida_gadget.py)，先 `am force-stop` 再通过 `run-as` Base64 直写官方 XML 并回读校验、自动拉起 App）：
+* **免 Root 一键切环境与注包重签命令**（已集成至 [`tools/patch_apk_frida_gadget.py`](file:///d:/projects/santiao-anti/tools/patch_apk_frida_gadget.py)，先 `am force-stop` 再通过 `run-as` Base64 直写官方 XML 并回读校验、自动拉起 App）：
   ```powershell
-  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env official   # 可选 official / gray / dev / store
+  # 1. 切换业务环境（4 套环境全支持，需安装 Debug 注包重签版）
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env dev       # 测试服
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env gray      # 灰度服
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env official  # 正式服
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --switch-env store     # 商店服
+
+  # 2. 提取真机包 / 本地 APK 一键注入 Frida Gadget 并重签名 + 体检
+  python tools/patch_apk_frida_gadget.py --from-device <设备UDID>
+  python tools/patch_apk_frida_gadget.py <本地Debug包.apk> -o outputs\gadget_apks\<输出重签包.apk>
+  python tools/patch_apk_frida_gadget.py --device <设备UDID> --check-gadget
   ```
 
 ---

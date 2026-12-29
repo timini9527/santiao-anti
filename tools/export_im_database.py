@@ -1014,8 +1014,10 @@ def main() -> None:
             try:
                 payload = json.loads(Path(q_args.task_json).read_text(encoding="utf-8"))
                 sys.exit(_run_db_export_cli_task(payload))
-            except (KeyboardInterrupt, SystemExit):
+            except KeyboardInterrupt:
                 sys.exit(0)
+            except SystemExit:
+                raise
             except Exception as exc:
                 print(f"❌ [数据库导出异常] {exc}", flush=True)
                 sys.exit(1)
