@@ -762,8 +762,10 @@ class TopCasesBarChartWidget(QWidget):
 
         f_title = QFont(self.font())
         f_title.setPixelSize(12)
-        f_dur = QFont("Consolas")
-        f_dur.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        f_dur = QFont()
+        f_dur.setFamilies(["JetBrains Mono", "SF Mono", "Menlo", "Consolas", "Monaco"])
+        f_dur.setStyleHint(QFont.StyleHint.Monospace)
+        f_dur.setFixedPitch(True)
         f_dur.setPixelSize(11)
         f_dur.setWeight(QFont.Weight.Bold)
         fm_title = QFontMetrics(f_title)
@@ -886,7 +888,7 @@ class AllureDashboardWidget(QFrame):
         self.lbl_task_badge = QLabel("等待执行")
         self.lbl_task_badge.setStyleSheet(
             "background-color: #ffffff; color: #475569; font-size: 11px; font-weight: 600; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
         )
         nav_layout.addWidget(self.lbl_task_badge)
@@ -1037,7 +1039,7 @@ class AllureDashboardWidget(QFrame):
         lbl_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         lbl_val.setStyleSheet(
             "color: #475569; font-size: 11px; font-weight: 600; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         lay.addWidget(lbl_val)
         return row_w, fill, lbl_val
@@ -1298,7 +1300,7 @@ class AllureDashboardWidget(QFrame):
         self.lbl_dur_metrics = QLabel("均耗 0ms · 最慢 0ms")
         self.lbl_dur_metrics.setStyleSheet(
             "color: #64748b; font-size: 11px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         u_head.addWidget(self.lbl_dur_metrics)
         u_lay.addLayout(u_head)
@@ -1483,7 +1485,7 @@ class AllureDashboardWidget(QFrame):
         self.lbl_task_badge.setText(short_id)
         self.lbl_task_badge.setStyleSheet(
             "background-color: #ffffff; color: #475569; font-size: 11px; font-weight: 600; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
         )
         self.lbl_time_range.setText(data.get("time_range") or "尚未执行测试")
@@ -1665,7 +1667,7 @@ class AllureDashboardWidget(QFrame):
         title = self._format_case_full_title(c)
         lbl_name = QLabel(title)
         lbl_name.setWordWrap(False)
-        font_fam = "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;" if is_tech else ""
+        font_fam = "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;" if is_tech else ""
         weight = "700" if st in ("failed", "broken") else "600"
         name_col = badge_fg if st in ("failed", "broken") else "#1e293b"
         lbl_name.setStyleSheet(f"color: {name_col}; font-size: 12px; font-weight: {weight}; {font_fam}")
@@ -1677,7 +1679,7 @@ class AllureDashboardWidget(QFrame):
             lbl_time = QLabel(t_str)
             lbl_time.setStyleSheet(
                 "color: #94a3b8; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
             )
             top.addWidget(lbl_time)
 
@@ -1696,7 +1698,7 @@ class AllureDashboardWidget(QFrame):
             lbl_err.setToolTip(err_msg)
             lbl_err.setStyleSheet(
                 f"color: {badge_fg}; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
                 "padding-left: 15px;"
             )
             v_lay.addWidget(lbl_err)

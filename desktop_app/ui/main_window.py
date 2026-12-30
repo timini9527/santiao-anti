@@ -343,7 +343,7 @@ class ModernSidebar(QFrame):
         port_lbl = QLabel("8000")
         port_lbl.setStyleSheet(
             "color: #475569; font-size: 11px; font-weight: 700; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         f_layout.addWidget(port_lbl)
 

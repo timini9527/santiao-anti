@@ -24,7 +24,7 @@ def _escape_and_inline(text: str) -> str:
     def _replace_code(match: re.Match[str]) -> str:
         code_tokens.append(
             f'<code style="background:#f1f5f9; color:#0f172a; padding:1px 4px; '
-            f'border-radius:3px; font-family:\'JetBrains Mono\',\'Consolas\',\'Microsoft YaHei UI\',monospace; '
+            f'border-radius:3px; font-family:\'JetBrains Mono\',\'SF Mono\',\'Menlo\',\'Consolas\',\'Monaco\',monospace; '
             f'font-size:12px;">{match.group(1)}</code>'
         )
         return f"__CODE_TOK_{len(code_tokens) - 1}__"
@@ -169,7 +169,7 @@ def render_markdown_to_html_fragment(md_text: str) -> str:
             code_escaped = html.escape("\n".join(code_lines))
             blocks.append(
                 '<pre style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; '
-                'padding:10px; font-family:\'JetBrains Mono\',\'Consolas\',\'Microsoft YaHei UI\',monospace; '
+                'padding:10px; font-family:\'JetBrains Mono\',\'SF Mono\',\'Menlo\',\'Consolas\',\'Monaco\',monospace; '
                 'font-size:12px; color:#1e293b; '
                 f'white-space:pre-wrap; margin:8px 0 12px 0;">{code_escaped}</pre>'
             )

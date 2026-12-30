@@ -190,7 +190,7 @@ class AiTemplateDialog(QDialog):
         )
         self.txt_content.setStyleSheet(
             "QPlainTextEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
-            "padding: 8px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "padding: 8px; font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "font-size: 12px; color: #0f172a; } "
             "QPlainTextEdit:read-only { background: #f8fafc; color: #475569; }"
         )

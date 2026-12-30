@@ -38,6 +38,7 @@ try:
     from .widgets import (
         ConsoleLogHighlighter,
         apply_lucide_icon,
+        apply_monospace_font,
         create_console_header,
         create_icon_heading,
         create_lucide_label,
@@ -47,6 +48,7 @@ except (ImportError, ValueError):
     from desktop_app.ui.widgets import (
         ConsoleLogHighlighter,
         apply_lucide_icon,
+        apply_monospace_font,
         create_console_header,
         create_icon_heading,
         create_lucide_label,
@@ -601,7 +603,7 @@ class WebPage(QWidget):
                 padding: 0 10px;
                 color: #0f172a;
                 font-size: 12px;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
             }
             QLineEdit:hover { border-color: #94a3b8; }
             QLineEdit:focus { border-color: #2563eb; }
@@ -720,12 +722,13 @@ class WebPage(QWidget):
                 color: #1e293b;
                 selection-background-color: #dbeafe;
                 selection-color: #1e3a8a;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
                 font-size: 12px;
                 padding: 8px 10px;
             }
         """)
         self._console_highlighter = ConsoleLogHighlighter(self.console.document())
+        apply_monospace_font(self.console, 12)
         self.console.setPlainText("[Playwright] 准备就绪，选择下方 Web 测试模块点击【执行】或【一键执行全量 Web 冒烟】...")
         layout.addWidget(self.console, stretch=1)
         return card

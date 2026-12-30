@@ -126,7 +126,7 @@ class SearchElementDialog(QDialog):
             QLineEdit, QTextEdit, QPlainTextEdit {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
                 border-radius: 6px; padding: 6px 10px; font-size: 12px; min-height: 28px;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
             }
             QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #2563eb; }
             QPushButton {
@@ -151,7 +151,7 @@ class SearchElementDialog(QDialog):
             QListWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0;
                 border-radius: 6px; color: #0f172a; font-size: 12px;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
             }
             QListWidget::item { padding: 9px; border-bottom: 1px solid #f1f5f9; min-height: 24px; }
             QListWidget::item:selected {

@@ -243,7 +243,7 @@ class HarmonyAppiumInspector(QMainWindow):
             QTreeWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
                 padding: 4px; color: #0f172a;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 12px;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; font-size: 12px;
                 show-decoration-selected: 0; selection-background-color: transparent; outline: none;
             }
             QTreeWidget::item { min-height: 22px; padding: 1px 4px; border-radius: 4px; margin-bottom: 1px; }
@@ -284,7 +284,7 @@ class HarmonyAppiumInspector(QMainWindow):
             QLabel#breadcrumb {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
                 padding: 6px 12px; color: #2563eb;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 11px; line-height: 1.4;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; font-size: 11px; line-height: 1.4;
             }
         """)
 
@@ -640,7 +640,7 @@ class HarmonyAppiumInspector(QMainWindow):
             QPushButton {
                 background-color: transparent; color: #475569; border: 1px solid transparent;
                 border-radius: 4px;
-                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 11px;
+                font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; font-size: 11px;
                 font-weight: 700; min-width: 24px; max-width: 24px; height: 24px; padding: 0px;
             }
             QPushButton:hover { background-color: #eff6ff; border-color: #bfdbfe; color: #2563eb; }
@@ -856,7 +856,7 @@ class HarmonyAppiumInspector(QMainWindow):
             lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             lbl.setStyleSheet(
                 "color: #475569; font-weight: 700; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
                 "border: none; background: transparent;"
             )
             txt = QLineEdit()
@@ -864,7 +864,7 @@ class HarmonyAppiumInspector(QMainWindow):
             txt.setReadOnly(True)
             txt.setStyleSheet(
                 "font-size: 12px; padding: 2px 8px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
             )
             txt.setPlaceholderText(placeholder)
 

@@ -72,8 +72,10 @@ class AppiumScreenView(QWidget):
         self._cached_draw_size: QSize = QSize()
         self._cached_dpr: float = 1.0
         self._cached_scaled_pixmap: Optional[QPixmap] = None
-        self._tag_font = QFont("Consolas")
-        self._tag_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        self._tag_font = QFont()
+        self._tag_font.setFamilies(["JetBrains Mono", "SF Mono", "Menlo", "Consolas", "Monaco"])
+        self._tag_font.setStyleHint(QFont.StyleHint.Monospace)
+        self._tag_font.setFixedPitch(True)
         self._tag_font.setPixelSize(11)
         self._tag_font.setWeight(QFont.Weight.Bold)
         self.placeholder_text: str = "正在扫描已连接的移动设备..."

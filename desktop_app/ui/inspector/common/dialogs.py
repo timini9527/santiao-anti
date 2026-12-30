@@ -229,7 +229,7 @@ class ModernMessageBox(QDialog):
                         border-radius: 8px;
                         color: #334155;
                         font-size: 12px;
-                        font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+                        font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
                         padding: 10px 12px;
                     }
                 """)
@@ -909,7 +909,7 @@ class ServiceCheckResultDialog(QDialog):
             lbl_ep = QLabel(endpoint if ok else "端口未监听")
             lbl_ep.setStyleSheet(
                 "color: #64748b; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
                 "background: transparent; border: none;"
             )
             p_lay.addWidget(lbl_ep)
@@ -1004,7 +1004,7 @@ class ServiceCheckResultDialog(QDialog):
                 lbl_udid.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 lbl_udid.setStyleSheet(
                     "color: #0f172a; font-size: 12px; font-weight: 700; "
-                    "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                    "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
                     "background: transparent; border: none;"
                 )
                 info_col.addWidget(lbl_udid)

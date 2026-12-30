@@ -105,7 +105,7 @@ class DeviceCard(QFrame):
         lbl_udid = QLabel(f"UDID: {udid}")
         lbl_udid.setStyleSheet(
             "color: #64748b; font-size: 11px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "background: transparent; border: none;"
         )
         name_box.addWidget(lbl_name)
@@ -152,7 +152,7 @@ class DeviceCard(QFrame):
             lbl_v = QLabel(v)
             lbl_v.setStyleSheet(
                 "color: #0f172a; font-size: 11px; font-weight: 600; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
                 "background: transparent; border: none;"
             )
             s_row.addWidget(lbl_k)
@@ -274,7 +274,7 @@ class DevicesPage(QWidget):
         lbl_listen = QLabel(f"在线监听: {self.lan_ip}:{port}")
         lbl_listen.setStyleSheet(
             "color: #60a5fa; font-size: 11px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         layout.addWidget(lbl_listen)
 

@@ -15,7 +15,7 @@ import time
 import weakref
 
 from PyQt6.QtWidgets import (
-    QApplication, QAbstractItemView, QAbstractScrollArea, QPushButton, QWidget, QFrame,
+    QApplication, QAbstractItemView, QAbstractScrollArea, QHeaderView, QPushButton, QWidget, QFrame,
     QHBoxLayout, QVBoxLayout, QLabel, QComboBox, QListView, QMenu,
     QDialog, QMessageBox, QScrollBar, QStyledItemDelegate, QToolTip
 )
@@ -1367,12 +1367,19 @@ class _GlobalToolTipFilter(QObject):
             tip_text = obj.toolTip()
             if not tip_text:
                 parent_view = obj.parent()
-                if isinstance(parent_view, QAbstractItemView):
-                    idx = parent_view.indexAt(event.pos())
-                    if idx.isValid():
-                        val = idx.data(Qt.ItemDataRole.ToolTipRole)
-                        if isinstance(val, str):
-                            tip_text = val
+                if (
+                    isinstance(parent_view, QAbstractItemView)
+                    and not isinstance(parent_view, QHeaderView)
+                    and parent_view.viewport() is obj
+                ):
+                    try:
+                        idx = parent_view.indexAt(event.pos())
+                        if idx.isValid():
+                            val = idx.data(Qt.ItemDataRole.ToolTipRole)
+                            if isinstance(val, str):
+                                tip_text = val
+                    except RuntimeError:
+                        pass
             if tip_text and tip_text.strip():
                 QToolTip.hideText()
                 self._target_ref = weakref.ref(obj)
@@ -1474,6 +1481,16 @@ def classify_log_level(text: str) -> str:
     if _RE_LOG_INFO_ACTION.search(sanitized):
         return "info"
     return "normal"
+
+
+def apply_monospace_font(widget: QWidget, pixel_size: int = 12) -> None:
+    """为日志终端等代码区域强制应用跨平台真等宽字体（macOS SF Mono/Menlo、Windows Consolas）。"""
+    font = QFont()
+    font.setFamilies(["JetBrains Mono", "SF Mono", "Menlo", "Consolas", "Monaco"])
+    font.setStyleHint(QFont.StyleHint.Monospace)
+    font.setFixedPitch(True)
+    font.setPixelSize(pixel_size)
+    widget.setFont(font)
 
 
 class ConsoleLogHighlighter(QSyntaxHighlighter):

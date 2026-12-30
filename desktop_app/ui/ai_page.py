@@ -346,7 +346,7 @@ class _TcHistoryCard(QFrame):
 
         lbl_time = QLabel(item.created_at or "-")
         lbl_time.setStyleSheet(
-            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "background: transparent; border: none;"
         )
         row1.addWidget(lbl_time)
@@ -921,7 +921,7 @@ class AiPage(QWidget):
         self.txt_case_preview.setPlaceholderText("选择上方失败用例后，这里将预览报错摘要与最后步骤...")
         self.txt_case_preview.setStyleSheet(
             "QPlainTextEdit { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 5px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "font-size: 12px; color: #334155; padding: 4px; }"
         )
         pv_layout.addWidget(self.txt_case_preview, stretch=1)

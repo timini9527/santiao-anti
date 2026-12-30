@@ -86,7 +86,7 @@ class ReportHistoryItem(QFrame):
         self.lbl_id = QLabel(display_id)
         self.lbl_id.setStyleSheet(
             "font-weight: 700; color: #0f172a; font-size: 11px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         top_row.addWidget(self.lbl_id)
         top_row.addStretch()
@@ -121,7 +121,7 @@ class ReportHistoryItem(QFrame):
             """)
             self.lbl_id.setStyleSheet(
                 "font-weight: 800; color: #1d4ed8; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
             )
             if hasattr(self, "lbl_idx"):
                 self.lbl_idx.setStyleSheet(
@@ -142,7 +142,7 @@ class ReportHistoryItem(QFrame):
             """)
             self.lbl_id.setStyleSheet(
                 "font-weight: 700; color: #0f172a; font-size: 11px; "
-                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+                "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
             )
             if hasattr(self, "lbl_idx"):
                 self.lbl_idx.setStyleSheet(
@@ -509,7 +509,7 @@ class ReportsPage(QWidget):
         self.lbl_curr_report = QLabel(f"当前报告: {curr_id}   生成时间: {curr_time}")
         self.lbl_curr_report.setStyleSheet(
             "color: #0f172a; font-weight: 700; font-size: 12px; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;"
         )
         top_bar.addWidget(self.lbl_curr_report)
         top_bar.addStretch()

@@ -86,6 +86,7 @@ try:
         LucideButtonSpinner,
         apply_compact_scrollbars,
         apply_lucide_icon,
+        apply_monospace_font,
         classify_log_level,
         create_console_header,
         create_lucide_label,
@@ -99,6 +100,7 @@ except (ImportError, ValueError):
         LucideButtonSpinner,
         apply_compact_scrollbars,
         apply_lucide_icon,
+        apply_monospace_font,
         classify_log_level,
         create_console_header,
         create_lucide_label,
@@ -280,7 +282,7 @@ class StressHistoryCard(QFrame):
 
         lbl_time = QLabel(str(record.get("finished_at") or "-"))
         lbl_time.setStyleSheet(
-            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "background: transparent; border: none;"
         )
         row1.addWidget(lbl_time)
@@ -991,10 +993,11 @@ class ApiPage(QWidget):
         self.log_viewer.setStyleSheet(
             "QPlainTextEdit { background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; "
             "border-radius: 8px; padding: 10px; selection-background-color: #dbeafe; selection-color: #1e3a8a; "
-            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace; "
             "font-size: 12px; line-height: 1.45; }"
         )
         self._log_highlighter = ConsoleLogHighlighter(self.log_viewer.document())
+        apply_monospace_font(self.log_viewer, 12)
         apply_compact_scrollbars(self.log_viewer)
         lay.addWidget(self.log_viewer, stretch=1)
         return tab

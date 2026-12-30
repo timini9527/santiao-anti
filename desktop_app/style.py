@@ -658,7 +658,7 @@ QPlainTextEdit.console-log {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
-    font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+    font-family: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', 'Monaco', monospace;
     font-size: 12px;
     color: #1e293b;
     selection-background-color: #dbeafe;

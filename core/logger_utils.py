@@ -185,11 +185,11 @@ def normalize_log_message(msg: str) -> str:
 class AdvancedFormatter(logging.Formatter):
     """高级文件日志格式化器（添加统一的对齐图标，无 ANSI 颜色 escape 码）"""
     LEVEL_ICONS = {
-        'DEBUG': '🔵 ',
-        'INFO': '🟢 ',
-        'WARNING': '🟡 ',
-        'ERROR': '🔴 ',
-        'CRITICAL': '🟥 ',
+        'DEBUG': ' 🔵 ',
+        'INFO': ' 🟢 ',
+        'WARNING': ' 🟡 ',
+        'ERROR': ' 🔴 ',
+        'CRITICAL': ' 🟥 ',
     }
     LEVEL_TEXTS = {
         'DEBUG': '[DEBUG]',
@@ -217,11 +217,11 @@ class AdvancedFormatter(logging.Formatter):
 class AdvancedColoredFormatter(colorlog.ColoredFormatter):
     """高级控制台日志格式化器（带对齐图标，且支持单独对元数据着色，保持正文清晰）"""
     LEVEL_ICONS = {
-        'DEBUG': '🔵 ',
-        'INFO': '🟢 ',
-        'WARNING': '🟡 ',
-        'ERROR': '🔴 ',
-        'CRITICAL': '🟥 ',
+        'DEBUG': ' 🔵 ',
+        'INFO': ' 🟢 ',
+        'WARNING': ' 🟡 ',
+        'ERROR': ' 🔴 ',
+        'CRITICAL': ' 🟥 ',
     }
     LEVEL_TEXTS = {
         'DEBUG': '[DEBUG]',

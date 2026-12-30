@@ -82,8 +82,10 @@ class TpsTrendChart(QWidget):
             peak_v = max(self._series)
             avg_v = sum(self._series) / len(self._series)
             stat_text = f"当前 {cur_v:,.1f}  ·  均值 {avg_v:,.1f}  ·  峰值 {peak_v:,.1f} {self._unit}"
-            stat_font = QFont("Consolas")
-            stat_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+            stat_font = QFont()
+            stat_font.setFamilies(["JetBrains Mono", "SF Mono", "Menlo", "Consolas", "Monaco"])
+            stat_font.setStyleHint(QFont.StyleHint.Monospace)
+            stat_font.setFixedPitch(True)
             stat_font.setPixelSize(11)
             painter.setFont(stat_font)
             painter.setPen(QColor("#2563eb"))
@@ -127,8 +129,10 @@ class TpsTrendChart(QWidget):
         ceiling = max_v * 1.1
 
         # 左侧 Y 轴刻度标签
-        axis_font = QFont("Consolas")
-        axis_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        axis_font = QFont()
+        axis_font.setFamilies(["JetBrains Mono", "SF Mono", "Menlo", "Consolas", "Monaco"])
+        axis_font.setStyleHint(QFont.StyleHint.Monospace)
+        axis_font.setFixedPitch(True)
         axis_font.setPixelSize(10)
         painter.setFont(axis_font)
         painter.setPen(QColor("#94a3b8"))

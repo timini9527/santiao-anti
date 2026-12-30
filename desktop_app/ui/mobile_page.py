@@ -63,7 +63,7 @@ try:
         create_console_header, apply_translucent_combo_popup, show_app_message,
         ConsoleLogHighlighter, scan_unified_connected_devices,
         get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
-        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars
+        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars, apply_monospace_font
     )
 except (ImportError, ValueError):
     import desktop_app.config as _desktop_cfg_mod
@@ -80,7 +80,7 @@ except (ImportError, ValueError):
         create_console_header, apply_translucent_combo_popup, show_app_message,
         ConsoleLogHighlighter, scan_unified_connected_devices,
         get_lucide_icon, apply_lucide_icon, create_lucide_label, create_icon_heading,
-        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars
+        LucideButtonSpinner, LucideLabelSpinner, apply_compact_scrollbars, apply_monospace_font
     )
 
 
@@ -1786,6 +1786,7 @@ class MobilePage(QWidget):
         self.console.setMinimumHeight(40)
         self.console.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self._console_highlighter = ConsoleLogHighlighter(self.console.document())
+        apply_monospace_font(self.console, 12)
         apply_compact_scrollbars(self.console, min_thumb_len=28, max_thumb_len=72, thickness=5)
         
         # 默认展示专业的引擎就绪日志提示
