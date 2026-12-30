@@ -171,7 +171,7 @@ class ChatSettingPage(ChatPage):
         logger.info(f"{LogIcon.ACTION} ChatSettingPage - 正在获取免打扰状态...")
         status = ''
         while max_retry > 0:
-            status = self.get_attribute(ChatSettingLocator.SETTING_CHAT_REMIND_BTN, 'checked')
+            status = self.get_attribute(ChatSettingLocator.SETTING_CHAT_REMIND_BTN, 'checked', raise_exception=False)
             max_retry -= 1
             if status == '':
                 logger.warning(f"{LogIcon.WARN} 没有找到 免打扰 状态， 尝试下滑操作")

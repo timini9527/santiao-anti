@@ -110,6 +110,8 @@ class HarmonyAppiumInspector(QMainWindow):
         self._ios_service_state: str = "stopped"
 
         # 右侧属性表与选中状态缓存（消除切节点重复刷新与全表换行测高风暴）
+        self._right_panel_collapsed: bool = False
+        self._saved_right_splitter_sizes: List[int] = []
         self._last_panel_sig: Optional[Tuple[str, int, str]] = None
         self._last_breadcrumb_style: str = ""
         self._attr_long_rows: List[int] = []
@@ -577,6 +579,17 @@ class HarmonyAppiumInspector(QMainWindow):
         self.btn_toggle_dom_expand.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_dom_expand.clicked.connect(self._toggle_dom_tree_expand_collapse)
         tree_header.addWidget(self.btn_toggle_dom_expand)
+
+        self.btn_expand_right_panel = QPushButton("展开属性")
+        self.btn_expand_right_panel.setIcon(get_tech_icon("expand", "#2563eb"))
+        self.btn_expand_right_panel.setIconSize(QSize(14, 14))
+        self.btn_expand_right_panel.setFixedHeight(28)
+        self.btn_expand_right_panel.setProperty("class", "sub-action-btn")
+        self.btn_expand_right_panel.setToolTip("展开右侧元素属性与定位代码推荐面板")
+        self.btn_expand_right_panel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_expand_right_panel.clicked.connect(self._toggle_right_panel)
+        self.btn_expand_right_panel.setVisible(False)
+        tree_header.addWidget(self.btn_expand_right_panel)
         mid_layout.addLayout(tree_header)
 
         self.lbl_breadcrumb = QLabel("路径: Hierarchy (根节点)")
@@ -766,14 +779,34 @@ class HarmonyAppiumInspector(QMainWindow):
         mid_layout.addWidget(self.tree_widget, 1)
         self.splitter.addWidget(mid_container)
 
-        # 右栏：Selected Element 面板
-        right_container = QFrame()
-        right_container.setProperty("class", "panel-card")
-        right_container.setMinimumWidth(300)
-        right_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        right_layout = QVBoxLayout(right_container)
+        # 右栏：Selected Element 面板（支持一键收起/展开以扩大层级树与真机视野）
+        self.right_container = QFrame()
+        self.right_container.setProperty("class", "panel-card")
+        self.right_container.setMinimumWidth(300)
+        self.right_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        right_layout = QVBoxLayout(self.right_container)
         right_layout.setContentsMargins(14, 14, 14, 14)
-        right_layout.setSpacing(12)
+        right_layout.setSpacing(10)
+
+        right_header = QHBoxLayout()
+        right_header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        lbl_right_title = QLabel("元素属性面板")
+        lbl_right_title.setFixedHeight(28)
+        lbl_right_title.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        lbl_right_title.setStyleSheet("color: #334155; font-weight: 700; font-size: 13px;")
+        right_header.addWidget(lbl_right_title)
+        right_header.addStretch()
+
+        self.btn_collapse_right_panel = QPushButton("收起")
+        self.btn_collapse_right_panel.setIcon(get_tech_icon("collapse", "#475569"))
+        self.btn_collapse_right_panel.setIconSize(QSize(14, 14))
+        self.btn_collapse_right_panel.setFixedHeight(28)
+        self.btn_collapse_right_panel.setProperty("class", "sub-action-btn")
+        self.btn_collapse_right_panel.setToolTip("收起右侧元素属性面板，扩大组件层级树与真机视野")
+        self.btn_collapse_right_panel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_collapse_right_panel.clicked.connect(self._toggle_right_panel)
+        right_header.addWidget(self.btn_collapse_right_panel)
+        right_layout.addLayout(right_header)
 
         self.input_sync_box = QFrame()
         self.input_sync_box.setObjectName("inputSyncBox")
@@ -916,11 +949,36 @@ class HarmonyAppiumInspector(QMainWindow):
         right_layout.addWidget(self.table_attrs, 1)
         self.splitter.splitterMoved.connect(lambda *_: self._resize_long_attr_rows())
 
-        self.splitter.addWidget(right_container)
+        self.splitter.addWidget(self.right_container)
         self.splitter.setStretchFactor(0, 20)
         self.splitter.setStretchFactor(1, 50)
         self.splitter.setStretchFactor(2, 30)
         main_layout.addWidget(self.splitter, 1)
+
+    def _toggle_right_panel(self) -> None:
+        """一键收起或展开右侧元素属性与定位推荐面板，并记忆三栏宽度比例。"""
+        self._right_panel_collapsed = not self._right_panel_collapsed
+        if self._right_panel_collapsed:
+            sizes = self.splitter.sizes()
+            if len(sizes) == 3 and sizes[2] > 0:
+                self._saved_right_splitter_sizes = sizes
+            self.right_container.setVisible(False)
+            self.btn_expand_right_panel.setVisible(True)
+        else:
+            self.right_container.setVisible(True)
+            self.btn_expand_right_panel.setVisible(False)
+            total_w = sum(self.splitter.sizes())
+            if len(self._saved_right_splitter_sizes) == 3 and sum(self._saved_right_splitter_sizes) > 0:
+                saved_sum = sum(self._saved_right_splitter_sizes)
+                if total_w > 0 and abs(total_w - saved_sum) > 20:
+                    scale = total_w / saved_sum
+                    restored = [max(220, int(w * scale)) for w in self._saved_right_splitter_sizes]
+                    self.splitter.setSizes(restored)
+                else:
+                    self.splitter.setSizes(self._saved_right_splitter_sizes)
+            elif total_w > 0:
+                self.splitter.setSizes([int(total_w * 0.2), int(total_w * 0.5), int(total_w * 0.3)])
+            QTimer.singleShot(0, self._resize_long_attr_rows)
 
     def configure_undock_button(self, on_toggle: Callable[[], None], is_undocked: bool = False) -> None:
         """供主控制台容器绑定单行顶栏右侧『弹出窗口 / 收回工作台』切换按钮"""
@@ -2658,8 +2716,14 @@ class HarmonyAppiumInspector(QMainWindow):
 
     def changeEvent(self, event: QEvent) -> None:
         if event.type() == QEvent.Type.WindowStateChange:
-            if not self.isMinimized() and self.search_dialog and self.search_dialog.isVisible() and not self.search_dialog.isMinimized():
-                self.search_dialog.raise_()
+            if self.search_dialog and self.search_dialog.isVisible():
+                self.search_dialog.sync_owner_minimized(self.isMinimized())
+                if (
+                    not self.isMinimized()
+                    and not self.search_dialog.isMinimized()
+                    and self.search_dialog.chk_stay_on_top.isChecked()
+                ):
+                    self.search_dialog.raise_()
         elif event.type() == QEvent.Type.ActivationChange:
             if self.search_dialog and self.search_dialog.isVisible():
                 self.search_dialog._update_stay_on_top_state()

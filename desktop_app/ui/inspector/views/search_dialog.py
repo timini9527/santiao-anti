@@ -95,6 +95,7 @@ class SearchElementDialog(QDialog):
         self.xml_root = xml_root
         self.matched_components: List[Dict[str, Any]] = []
         self.last_main_selected_comp: Optional[Dict[str, Any]] = None
+        self._minimized_with_owner: bool = False
 
         self.apply_theme()
         self.init_ui()
@@ -471,13 +472,40 @@ class SearchElementDialog(QDialog):
             if was_visible:
                 self.show()
 
-        if sys.platform == "win32":
+        if sys.platform == "win32" and was_visible:
             try:
                 import ctypes
+                from ctypes import wintypes
 
-                hwnd = int(self.winId())
-                target = -1 if on_top else -2
-                ctypes.windll.user32.SetWindowPos(hwnd, target, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+                user32 = ctypes.windll.user32
+                get_window_long = user32.GetWindowLongW
+                get_window_long.argtypes = [wintypes.HWND, ctypes.c_int]
+                get_window_long.restype = ctypes.c_long
+
+                set_window_pos = user32.SetWindowPos
+                set_window_pos.argtypes = [
+                    wintypes.HWND,
+                    wintypes.HWND,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_uint,
+                ]
+                set_window_pos.restype = wintypes.BOOL
+
+                GWL_EXSTYLE = -20
+                WS_EX_TOPMOST = 0x00000008
+                SWP_NOMOVE = 0x0002
+                SWP_NOSIZE = 0x0001
+                SWP_NOACTIVATE = 0x0010
+
+                hwnd = wintypes.HWND(int(self.winId()))
+                currently_topmost = bool(get_window_long(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+                # 仅在真实系统置顶态与目标状态不一致时调用 SetWindowPos，避免非置顶窗口被 HWND_NOTOPMOST 重新抬到其他窗口上方
+                if currently_topmost != bool(on_top):
+                    target = wintypes.HWND(-1 if on_top else -2)
+                    set_window_pos(hwnd, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
             except Exception as e:
                 logger.debug(f"Win32 SetWindowPos 调度异常: {e}")
 
@@ -493,10 +521,33 @@ class SearchElementDialog(QDialog):
             self.raise_()
             self.activateWindow()
 
+    def sync_owner_minimized(self, owner_minimized: bool) -> None:
+        """主窗口最小化/恢复时联动未置顶的查找器，避免主窗收起后查找器仍悬停在其他软件上方。"""
+        if not self.isVisible():
+            return
+        if owner_minimized:
+            if not self.chk_stay_on_top.isChecked() and not self.isMinimized():
+                self._minimized_with_owner = True
+                self.showMinimized()
+        elif self._minimized_with_owner:
+            self._minimized_with_owner = False
+            if self.isMinimized():
+                self.showNormal()
+                if self.chk_stay_on_top.isChecked():
+                    self.raise_()
+
     def _on_app_state_changed(self, state: Qt.ApplicationState) -> None:
-        pass
+        if (
+            state == Qt.ApplicationState.ApplicationInactive
+            and self.isVisible()
+            and hasattr(self, "chk_stay_on_top")
+            and not self.chk_stay_on_top.isChecked()
+        ):
+            self._apply_native_topmost(False)
 
     def changeEvent(self, event: QEvent) -> None:
+        if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
+            self._minimized_with_owner = False
         super().changeEvent(event)
 
     def showEvent(self, event) -> None:
@@ -680,6 +731,7 @@ class SearchElementDialog(QDialog):
         self.lbl_status.setText(f"已按 [{strat_title}] 策略填入 <{comp.get('type')}> 推荐表达式，点击【查找】验证")
 
     def closeEvent(self, event) -> None:
+        self._minimized_with_owner = False
         self._save_memory()
         super().closeEvent(event)
 

@@ -115,9 +115,9 @@ class _GroupSettingLocatorIos(_ChatSettingLocatorIos):
     # 7. 开关与下方设置项 (群详情页采用原生 XCUIElementTypeSwitch)
     # =========================================================================
     GROUP_DND_TITLE_TV = _ChatSettingLocatorIos.SETTING_CHAT_REMIND                     # 消息免打扰标题
-    GROUP_DND_SWITCH_BTN = (                                                            # 消息免打扰开关
+    GROUP_DND_SWITCH_BTN = (                                                            # 消息免打扰开关（开启后展开“以下消息仍通知”等子项，name 追加为“消息免打扰, ...”，用 BEGINSWITH 兼容开/关双态）
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name == '消息免打扰' AND visible == 1",
+        "type == 'XCUIElementTypeSwitch' AND name BEGINSWITH '消息免打扰' AND visible == 1",
     )
     GROUP_PWD_TITLE_TV = _ChatSettingLocatorIos.SETTING_CHAT_PWD                        # 聊天密码标题
     GROUP_PWD_SWITCH_BTN = (                                                            # 聊天密码开关

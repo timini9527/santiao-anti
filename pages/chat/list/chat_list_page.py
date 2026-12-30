@@ -153,16 +153,27 @@ class ChatListPage(ChatPage):
         if self._platform_name == "ios":
             # iOS 直接复用原生 ClassChain 查找标题节点，避免绝对 XPath 跨行错配与全表遍历耗时
             return self._find_session_element_in_list(target_name, match_type=match_type, timeout=3)
+        if self._platform_name == "android" and match_type == "exact":
+            # Android 精确匹配优先单次定位直达目标行，避免逐行 find_child_elements + get_text 产生 2*N 次 HTTP 往返
+            direct_row = self.find_element(
+                HL.get_session_by_name(target_name),
+                timeout=1.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            if direct_row is not None:
+                return direct_row
         chat_rows = self.find_elements(HL.CONVERSATION_ITEM, timeout=3, raise_exception=False)
+        target_clean = self.clean_ui_text(target_name.strip())
         for row in chat_rows:
             try:
                 name_elems = self.find_child_elements(row, HL.CONVERSATION_NAME)
                 if not name_elems:
                     continue
-                elem_text = self.read_element_attr(name_elems[0], "text").strip()
-                if match_type == "exact" and elem_text == target_name:
+                elem_text = self.clean_ui_text(self.read_element_attr(name_elems[0], "text").strip())
+                if match_type == "exact" and elem_text == target_clean:
                     return row
-                elif match_type == "partial" and target_name in elem_text:
+                elif match_type == "partial" and target_clean in elem_text:
                     return row
             except FATAL_DRIVER_EXCEPTIONS:
                 raise
@@ -380,19 +391,31 @@ class ChatListPage(ChatPage):
             raise ValueError(f"❌ 在列表中未找到会话: {session_name}，无法执行侧滑操作")
 
         if self._platform_name == "ios":
+            # 先在默认低快照上限(60)下完成横滑手势，避免 snapshotMaxChildren=500 拖慢 rect 读取与拖拽
+            self._ios_swipe_session_row(session_row, direction="left")
             self._set_ios_snapshot_max_children(self._IOS_SWIPE_MENU_SNAPSHOT_MAX_CHILDREN)
             try:
-                self._ios_swipe_session_row(session_row, direction="left")
                 menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
                 if menu_btn is None:
                     logger.warning(f"{LogIcon.WARN} [iOS] 首次左滑未找到目标侧滑按钮，尝试补偿左滑...")
+                    self._set_ios_snapshot_max_children(self._IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN)
                     session_row = self._get_row_element_by_name(session_name) or session_row
                     self._ios_swipe_session_row(session_row, direction="left")
+                    self._set_ios_snapshot_max_children(self._IOS_SWIPE_MENU_SNAPSHOT_MAX_CHILDREN)
                     menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
                 if menu_btn is None:
                     raise RuntimeError(f"侧滑会话【{session_name}】后，未找到目标侧滑按钮: {menu_locator}")
 
-                raw_text = self.read_element_attr(menu_btn, "text").strip()
+                pure_icon_label = self._resolve_ios_swipe_action_label(menu_locator, None)
+                cached_text = getattr(menu_btn, "_ios_cached_text", None)
+                if isinstance(cached_text, str) and cached_text.strip():
+                    raw_text = cached_text.strip()
+                elif isinstance(cached_text, str) and cached_text == "" and pure_icon_label:
+                    # WDA 已实时确认已知纯图标按钮无文本，跳过 3 次 value/label/name 冗余快照，同时保住 _ios_cached_rect 极速点击热缓存
+                    raw_text = ""
+                else:
+                    raw_text = self.read_element_attr(menu_btn, "text").strip()
+
                 if raw_text:
                     logger.info(f"{LogIcon.ACTION} [iOS] 侧滑【{session_name}】获取到按钮文案: [{raw_text}]")
                     if slide_action and raw_text != slide_action:
@@ -408,7 +431,7 @@ class ChatListPage(ChatPage):
                     logger.info(f"{LogIcon.SUCCESS} [iOS] 已点击侧滑菜单: [{raw_text}]")
                     return raw_text
 
-                mapped_text = self._resolve_ios_swipe_action_label(menu_locator, slide_action)
+                mapped_text = slide_action or pure_icon_label
                 logger.info(f"{LogIcon.ACTION} [iOS] 侧滑按钮无文本属性，按纯图标语义映射为: [{mapped_text}]")
                 self.click_element(menu_btn, desc=f"iOS 侧滑按钮 {mapped_text or '操作'}")
                 logger.info(f"{LogIcon.SUCCESS} [iOS] 已点击纯图标侧滑按钮: [{mapped_text or '操作'}]")
@@ -416,18 +439,20 @@ class ChatListPage(ChatPage):
             finally:
                 self._set_ios_snapshot_max_children(self._IOS_DEFAULT_SNAPSHOT_MAX_CHILDREN)
 
-        # 1. 执行左滑手势并自适应容错
+        # 1. 执行左滑手势并自适应容错（单次查找复用按钮句柄，避免先 get_attribute 再 click 重复查 DOM）
         self.swipe_on_element(session_row, slid_type='left', duration=300, toptime=500)
-        menu_text = (self.get_attribute(menu_locator, 'text') or "").strip()
+        menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
+        menu_text = self.read_element_attr(menu_btn, 'text').strip() if menu_btn is not None else ""
 
         # 滑动未成功暴露菜单时的轻量补偿重试
         if not menu_text:
             logger.warning(f"{LogIcon.WARN} 首次左滑未获取到菜单文案，尝试补偿左滑...")
             refreshed_row = self._get_row_element_by_name(session_name) or session_row
             self.swipe_on_element(refreshed_row, slid_type='left', duration=300, toptime=500)
-            menu_text = (self.get_attribute(menu_locator, 'text') or "").strip()
+            menu_btn = self.find_element(menu_locator, timeout=2, raise_exception=False, expect_missing=True)
+            menu_text = self.read_element_attr(menu_btn, 'text').strip() if menu_btn is not None else ""
 
-        if not menu_text:
+        if menu_btn is None or not menu_text:
             raise RuntimeError(f"侧滑会话【{session_name}】后，未能获取到菜单按钮的文案！")
         logger.info(f"{LogIcon.ACTION} 侧滑【{session_name}】获取到按钮文案: [{menu_text}]")
 
@@ -435,7 +460,7 @@ class ChatListPage(ChatPage):
         if slide_action:
             if menu_text == slide_action:
                 logger.info(f"{LogIcon.ACTION} 准备执行点击动作: 【{slide_action}】...")
-                self.click(menu_locator, force_wait=True)
+                self.click_element(menu_btn, desc=f"侧滑菜单 {slide_action}")
                 logger.info(f"{LogIcon.SUCCESS} 执行点击动作完成: 【{slide_action}】")
             else:
                 logger.info(f"{LogIcon.FAIL} 当前按钮为[{menu_text}]，无需执行[{slide_action}]，安全右滑收起侧滑菜单。")
@@ -449,7 +474,7 @@ class ChatListPage(ChatPage):
         else:
             # 盲点模式（不传 slide_action 时直接点击）
             logger.info(f"{LogIcon.ACTION} 准备执行侧滑菜单点击: [{menu_text}] (盲点模式)...")
-            self.click(menu_locator, force_wait=True)
+            self.click_element(menu_btn, desc=f"侧滑菜单 {menu_text}")
             logger.info(f"{LogIcon.SUCCESS} (盲点模式) 对 {session_name} 点击了侧滑菜单完成: [{menu_text}]")
         return menu_text
 

@@ -55,10 +55,11 @@ class _ChatSettingLocatorIos(_CommonLocatorIos):
     # 消息免打扰
     SETTING_CHAT_REMIND = (AppiumBy.ACCESSIBILITY_ID, "消息免打扰")                     # 消息免打扰条目
     SETTING_CHAT_REMIND_TEXT = SETTING_CHAT_REMIND                                      # 消息免打扰文本
-    SETTING_CHAT_REMIND_BTN = (                                                         # 消息免打扰开关
+    SETTING_CHAT_REMIND_BTN = (                                                         # 消息免打扰开关（兼容单聊 Button 'ic switch c/o' 与群详情原生 Switch，开启后 Switch name 追加“以下消息仍通知”子项文案）
         AppiumBy.IOS_CLASS_CHAIN,
-        f"{_TABLE_PREFIX}/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '消息免打扰'$]"
-        "/XCUIElementTypeButton[`name == 'ic switch c'`]",
+        "**/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '消息免打扰' AND visible == 1$]"
+        "/*[`visible == 1 AND ((type == 'XCUIElementTypeSwitch' AND name BEGINSWITH '消息免打扰') "
+        "OR (type == 'XCUIElementTypeButton' AND name BEGINSWITH 'ic switch'))`]",
     )
 
     # 聊天密码

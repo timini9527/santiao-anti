@@ -317,16 +317,16 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeTable[`visible == 1`][1]",
     )
 
-    # 会话列表首条可见条目文本（用于 iOS 快速刷顶轻量指纹，避免全树 XPath 与 page_source）
+    # 会话列表首条可见条目文本（用于 iOS 快速刷顶轻量指纹，直属子节点避免 /**/ 深度遍历拖慢）
     CONVERSATION_FIRST_VISIBLE_ITEM = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][1]/**/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][1]/XCUIElementTypeStaticText[`visible == 1`][1]",
     )
 
-    # 会话列表末条可见条目文本（用于 iOS 快速刷底轻量指纹，避免全树 XPath 与 page_source）
+    # 会话列表末条可见条目文本（用于 iOS 快速刷底轻量指纹，直属子节点避免 /**/ 深度遍历拖慢）
     CONVERSATION_LAST_VISIBLE_ITEM = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/**/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/XCUIElementTypeStaticText[`visible == 1`][1]",
     )
 
     # 单个会话卡片条目根容器 (仅匹配当前可见会话，过滤屏外缓存 Cell)
@@ -543,12 +543,8 @@ class _HomeLocatorIos(_CommonLocatorIos):
 
     @classmethod
     def get_session_by_name(cls, name: str) -> Tuple[str, str]:
-        """通过会话名称反向向上获取该条目的外层 Cell 根容器"""
-        safe_name = name.replace("'", "\\'")
-        return (
-            AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[.//*[@name='{safe_name}']]",
-        )
+        """按会话名称定位首页会话条目（复用直达标题 ClassChain，避开 Cell[$...$] 子谓词在长 Table 下的 ~4.5s 性能退化）"""
+        return cls.get_session_title_by_name(name, match_type="exact")
 
     @classmethod
     def get_time_by_name(cls, name: str) -> Tuple[str, str]:
@@ -560,13 +556,20 @@ class _HomeLocatorIos(_CommonLocatorIos):
         )
 
     @classmethod
-    def get_disable_by_name(cls, name: str) -> Tuple[str, str]:
-        """精确获取某一个会话条目中的停用/免打扰静音图标"""
+    def get_mute_icon_by_name(cls, name: str) -> Tuple[str, str]:
+        """精确获取某一个会话条目中的免打扰静音图标（未静音时父容器折叠为 1×1，开启后展开为 17×17，按父容器宽高 > 1 严格区分）"""
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_do_not_disturb']",
+            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]"
+            "/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]"
+            "/XCUIElementTypeImage[@name='ic_do_not_disturb']",
         )
+
+    @classmethod
+    def get_disable_by_name(cls, name: str) -> Tuple[str, str]:
+        """精确获取某一个会话条目中的停用/免打扰静音图标"""
+        return cls.get_mute_icon_by_name(name)
 
     @classmethod
     def get_group_icon_by_name(cls, name: str) -> Tuple[str, str]:

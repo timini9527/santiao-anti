@@ -537,7 +537,9 @@ class GestureBase(ElementBase):
             # 1. 优先采用列表条目指纹比对（100% 免疫阻尼回弹坐标抖动）
             if item_locator:
                 elems = self.find_elements(item_locator, timeout=1, expect_missing=True)
-                current_items_text = [t for e in elems if (t := self.read_element_attr(e, "text"))]
+                # 仅提取首/末可见条目指纹（1~2 次文本读取替代全屏 N 次 RPC），边界判定完全等价
+                boundary_elems = [elems[0]] if len(elems) == 1 else ([elems[0], elems[-1]] if elems else [])
+                current_items_text = [t for e in boundary_elems if (t := self.read_element_attr(e, "text"))]
                 if i > 0 and current_items_text and current_items_text == previous_items_text:
                     logger.info(f"{LogIcon.SUCCESS} 列表条目指纹无变化，确认已触达边界 (滑动次数: {i})")
                     break

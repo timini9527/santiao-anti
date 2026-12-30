@@ -503,6 +503,38 @@ class HomePage(BasePage):
         logger.warning(f"{LogIcon.ACTION} 等待会话 [{name}] 状态为 【{expected_status}】 超时({timeout}s)")
         return False
     
+    # 主页 - 会话获取免打扰静音标识状态
+    def get_session_mute_icon_status(
+        self,
+        name: str,
+        expected: Optional[bool] = None,
+        timeout: float = 3.0,
+    ) -> Optional[bool]:
+        """
+        获取首页指定会话名称右侧免打扰静音标识（铃铛图标）是否显示。
+        当前仅 iOS 已按真机 XML 校准；Android / 鸿蒙返回 None（调用方可安全跳过）。
+        :param name: 会话名称
+        :param expected: 预期显示状态（True 侧重等待出现，False 侧重等待消失，None 为单次探测）
+        :param timeout: 最大等待超时（秒）
+        :return: True(显示) / False(不显示) / None(当前平台暂未适配)
+        """
+        if self._platform_name != "ios":
+            return None
+        logger.info(f"{LogIcon.FIND} 正在校验首页会话 [{name}] 免打扰静音标识 (expected={expected})...")
+        locator = HomeLocator.get_mute_icon_by_name(name)
+        if expected is False:
+            disappeared = self.wait_until_element_disappear(locator, timeout=timeout)
+            is_visible = not disappeared
+        else:
+            is_visible = self.is_element_exist(
+                locator,
+                timeout=timeout,
+                raise_exception=False,
+                expect_missing=(expected is None),
+            )
+        logger.info(f"{LogIcon.ACTION} 首页会话 [{name}] 免打扰静音标识显示状态: {is_visible}")
+        return is_visible
+
     # 主页 - 会话获取停用状态
     def get_disable_status(self, name: str) -> bool:
         """
@@ -538,21 +570,28 @@ class HomePage(BasePage):
 
         center_x = int(screen_width * 0.5)
 
-        # 底部安全边界：底部 EXPAND_MENU 的顶部 Y 坐标；若无则兜底为屏幕高度
-        bottom_item = self.find_element(HomeLocator.EXPAND_MENU, timeout=1, raise_exception=False)
-        safe_bottom_boundary = self.get_element_rect(bottom_item)['y'] if bottom_item else screen_height
-
-        # 顶部安全边界：顶部导航标题的底部 Y 坐标，防止顶部遮挡误判
-        top_item = self.find_element(HomeLocator.MIDDLE_TITLE, timeout=1, raise_exception=False)
-        if top_item:
-            top_rect = self.get_element_rect(top_item)
-            safe_top_boundary = top_rect['y'] + top_rect['height']
+        # 顶部/底部安全边界按设备会话缓存（导航栏与悬浮底栏高度固定，避免每次调用重复查 2 次 DOM）
+        raw_driver = getattr(self.driver, "raw_driver", self.driver)
+        cached_bounds = getattr(raw_driver, "_home_safe_y_bounds", None)
+        if isinstance(cached_bounds, tuple) and len(cached_bounds) == 2:
+            safe_top_boundary, safe_bottom_boundary = cached_bounds
         else:
-            safe_top_boundary = 0
+            bottom_item = self.find_element(HomeLocator.EXPAND_MENU, timeout=1, raise_exception=False, expect_missing=True)
+            safe_bottom_boundary = self.get_element_rect(bottom_item)['y'] if bottom_item else screen_height
+
+            top_item = self.find_element(HomeLocator.MIDDLE_TITLE, timeout=1, raise_exception=False, expect_missing=True)
+            if top_item:
+                top_rect = self.get_element_rect(top_item)
+                safe_top_boundary = top_rect['y'] + top_rect['height']
+            else:
+                safe_top_boundary = 0
+
+            if top_item is not None and bottom_item is not None:
+                setattr(raw_driver, "_home_safe_y_bounds", (safe_top_boundary, safe_bottom_boundary))
 
         # 2. 动态探查与智能自适应微调
         for attempt in range(max_attempts):
-            session_item = self.find_element(locator, timeout=1.5, raise_exception=False)
+            session_item = self.find_element(locator, timeout=1.5, raise_exception=False, expect_missing=True)
 
             if not session_item:
                 if allow_swipe:

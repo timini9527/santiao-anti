@@ -1,5 +1,5 @@
 import time
-from typing import Optional
+from typing import Any, Optional
 import allure
 import pytest
 import pytest_check as check
@@ -39,7 +39,6 @@ class TestChatList:
 
         try:
             self.mainPage.go_to_main_page()
-            self.chatListPage._quick_slide_to_top()
         except Exception as e:
             logger.warning(f'{LogIcon.WARN} Setup 预置首页状态异常: {e}')
         yield
@@ -169,15 +168,16 @@ class TestChatList:
     @allure.story('进入私聊/群聊会话')
     @allure.title('进入私聊/群聊会话-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
-    def test_enter_chat(self, strategy):
+    def test_enter_chat(self, strategy: Any) -> None:
         """
         进入私聊/群聊会话，发送消息并验证
         :param strategy: 会话策略对象
         """
-        self.chatListPage.enter_chat(strategy.name)
-        top_name = self.chatListPage.get_top_name()
-        assert strategy.name in top_name, f'❌ 获取会话名称失败, 顶部未包含【{strategy.name}】, 实际顶部显示为: {top_name}'
-        self._send_and_verify_message(f'{strategy.name}要进行测试了')
+        with allure.step(f'1. 进入【{strategy.desc}】会话并发送消息校验'):
+            self.chatListPage.enter_chat(strategy.name)
+            top_name = self.chatListPage.get_top_name()
+            assert strategy.name in top_name, f'❌ 获取会话名称失败, 顶部未包含【{strategy.name}】, 实际顶部显示为: {top_name}'
+            self._send_and_verify_message(f'{strategy.name}要进行测试了')
 
 
     @pytest.mark.p1
@@ -186,16 +186,42 @@ class TestChatList:
     @allure.title('单个会话侧滑(静音、取消静音、置顶、取消置顶)功能-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式'), pytest.param(GROUP_STRATEGY, id='群聊模式')])
     @pytest.mark.parametrize('action', [pytest.param(x, id=x.action_desc) for x in SETTING_ACTIONS])
-    def test_slide_settings(self, strategy, action):
+    def test_slide_settings(self, strategy: Any, action: Any) -> None:
         allure.dynamic.story(action.story)
         allure.dynamic.title(f'侧滑设置 | {strategy.desc} - {action.action_desc}')
+        is_mute_action = action.get_status_method == 'get_switch_remind_status'
+        expected_muted = action.expected_status == 'true'
+        with allure.step(f'0. 确保【{strategy.desc}】会话存在于首页安全可视区'):
+            if not self.homePage.ensure_item_safe_visible(strategy.name, allow_swipe=False):
+                if not self.chatListPage.is_session_exist_in_list(strategy.name, timeout=0.5):
+                    self.chatListPage.common_enter_chat(strategy.name)
+                    self.chatListPage.send_message(f'[{strategy.name}] 侧滑设置基准消息')
+                    self.mainPage.go_to_main_page()
+                    self.homePage.exit_search_if_present()
+                is_visible = self.homePage.ensure_item_safe_visible(strategy.name, allow_swipe=True)
+                assert is_visible, f'❌ 会话【{strategy.name}】无法安全呈现在可视区，中止侧滑'
         with allure.step(f'1. 在消息列表侧滑【{strategy.desc}】并点击【{action.action_desc}】'):
             locator = getattr(strategy, action.locator_attr)
             menu_text = self.chatListPage.set_notice(strategy.name, locator)
             check.is_in(menu_text, action.expected_menu_texts, f'侧滑按钮文案不匹配, 实际为: {menu_text}')
+            if is_mute_action:
+                list_mute_icon = self.homePage.get_session_mute_icon_status(strategy.name, expected=expected_muted)
+                if list_mute_icon is not None:
+                    check.equal(
+                        list_mute_icon,
+                        expected_muted,
+                        f'首页会话列表【{strategy.name}】免打扰标识状态不符！预期显示: {expected_muted}, 实际: {list_mute_icon}',
+                    )
         with allure.step(f'2. 进入【{strategy.desc}】会话并打开更多设置'):
-            session_status = self.chatListPage.enter_session(strategy.name)
-            assert session_status is True, f'进入会话失败, 未找到目标会话: {strategy.name}'
+            self.chatListPage.common_enter_chat(strategy.name)
+            if is_mute_action:
+                top_mute_icon = self.chatListPage.get_top_mute_icon_status(expected=expected_muted)
+                if top_mute_icon is not None:
+                    check.equal(
+                        top_mute_icon,
+                        expected_muted,
+                        f'聊天页顶栏【{strategy.name}】免打扰标识状态不符！预期显示: {expected_muted}, 实际: {top_mute_icon}',
+                    )
             self.chatListPage.click_more_button()
         with allure.step('3. 校验最终设置状态是否符合预期'):
             get_status_func = getattr(self.chatSettingPage, action.get_status_method)
@@ -208,7 +234,7 @@ class TestChatList:
     @allure.story('单个会话侧滑置顶，滑到最底部让最后一个会话置顶并验证')
     @allure.title('单个会话侧滑置顶：底部会话置顶后成功跃升至顶部第一位-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式')])
-    def test_slide_top_last_session(self, strategy):
+    def test_slide_top_last_session(self, strategy: Any) -> None:
         target_name: Optional[str] = None
         need_restore: bool = False
 
@@ -238,13 +264,10 @@ class TestChatList:
         finally:
             if target_name and need_restore:
                 with allure.step(f'3. 环境自愈：精准还原【{target_name}】的置顶状态'):
-                    try:
-                        self.mainPage.go_to_main_page()
-                        self.chatListPage._quick_slide_to_top()
-                        self.chatListPage.slide_top_session(target_name, action='取消置顶')
-                        logger.info(f'{LogIcon.SUCCESS} 已成功还原【{target_name}】的置顶状态')
-                    except Exception as e:
-                        logger.warning(f'{LogIcon.WARN} 环境自愈取消置顶异常: {e}')
+                    self.mainPage.go_to_main_page()
+                    self.chatListPage._quick_slide_to_top()
+                    self.chatListPage.slide_top_session(target_name, action='取消置顶')
+                    logger.info(f'{LogIcon.SUCCESS} 已成功还原【{target_name}】的置顶状态')
 
 
     @pytest.mark.p1
@@ -252,7 +275,7 @@ class TestChatList:
     @allure.story('批量置顶/取消置顶会话')
     @allure.title('批量置顶与取消置顶会话（穿透校验底层状态）-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(SLIDE_STRATEGY, id='侧滑模式')])
-    def test_batch_slide_top(self, strategy):
+    def test_batch_slide_top(self, strategy: Any) -> None:
         """ 批量置顶与取消置顶全生命周期闭环流转测试 """
         target_batch: list[str] = []
         batch_limit = 3
@@ -307,12 +330,9 @@ class TestChatList:
 
         finally:
             with allure.step('5. 环境自愈：彻底清理残留置顶会话'):
-                try:
-                    self.mainPage.go_to_main_page()
-                    self._clear_all_pinned_sessions()
-                    logger.info(f'{LogIcon.SUCCESS} 批量测试环境自愈完成')
-                except Exception as e:
-                    logger.warning(f'{LogIcon.WARN} 环境清理异常: {e}')
+                self.mainPage.go_to_main_page()
+                self._clear_all_pinned_sessions()
+                logger.info(f'{LogIcon.SUCCESS} 批量测试环境自愈完成')
 
 
     @pytest.mark.p2
@@ -320,7 +340,7 @@ class TestChatList:
     @allure.story('置顶会话折叠验证')
     @allure.title('置顶会话折叠验证-状态：已完成')
     @pytest.mark.parametrize('scenario', [pytest.param(x, id=x.desc) for x in TOP_FOLD_SCENARIOS])
-    def test_top_fold(self, scenario):
+    def test_top_fold(self, scenario: Any) -> None:
         if scenario.is_first:
             with allure.step('0. 环境初始化：彻底取消所有历史已置顶会话'):
                 self._clear_all_pinned_sessions()
@@ -363,7 +383,7 @@ class TestChatList:
     @allure.title('单个会话侧滑删除功能(清空聊天记录/隐藏会话/取消删除)-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER2, id='私聊模式'), pytest.param(GROUP_STRATEGY2, id='群聊模式')])
     @pytest.mark.parametrize('action', [pytest.param(x, id=x.action_desc) for x in DELETE_ACTIONS])
-    def test_slide_delete(self, strategy, action):
+    def test_slide_delete(self, strategy: Any, action: Any) -> None:
         allure.dynamic.story(action.story)
         allure.dynamic.title(f'侧滑删除 | {strategy.desc} - {action.action_desc}')
 
@@ -412,7 +432,7 @@ class TestChatList:
     @allure.story('验证会话草稿模式状态')
     @allure.title('验证会话草稿模式状态-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式')])
-    def test_draft_mode(self, strategy):
+    def test_draft_mode(self, strategy: Any) -> None:
         draft_content = f'{strategy.name}草稿测试内容'
         with allure.step(f'1. 进入【{strategy.desc}】会话并输入未发送的草稿内容'):
             self.chatListPage.enter_chat(strategy.name)
@@ -436,7 +456,7 @@ class TestChatList:
     @allure.story('验证会话未读/已读状态')
     @allure.title('验证会话发送消息后即时呈现【未读】状态-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式')])
-    def test_unread_mode(self, strategy):
+    def test_unread_mode(self, strategy: Any) -> None:
         """
         【单端基线】验证发送端发送消息后，会话列表即时呈现【未读】阅读回执状态
         注：完整的【未读 -> 已读】跨端状态机流转已解耦沉淀至双端套件 test_chat_list_double.py 中
@@ -454,7 +474,7 @@ class TestChatList:
     @allure.story('验证会话停用状态')
     @allure.title('验证会话停用状态-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_DISABLE1, id='停用账号')])
-    def test_disable_mode(self, strategy):
+    def test_disable_mode(self, strategy: Any) -> None:
         with allure.step(f'1. 进入【{strategy.desc}】会话并发送消息'):
             self.chatListPage.enter_chat(strategy.name)
             self.chatListPage.send_message(f'{strategy.name}要进行测试了')
@@ -521,7 +541,7 @@ class TestChatList:
     @allure.story('验证会话内容发送失败状态')
     @allure.title('断网环境-验证消息发送失败(红点感叹号)状态-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式')])
-    def test_message_failed_status_under_offline(self, strategy):
+    def test_message_failed_status_under_offline(self, strategy: Any) -> None:
         """
         【断网专项】验证在没有网络(断网)状态下发送消息，消息超时最终呈现【发送失败】(红色感叹号) 状态
         """
@@ -543,10 +563,7 @@ class TestChatList:
                 logger.info(f'{LogIcon.FAIL} 会话列表当前消息状态: {fail_status}')
         finally:
             with allure.step('环境自愈：强制恢复正常全网连接并安全重置至首页'):
-                try:
-                    self.chatListPage.set_network_connection('online')
-                except Exception as e:
-                    logger.warning(f'{LogIcon.WARN} 网络恢复异常: {e}')
+                self.chatListPage.set_network_connection('online')
             
 
     @pytest.mark.p1
@@ -558,7 +575,7 @@ class TestChatList:
         pytest.param(GROUP_STRATEGY, id='群聊模式')
     ])
     @pytest.mark.parametrize('content_strategy', [pytest.param(x, id=x.desc) for x in CHAT_CONTENT_SCENARIOS])
-    def test_chat_content_status(self, session_strategy, content_strategy):
+    def test_chat_content_status(self, session_strategy: Any, content_strategy: Any) -> None:
         allure.dynamic.title(f'会话内容状态 | {session_strategy.desc} - {content_strategy.desc}')
         with allure.step(f'1. 进入【{session_strategy.desc}】会话并发送【{content_strategy.desc}】'):
             self.chatListPage.enter_chat(session_strategy.name)

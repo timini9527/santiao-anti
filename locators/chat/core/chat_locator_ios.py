@@ -267,6 +267,10 @@ class _ChatLocatorIos(_CommonLocatorIos):
         f"({_HEADER_TITLE_BOX}//XCUIElementTypeStaticText)[1]",
     )
     TOP_TV_TITLE = TOP_USER_NAME_XPATH                                                  # 顶部标题通用入口
+    TOP_MUTE_ICON = (                                                                   # 顶部标题栏免打扰静音图标（仅匹配前台可见节点，隔离底层首页列表隐藏节点）
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeImage' AND name == 'ic_do_not_disturb' AND visible == 1",
+    )
     TOP_SHORT_NUMBER = (                                                                # 群聊 ID
         AppiumBy.XPATH,
         f"{_HEADER_TITLE_BOX}//XCUIElementTypeStaticText[contains(@name, 'ID') or contains(@name, '群号')]",

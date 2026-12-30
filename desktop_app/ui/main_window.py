@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QStackedWidget, QFrame, QToolTip
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QTimer
+from PyQt6.QtCore import Qt, QEvent, pyqtSignal, QRectF, QPointF, QTimer
 from PyQt6.QtGui import (
     QPainter, QColor, QPen, QBrush, QRadialGradient,
     QFont, QPalette, QMouseEvent, QPixmap, QIcon, QKeySequence, QShortcut
@@ -668,6 +668,15 @@ class MainWindow(QMainWindow):
                     user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_icon_small)
             except Exception:
                 pass
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            page_insp = getattr(self, "page_inspector", None)
+            insp = getattr(page_insp, "inspector", None)
+            dlg = getattr(insp, "search_dialog", None)
+            if page_insp is not None and not getattr(page_insp, "is_undocked", False) and dlg is not None and dlg.isVisible():
+                dlg.sync_owner_minimized(self.isMinimized())
 
     def closeEvent(self, event):
         from desktop_app.core.operation_logger import log_user_op
