@@ -312,8 +312,8 @@ CloseApplicationsFilter=*.exe
 RestartApplications=no
 
 [Dirs]
-; 将运行时与加密资产收拢目录默认设为 Windows 隐藏文件夹，使安装根目录极致整洁（不影响程序读写与完整卸载）
-Name: "{{app}}\\_internal"; Attribs: hidden
+; 将运行时与加密资产收拢目录设为系统级隐藏文件夹（H+S），即使开启「显示隐藏的项目」也默认不可见（不影响程序读写与完整卸载）
+Name: "{{app}}\\_internal"; Attribs: hidden system
 
 [Files]
 ; 1. 桌面端应用主程序与内部运行库（安装根目录仅呈现主程序 exe 与 _internal，彻底隐藏业务工程结构）
