@@ -22,8 +22,9 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from desktop_app.core.paths import (
+    LOGS_DIR,
     REPORTS_DIR,
-    ALLURE_CLI_DIR
+    ALLURE_CLI_DIR,
 )
 
 # 国际标准 ANSI / VT100 转义控制序列与不可打印字符匹配正则
@@ -138,6 +139,33 @@ class TestExecutionWorker(QThread):
         except Exception:
             pass
         env["PATH"] = os.pathsep.join(path_items)
+
+        # 同步注入 ANDROID_HOME / ANDROID_SDK_ROOT，并在连接本机 Appium 时自动自愈缺 ANDROID_HOME 的旧 Appium 进程
+        try:
+            sdk_root = SmartPathResolver.ensure_android_sdk_root()
+            if sdk_root:
+                env["ANDROID_HOME"] = sdk_root
+                env["ANDROID_SDK_ROOT"] = sdk_root
+            local_ports: list[int] = []
+            for ap_key in ("remote_appium", "remote_appium2", "remote_appium3"):
+                raw_ap = str(self.config.get(ap_key) or "").strip()
+                if not raw_ap:
+                    continue
+                host_part = raw_ap.replace("http://", "").replace("https://", "").split("/", 1)[0]
+                if host_part.startswith(("127.0.0.1:", "localhost:")):
+                    port_s = host_part.rsplit(":", 1)[-1]
+                    if port_s.isdigit() and int(port_s) not in local_ports:
+                        local_ports.append(int(port_s))
+            if not local_ports and not any(self.config.get(k) for k in ("remote_appium", "remote_appium2", "remote_appium3")):
+                local_ports = [4723, 4724, 4725]
+            if local_ports and not self._is_killed:
+                SmartPathResolver.ensure_local_appium_has_android_sdk(
+                    ports=local_ports,
+                    log_cb=self.log_signal.emit,
+                    logs_dir=LOGS_DIR,
+                )
+        except Exception:
+            pass
 
         env["PYTHONPATH"] = PROJECT_ROOT
 

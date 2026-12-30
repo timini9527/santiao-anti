@@ -4133,38 +4133,44 @@ class MobilePage(QWidget):
                     except Exception as e:
                         emit_log(f"  ⚠️ [ADB] 预热提示: {e}")
 
-            # 若 4723 / 4724 / 4725 均已在监听，则直接反馈运行中，避免重复叠起端口冲突进程
+            # 先定位 appium 可执行文件，确保自愈重启旧进程前具备可靠重拉能力
+            appium_bin = SmartPathResolver.find_appium_executable()
+
+            # 若 4723 / 4724 / 4725 已在线，先检查运行中的 Appium 进程是否缺少 ANDROID_HOME；
+            # 若缺少且本机可构造 Android SDK 并重拉 Appium，自动重启补齐环境变量
             cluster_ports = (4723, 4724, 4725)
             already_alive = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
+            if already_alive and appium_bin and SmartPathResolver.ensure_android_sdk_root():
+                stale_pids = self._find_stale_appium_pids_without_sdk()
+                if stale_pids:
+                    emit_log(
+                        f"⚠️ [环境自愈] 检测到运行中的 Appium 进程 (PID: {', '.join(map(str, stale_pids))}) "
+                        "缺少 ANDROID_HOME，正在自动重启并注入 Android SDK 环境..."
+                    )
+                    for spid in stale_pids:
+                        try:
+                            if sys.platform == "win32":
+                                self._terminate_windows_pid(spid)
+                            else:
+                                import psutil
+
+                                psutil.Process(spid).kill()
+                        except Exception:
+                            pass
+                    wait_end = time.monotonic() + 3.0
+                    while time.monotonic() < wait_end:
+                        already_alive = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
+                        if not already_alive:
+                            break
+                        time.sleep(0.15)
+                    already_alive = [p for p in cluster_ports if self._probe_appium_port(p)[0]]
+
             if len(already_alive) == len(cluster_ports):
                 emit_log("✅ [服务已运行] 端口 4723、4724、4725 均已在线，无需重复启动。")
                 emit_log("==================================================")
                 return {"status": "already_running", "ports": already_alive}
 
             ports_to_start = [p for p in cluster_ports if p not in already_alive]
-
-            # 方案 1: 优先直接检测系统环境中的 appium 命令进行原生静默直启 (跨 Win/Mac 自动感知)
-            if sys.platform == "darwin":
-                try:
-                    from desktop_app.core.path_resolver import ensure_cross_platform_path
-
-                    ensure_cross_platform_path()
-                except Exception:
-                    pass
-
-            appium_bin = shutil.which("appium.cmd") or shutil.which("appium")
-            if not appium_bin and sys.platform == "darwin":
-                mac_candidates = [
-                    "/opt/homebrew/bin/appium",
-                    "/usr/local/bin/appium",
-                    os.path.expanduser("~/.local/node/bin/appium"),
-                    "/usr/local/node/bin/appium",
-                    os.path.expanduser("~/.nvm/versions/node/current/bin/appium"),
-                ]
-                for c in mac_candidates:
-                    if os.path.isfile(c) and os.access(c, os.X_OK):
-                        appium_bin = c
-                        break
 
             # 统一构造跨平台 Appium 子进程环境（自动注入 ANDROID_HOME / ANDROID_SDK_ROOT / JAVA_HOME 与完整 PATH）
             appium_env = SmartPathResolver.build_appium_env(appium_bin=appium_bin)
@@ -4492,6 +4498,36 @@ class MobilePage(QWidget):
 
         return False
 
+    @staticmethod
+    def _find_stale_appium_pids_without_sdk() -> List[int]:
+        """扫描当前运行中的 Appium 进程，找出环境变量缺少 ANDROID_HOME/ANDROID_SDK_ROOT 的旧进程 PID。"""
+        return SmartPathResolver.find_stale_appium_pids_without_sdk()
+
+    @staticmethod
+    def _ensure_macos_zshrc_android_home() -> Optional[str]:
+        """macOS 下确保 ~/.zshrc 包含 ANDROID_HOME / ANDROID_SDK_ROOT（幂等写入，便于终端手动起 Appium）。"""
+        if sys.platform != "darwin":
+            return None
+        sdk_root = SmartPathResolver.ensure_android_sdk_root()
+        if not sdk_root:
+            return None
+        zshrc = os.path.expanduser("~/.zshrc")
+        try:
+            existing = ""
+            if os.path.isfile(zshrc):
+                with open(zshrc, "r", encoding="utf-8", errors="ignore") as f:
+                    existing = f.read()
+            if "ANDROID_HOME" not in existing:
+                with open(zshrc, "a", encoding="utf-8") as f:
+                    f.write(
+                        f'\nexport ANDROID_HOME="{sdk_root}"\n'
+                        'export ANDROID_SDK_ROOT="$ANDROID_HOME"\n'
+                        'export PATH="$ANDROID_HOME/platform-tools:$PATH"\n'
+                    )
+        except Exception:
+            pass
+        return sdk_root
+
     def _stop_appium_service(self):
         """关闭 Appium 批量服务 (后台异步执行，跨 Windows / macOS 精准释放 4723~4731 端口并校验彻底释放)"""
         if self._svc_action_busy:
@@ -4533,22 +4569,27 @@ class MobilePage(QWidget):
             else:
                 try:
                     my_pid = os.getpid()
-                    for port in range(4723, 4732):
-                        proc = subprocess.run(
-                            ["lsof", "-nP", f"-tiTCP:{port}", "-sTCP:LISTEN"],
-                            stdin=subprocess.DEVNULL,
-                            capture_output=True,
-                            text=True,
-                            timeout=5,
-                        )
-                        if proc.stdout:
-                            for pid_str in proc.stdout.strip().splitlines():
-                                pid = pid_str.strip()
-                                if pid.isdigit() and int(pid) > 0 and int(pid) != my_pid and pid not in killed_pids:
-                                    killed_pids.add(pid)
-                                    ports_closed.append(port)
-                                    subprocess.run(["kill", "-9", pid], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
-                                    emit_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
+                    lsof_bin = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.isfile("/usr/sbin/lsof") else None)
+                    if lsof_bin:
+                        try:
+                            for port in range(4723, 4732):
+                                proc = subprocess.run(
+                                    [lsof_bin, "-nP", f"-tiTCP:{port}", "-sTCP:LISTEN"],
+                                    stdin=subprocess.DEVNULL,
+                                    capture_output=True,
+                                    text=True,
+                                    timeout=5,
+                                )
+                                if proc.stdout:
+                                    for pid_str in proc.stdout.strip().splitlines():
+                                        pid = pid_str.strip()
+                                        if pid.isdigit() and int(pid) > 0 and int(pid) != my_pid and pid not in killed_pids:
+                                            killed_pids.add(pid)
+                                            ports_closed.append(port)
+                                            subprocess.run(["kill", "-9", pid], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+                                            emit_log(f"  - 已终止 macOS 进程 PID: {pid} (占用端口: {port})")
+                        except Exception as lsof_err:
+                            emit_log(f"  ⚠️ [lsof 扫描提示] {lsof_err}，自动切换 psutil 兜底清理...")
                     # 仅兜底清理残留的 node appium 服务进程，严格排除当前桌面端自身 PID
                     try:
                         import psutil
@@ -4558,7 +4599,7 @@ class MobilePage(QWidget):
                                 continue
                             pname = (p.info.get("name") or "").lower()
                             cmdline = " ".join(p.info.get("cmdline") or []).lower()
-                            if "node" in pname and "appium" in cmdline:
+                            if ("node" in pname or "appium" in pname) and "appium" in cmdline:
                                 p.kill()
                                 killed_pids.add(str(p.info["pid"]))
                     except Exception:
@@ -4932,7 +4973,9 @@ class MobilePage(QWidget):
                     'echo "尝试从腾讯云镜像下载 Android Platform-Tools (adb)..."; '
                     '(curl -fL --progress-bar --connect-timeout 10 "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-darwin.zip" -o "$TMP_ZIP" '
                     '|| (echo "镜像下载失败，回退至 Google 官方源..." && curl -fL --progress-bar "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip" -o "$TMP_ZIP")) && '
-                    'unzip -oq "$TMP_ZIP" -d "$HOME/Library/Android/sdk"'
+                    'unzip -oq "$TMP_ZIP" -d "$HOME/Library/Android/sdk" && '
+                    '(grep -q "ANDROID_HOME" "$HOME/.zshrc" 2>/dev/null || '
+                    'printf "\\nexport ANDROID_HOME=\\"$HOME/Library/Android/sdk\\"\\nexport ANDROID_SDK_ROOT=\\"\\$ANDROID_HOME\\"\\nexport PATH=\\"\\$ANDROID_HOME/platform-tools:\\$PATH\\"\\n" >> "$HOME/.zshrc")'
                 )
                 steps.append(("下载并安装 Android 调试工具 (adb)", ["bash", "-c", install_adb_cmd], True))
 
@@ -5252,6 +5295,8 @@ class MobilePage(QWidget):
 
         # 全部环境已就绪：直接弹窗告知并终止，不重复执行下载
         if not missing_items:
+            if sys.platform == "darwin":
+                self._ensure_macos_zshrc_android_home()
             self.append_log("🎉 [一键装环境] 当前电脑所有移动端自动化核心环境均已安装就绪，无需重复下载！")
             ready_detail = "\n".join(f"• {item}" for item in ready_items)
             adv_block = ""
@@ -5294,6 +5339,8 @@ class MobilePage(QWidget):
             SmartPathResolver.discover_mobile_toolchain(force_refresh=True)
             SmartPathResolver.discover_java_home(force_refresh=True)
             SmartPathResolver.discover_allure_cli(force_refresh=True)
+            if sys.platform == "darwin":
+                self._ensure_macos_zshrc_android_home()
         except Exception:
             pass
         self.btn_install_env.setEnabled(True)

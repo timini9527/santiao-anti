@@ -13,8 +13,10 @@
 import os
 import sys
 import shutil
+import socket
 import subprocess
-from typing import Dict, List, Optional
+import time
+from typing import Callable, Dict, List, Optional, Sequence
 
 
 def ensure_cross_platform_path() -> None:
@@ -665,15 +667,28 @@ class SmartPathResolver:
             if os.path.isdir(bundled_bt):
                 os.makedirs(bt_parent, exist_ok=True)
                 if sys.platform != "win32":
-                    try:
-                        if os.path.islink(bt_ver_dir):
-                            if os.path.realpath(bt_ver_dir) != os.path.realpath(bundled_bt):
-                                os.unlink(bt_ver_dir)
-                                os.symlink(bundled_bt, bt_ver_dir)
-                        elif not os.path.exists(bt_ver_dir):
-                            os.symlink(bundled_bt, bt_ver_dir)
-                    except Exception:
-                        shutil.copytree(bundled_bt, bt_ver_dir, dirs_exist_ok=True)
+                    # build-tools/35.0.0 必须为真实目录（Node.js readdir withFileTypes 对目录软链返回 isDirectory()=false）
+                    if os.path.islink(bt_ver_dir):
+                        os.unlink(bt_ver_dir)
+                    os.makedirs(bt_ver_dir, exist_ok=True)
+                    for entry in os.listdir(bundled_bt):
+                        src_item = os.path.join(bundled_bt, entry)
+                        dst_item = os.path.join(bt_ver_dir, entry)
+                        try:
+                            if os.path.islink(dst_item):
+                                if os.path.realpath(dst_item) == os.path.realpath(src_item):
+                                    continue
+                                os.unlink(dst_item)
+                            elif os.path.isdir(dst_item):
+                                shutil.rmtree(dst_item, ignore_errors=True)
+                            elif os.path.exists(dst_item):
+                                os.remove(dst_item)
+                            os.symlink(src_item, dst_item)
+                        except Exception:
+                            if os.path.isdir(src_item):
+                                shutil.copytree(src_item, dst_item, dirs_exist_ok=True)
+                            elif os.path.isfile(src_item):
+                                _sync_file(src_item, dst_item)
                 else:
                     shutil.copytree(bundled_bt, bt_ver_dir, dirs_exist_ok=True)
 
@@ -734,6 +749,192 @@ class SmartPathResolver:
                 cur_parts.insert(0, b)
         env["PATH"] = os.pathsep.join(cur_parts)
         return env
+
+    @classmethod
+    def find_appium_executable(cls) -> Optional[str]:
+        """定位本机可用的 appium 可执行文件路径（兼容 macOS GUI 无 ~/.zshrc 场景）。"""
+        if sys.platform == "darwin":
+            ensure_cross_platform_path()
+        found = shutil.which("appium.cmd") or shutil.which("appium")
+        if found and os.path.isfile(found):
+            return os.path.abspath(found)
+        if sys.platform == "darwin":
+            for cand in (
+                "/opt/homebrew/bin/appium",
+                "/usr/local/bin/appium",
+                os.path.expanduser("~/.local/node/bin/appium"),
+                "/usr/local/node/bin/appium",
+                os.path.expanduser("~/.nvm/versions/node/current/bin/appium"),
+            ):
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    return os.path.abspath(cand)
+        return None
+
+    @staticmethod
+    def find_stale_appium_pids_without_sdk() -> List[int]:
+        """扫描当前运行中的 Appium 进程，找出环境变量缺少 ANDROID_HOME/ANDROID_SDK_ROOT 的旧进程 PID。"""
+        stale: List[int] = []
+        try:
+            import psutil
+
+            my_pid = os.getpid()
+            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+                pid = proc.info.get("pid")
+                if not pid or pid == my_pid:
+                    continue
+                pname = (proc.info.get("name") or "").lower()
+                cmdline = " ".join(proc.info.get("cmdline") or []).lower()
+                if "appium" not in cmdline:
+                    continue
+                if "node" not in pname and "appium" not in pname:
+                    continue
+                try:
+                    p_env = proc.environ()
+                except Exception:
+                    continue
+                if p_env and not (p_env.get("ANDROID_HOME") or p_env.get("ANDROID_SDK_ROOT")):
+                    stale.append(int(pid))
+        except Exception:
+            pass
+        return sorted(set(stale))
+
+    @classmethod
+    def ensure_local_appium_has_android_sdk(
+        cls,
+        ports: Sequence[int] = (4723, 4724, 4725),
+        log_cb: Optional[Callable[[str], None]] = None,
+        logs_dir: Optional[str] = None,
+    ) -> bool:
+        """
+        用例启动前极速自检（正常场景 <3ms 直接放行）：
+        若本机已有存活的 Appium 进程但缺少 ANDROID_HOME/ANDROID_SDK_ROOT，且本机可重新拉起 Appium，
+        则自动平滑重启对应端口的 Appium 并注入 ANDROID_HOME / JAVA_HOME，避免升级或旧进程导致建连失败。
+        """
+        sdk_root = cls.ensure_android_sdk_root()
+        if not sdk_root:
+            return False
+
+        stale_pids = cls.find_stale_appium_pids_without_sdk()
+        if not stale_pids:
+            return False
+
+        appium_bin = cls.find_appium_executable()
+        if not appium_bin:
+            return False
+
+        def _is_port_open(port: int) -> bool:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.15)
+                    return s.connect_ex(("127.0.0.1", port)) == 0
+            except Exception:
+                return False
+
+        # 尽量从旧进程命令行还原原端口，兜底保留当前监听中的目标端口
+        target_ports: List[int] = []
+        try:
+            import psutil
+
+            for pid in stale_pids:
+                try:
+                    argv = psutil.Process(pid).cmdline()
+                    for idx, tok in enumerate(argv):
+                        if tok in ("-p", "--port") and idx + 1 < len(argv) and argv[idx + 1].isdigit():
+                            p_num = int(argv[idx + 1])
+                            if p_num not in target_ports:
+                                target_ports.append(p_num)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        if not target_ports:
+            for p_num in ports:
+                if _is_port_open(p_num) and p_num not in target_ports:
+                    target_ports.append(p_num)
+        if not target_ports:
+            target_ports = [int(ports[0])] if ports else [4723]
+
+        if log_cb:
+            log_cb(
+                f"⚠️ [环境自愈] 检测到本机 Appium 进程 (PID: {', '.join(map(str, stale_pids))}) "
+                f"缺少 ANDROID_HOME，自动重启端口 {', '.join(map(str, target_ports))} 并注入 {sdk_root} ..."
+            )
+
+        no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
+        for pid in stale_pids:
+            try:
+                if sys.platform == "win32":
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(pid)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=5,
+                        creationflags=no_window,
+                    )
+                else:
+                    import psutil
+
+                    psutil.Process(pid).kill()
+            except Exception:
+                pass
+
+        wait_close = time.monotonic() + 3.0
+        while time.monotonic() < wait_close:
+            if not any(_is_port_open(p) for p in target_ports):
+                break
+            time.sleep(0.15)
+
+        appium_env = cls.build_appium_env(appium_bin=appium_bin)
+        log_root = logs_dir or os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "logs")
+        try:
+            os.makedirs(log_root, exist_ok=True)
+        except Exception:
+            pass
+
+        cwd_dir = cls.get_project_root()
+        for port in target_ports:
+            if _is_port_open(port):
+                continue
+            log_file = os.path.join(log_root, f"appium_{port}.log")
+            try:
+                if sys.platform == "win32":
+                    subprocess.Popen(
+                        f'"{appium_bin}" -p {port} -a 0.0.0.0 --log "{log_file}"',
+                        cwd=cwd_dir,
+                        env=appium_env,
+                        shell=True,
+                        creationflags=no_window,
+                    )
+                else:
+                    subprocess.Popen(
+                        [appium_bin, "-p", str(port), "-a", "0.0.0.0", "--log", log_file],
+                        cwd=cwd_dir,
+                        env=appium_env,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+            except Exception as exc:
+                if log_cb:
+                    log_cb(f"⚠️ [环境自愈] 重启端口 {port} Appium 失败: {exc}")
+
+        wait_ready = time.monotonic() + 12.0
+        while time.monotonic() < wait_ready:
+            if all(_is_port_open(p) for p in target_ports):
+                if log_cb:
+                    log_cb(
+                        f"✅ [环境自愈] 本机 Appium 已带 ANDROID_HOME 重启就绪 "
+                        f"(端口: {', '.join(map(str, target_ports))})，继续执行测试..."
+                    )
+                return True
+            time.sleep(0.3)
+
+        if any(_is_port_open(p) for p in target_ports):
+            return True
+        if log_cb:
+            log_cb("⚠️ [环境自愈] Appium 重启等待超时，请检查 logs/appium_*.log")
+        return False
 
     @classmethod
     def discover_project_assets(cls, source_root: str) -> Dict[str, List[str]]:
