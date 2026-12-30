@@ -4886,6 +4886,36 @@ class MobilePage(QWidget):
             pass
         return appium_ver, installed_drivers
 
+    @staticmethod
+    def _probe_windows_ios_usb_driver() -> Tuple[bool, str]:
+        """探测 Windows 端 iOS USB 底层通信驱动（Apple Mobile Device Service 或本地 usbmux 27015 端口）。"""
+        # 1. 优先探测 127.0.0.1:27015（同时兼容官方服务、微软商店版 iTunes / Apple Devices 与爱思助手 usbmuxd）
+        try:
+            with socket.create_connection(("127.0.0.1", 27015), timeout=0.4):
+                return True, "usbmux 通道在线 (27015)"
+        except Exception:
+            pass
+
+        # 2. 回退查询 Windows 系统服务 Apple Mobile Device Service 状态
+        create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            res = subprocess.run(
+                ["sc", "query", "Apple Mobile Device Service"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+                creationflags=create_no_window,
+            )
+            if res.returncode == 0:
+                if "RUNNING" in (res.stdout or "").upper():
+                    return True, "Apple Mobile Device Service 运行中"
+                return False, "stopped"
+        except Exception:
+            pass
+        return False, "missing"
+
     def _install_mobile_environment(self):
         """
         跨平台一键安装移动端自动化全套运行环境：
@@ -5036,13 +5066,17 @@ class MobilePage(QWidget):
                     ("下载并安装 Android 驱动 (uiautomator2)", ["bash", "-c", _mac_driver_cmd("appium driver install uiautomator2")], True)
                 )
 
-            # 3.3 鸿蒙 HarmonyOS 驱动
+            # 3.3 鸿蒙 HarmonyOS 驱动（未上架 npm，需按 Git 源安装）
             if "harmonyos" in installed_drivers:
                 ready_items.append("鸿蒙驱动 (harmonyos)")
             else:
                 missing_items.append("鸿蒙驱动 (harmonyos)")
+                mac_harmony_cmd = (
+                    "appium driver install --source=git --package=appium-harmonyos-driver "
+                    "https://github.com/zhihu/appium-harmonyos-driver"
+                )
                 steps.append(
-                    ("下载并安装 鸿蒙驱动 (harmonyos)", ["bash", "-c", _mac_driver_cmd("appium driver install harmonyos")], True)
+                    ("下载并安装 鸿蒙驱动 (harmonyos)", ["bash", "-c", _mac_driver_cmd(mac_harmony_cmd)], True)
                 )
 
             # 4. 自动检测并补齐 Java 17 (便携 JDK) 与 Allure CLI（免 Homebrew / 免管理员）
@@ -5181,6 +5215,8 @@ class MobilePage(QWidget):
             installed_drivers = set()
             npm_exec = npm_bin or "npm.cmd"
             appium_exec = appium_bin or "appium.cmd"
+            # 兼容新机刚由 winget 装完 Node.js 后当前进程 PATH 未刷新的场景
+            win_path_prefix = 'set "PATH=%ProgramFiles%\\nodejs;%APPDATA%\\npm;%PATH%" && '
             if appium_bin:
                 appium_ver, installed_drivers = self._probe_installed_appium_drivers(appium_bin)
                 ver_tag = f"v{appium_ver}" if appium_ver else "已安装"
@@ -5188,19 +5224,28 @@ class MobilePage(QWidget):
             else:
                 missing_items.append("Appium Server (全局服务)")
                 win_appium_cmd = (
+                    f'{win_path_prefix}('
                     f'"{npm_exec}" install -g appium --registry=https://registry.npmmirror.com --loglevel=http '
                     f'|| "{npm_exec}" install -g appium --registry=https://mirrors.cloud.tencent.com/npm/ --loglevel=http '
-                    f'|| "{npm_exec}" install -g appium --registry=https://registry.npmjs.org --loglevel=http'
+                    f'|| "{npm_exec}" install -g appium --registry=https://registry.npmjs.org --loglevel=http)'
                 )
                 steps.append(("下载并安装 Appium Server (多镜像容灾)", ["cmd", "/c", win_appium_cmd], False))
 
-            def _win_driver_cmd(drv_name: str) -> List[str]:
+            def _win_driver_cmd(install_args: str) -> List[str]:
                 cmd_str = (
-                    f'(set NPM_CONFIG_REGISTRY=https://registry.npmmirror.com&& "{appium_exec}" driver install {drv_name}) '
-                    f'|| (set NPM_CONFIG_REGISTRY=https://mirrors.cloud.tencent.com/npm/&& "{appium_exec}" driver install {drv_name}) '
-                    f'|| (set NPM_CONFIG_REGISTRY=https://registry.npmjs.org&& "{appium_exec}" driver install {drv_name})'
+                    f'{win_path_prefix}('
+                    f'(set NPM_CONFIG_REGISTRY=https://registry.npmmirror.com&& "{appium_exec}" driver install {install_args}) '
+                    f'|| (set NPM_CONFIG_REGISTRY=https://mirrors.cloud.tencent.com/npm/&& "{appium_exec}" driver install {install_args}) '
+                    f'|| (set NPM_CONFIG_REGISTRY=https://registry.npmjs.org&& "{appium_exec}" driver install {install_args}))'
                 )
                 return ["cmd", "/c", cmd_str]
+
+            if "xcuitest" in installed_drivers:
+                ready_items.append("iOS 驱动 (xcuitest)")
+            else:
+                missing_items.append("iOS 驱动 (xcuitest)")
+                xcuitest_spec = "xcuitest@7" if appium_ver.startswith("2.") else "xcuitest"
+                steps.append(("下载并安装 iOS 驱动 (xcuitest)", _win_driver_cmd(xcuitest_spec), True))
 
             if "uiautomator2" in installed_drivers:
                 ready_items.append("Android 驱动 (uiautomator2)")
@@ -5212,7 +5257,64 @@ class MobilePage(QWidget):
                 ready_items.append("鸿蒙驱动 (harmonyos)")
             else:
                 missing_items.append("鸿蒙驱动 (harmonyos)")
-                steps.append(("下载并安装 鸿蒙驱动 (harmonyos)", _win_driver_cmd("harmonyos"), True))
+                win_harmony_args = (
+                    "--source=git --package=appium-harmonyos-driver "
+                    "https://github.com/zhihu/appium-harmonyos-driver"
+                )
+                steps.append(("下载并安装 鸿蒙驱动 (harmonyos)", _win_driver_cmd(win_harmony_args), True))
+
+            # Windows 端 iOS USB 底层通信驱动检测与内置 MSI 静默安装（支持免 iTunes/爱思助手直连 iPhone）
+            ios_drv_ok, ios_drv_detail = self._probe_windows_ios_usb_driver()
+            if ios_drv_ok:
+                ready_items.append(f"iOS USB 通信驱动 ({ios_drv_detail})")
+            else:
+                msi_path = os.path.join(
+                    SmartPathResolver.get_project_root(),
+                    "tools",
+                    "drivers",
+                    "ios",
+                    "AppleMobileDeviceSupport64.msi",
+                )
+                if ios_drv_detail == "stopped":
+                    missing_items.append("iOS USB 通信驱动 (启动 Apple Mobile Device Service)")
+                    start_svc_ps = (
+                        "$ErrorActionPreference='Stop'; "
+                        "Write-Host '正在请求管理员权限启动 Apple Mobile Device Service 服务...'; "
+                        "Start-Process -FilePath 'sc.exe' -ArgumentList @('start', '\"Apple Mobile Device Service\"') -Verb RunAs -Wait -WindowStyle Hidden; "
+                        "Start-Sleep -Seconds 1; "
+                        "$svc=Get-Service -Name 'Apple Mobile Device Service' -ErrorAction SilentlyContinue; "
+                        "if($null -eq $svc -or $svc.Status -ne 'Running'){ throw 'Apple Mobile Device Service 未能进入运行状态' }; "
+                        "Write-Host 'Apple Mobile Device Service 服务已启动。'"
+                    )
+                    steps.append(
+                        ("启动 iOS USB 通信服务 (Apple Mobile Device Service)", ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", start_svc_ps], True)
+                    )
+                elif os.path.isfile(msi_path):
+                    missing_items.append("iOS USB 通信驱动 (内置 Apple Mobile Device Service)")
+                    msi_escaped = msi_path.replace("'", "''")
+                    win_ios_drv_ps = (
+                        "$ErrorActionPreference='Stop'; "
+                        f"$msi='{msi_escaped}'; "
+                        "if(-not (Test-Path -LiteralPath $msi)){ throw \"未找到驱动安装包: $msi\" }; "
+                        "$svc=Get-Service -Name 'Apple Mobile Device Service' -ErrorAction SilentlyContinue; "
+                        "if($null -eq $svc){ "
+                        "Write-Host '正在请求管理员权限静默安装 Apple 官方 iOS USB 驱动 (请在弹窗中点击「是」)...'; "
+                        "$p=Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('\"' + $msi + '\"'), '/qn', '/norestart') -Verb RunAs -Wait -PassThru; "
+                        "if($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010){ throw \"msiexec 安装失败，退出码: $($p.ExitCode)\" } "
+                        "}; "
+                        "$svc=Get-Service -Name 'Apple Mobile Device Service' -ErrorAction SilentlyContinue; "
+                        "if($null -eq $svc){ throw '驱动安装完成后未检测到 Apple Mobile Device Service 服务' }; "
+                        "if($svc.Status -ne 'Running'){ "
+                        "Start-Process -FilePath 'sc.exe' -ArgumentList @('start', '\"Apple Mobile Device Service\"') -Verb RunAs -Wait -WindowStyle Hidden; "
+                        "Start-Sleep -Seconds 1; $svc.Refresh() "
+                        "}; "
+                        "Write-Host \"Apple iOS USB 驱动已就绪，服务状态: $($svc.Status)\""
+                    )
+                    steps.append(
+                        ("安装内置 iOS USB 驱动 (Apple Mobile Device Service)", ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", win_ios_drv_ps], True)
+                    )
+                else:
+                    advisory_items.append("未检测到 iOS USB 驱动（如需在 Windows 连接 iPhone，请安装 Apple Mobile Device Service 或 iTunes）")
 
             java_home = SmartPathResolver.discover_java_home(force_refresh=True)
             if java_home:

@@ -358,27 +358,23 @@ class LoggerUtils:
 
             # 控制台输出格式：整行渲染相同的日志等级颜色，并通过行首空格规避 [ 被吞，reset=True 保证末尾自动换行复位
             color_fmt = ' %(log_color)s[%(asctime)s.%(msecs)03d] | %(levelname)s | %(filename)-22s:%(lineno)-4d (%(funcName)-20s) ❯ %(message)s '
+            base_log_colors = {
+                'DEBUG': 'light_cyan',
+                'INFO': 'green',
+                'WARNING': 'yellow',
+                'ERROR': 'red',
+                'CRITICAL': 'bold_red',
+            }
+            # 直接从 LEVEL_ICONS / LEVEL_TEXTS 动态派生颜色键，避免后续调整图标间距后与 colorlog 查表键脱节
+            log_colors = dict(base_log_colors)
+            for level_name, color in base_log_colors.items():
+                log_colors[AdvancedColoredFormatter.LEVEL_ICONS[level_name]] = color
+                log_colors[AdvancedColoredFormatter.LEVEL_TEXTS[level_name]] = color
             color_formatter = AdvancedColoredFormatter(
                 color_fmt,
                 datefmt=date_fmt_str,
                 reset=True,
-                log_colors={
-                    'DEBUG': 'light_cyan',
-                    'INFO': 'green',
-                    'WARNING': 'yellow',
-                    'ERROR': 'red',
-                    'CRITICAL': 'bold_red',
-                    '🔵 ': 'light_cyan', # 匹配 DEBUG
-                    '🟢 ': 'green',      # 匹配 INFO
-                    '🟡 ': 'yellow',     # 匹配 WARNING
-                    '🔴 ': 'red',        # 匹配 ERROR
-                    '🟥 ': 'bold_red',   # 匹配 CRITICAL
-                    '[DEBUG]': 'light_cyan',
-                    '[INFO]': 'green',
-                    '[WARN]': 'yellow',
-                    '[ERROR]': 'red',
-                    '[CRIT]': 'bold_red',
-                }
+                log_colors=log_colors,
             )
             console_handler.setFormatter(color_formatter)
             self.logger.addHandler(console_handler)

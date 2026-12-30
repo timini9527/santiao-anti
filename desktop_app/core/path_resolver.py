@@ -66,7 +66,11 @@ def ensure_cross_platform_path() -> None:
                 parts.insert(0, p)
         os.environ["PATH"] = ":".join(parts)
     elif sys.platform == "win32":
+        appdata = os.environ.get("APPDATA", "")
+        prog_files = os.environ.get("ProgramFiles", r"C:\Program Files")
         win_extra = [
+            os.path.join(prog_files, "nodejs"),
+            os.path.join(appdata, "npm") if appdata else "",
             os.path.expanduser(r"~\.local\jdk\bin"),
             os.path.expanduser(r"~\.local\allure\bin"),
             os.path.expanduser(r"~\.local\android-platform-tools"),
@@ -75,7 +79,7 @@ def ensure_cross_platform_path() -> None:
         parts = [p for p in current_path.split(os.pathsep) if p]
         lower_set = {p.lower() for p in parts}
         for p in win_extra:
-            if os.path.isdir(p) and p.lower() not in lower_set:
+            if p and os.path.isdir(p) and p.lower() not in lower_set:
                 parts.insert(0, p)
                 lower_set.add(p.lower())
         os.environ["PATH"] = os.pathsep.join(parts)
@@ -706,8 +710,7 @@ class SmartPathResolver:
         2. 自动注入 JAVA_HOME（兼顾 macOS/Win 便携 JDK，保障 UiAutomator2 签名不报缺 Java）；
         3. 前置注入 appium、adb、hdc、java 与 Node/Homebrew 常用 bin 目录至 PATH。
         """
-        if sys.platform == "darwin":
-            ensure_cross_platform_path()
+        ensure_cross_platform_path()
 
         env = os.environ.copy()
         extra_bins: List[str] = []
@@ -752,9 +755,8 @@ class SmartPathResolver:
 
     @classmethod
     def find_appium_executable(cls) -> Optional[str]:
-        """定位本机可用的 appium 可执行文件路径（兼容 macOS GUI 无 ~/.zshrc 场景）。"""
-        if sys.platform == "darwin":
-            ensure_cross_platform_path()
+        """定位本机可用的 appium 可执行文件路径（兼容 macOS GUI 无 ~/.zshrc 与 Windows 刚装完 Node/Appium 场景）。"""
+        ensure_cross_platform_path()
         found = shutil.which("appium.cmd") or shutil.which("appium")
         if found and os.path.isfile(found):
             return os.path.abspath(found)

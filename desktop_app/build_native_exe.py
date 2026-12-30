@@ -37,8 +37,8 @@ PROJECT_ROOT = SmartPathResolver.get_project_root()
 # 控制是否编译生成 Inno Setup 单文件安装包 (SetupInstaller/Santiao_IM_Native_Setup_v0.9.9.exe)
 # - True  : 完整全量流水线 (PyInstaller 打包 -> 核心资产加密脱敏 -> Inno Setup 编译生成单文件安装包)
 # - False : 仅执行 PyInstaller 打包 (输出 dist/三条IM自动化测试控制台 绿色运行目录，跳过加密与安装包制作，极速秒级构建)
-BUILD_INSTALLER = False
-# BUILD_INSTALLER = True
+# BUILD_INSTALLER = False
+BUILD_INSTALLER = True
 
 
 def sanitize_build_environment() -> dict:
@@ -249,7 +249,7 @@ Password={install_password.strip()}
     assets = SmartPathResolver.discover_project_assets(source_root)
     files_entries = []
     for d in assets["business_dirs"]:
-        if d == "allure-cli":
+        if d in ("allure-cli", "performance"):
             continue
         if d == "config":
             # 排除打包机本地记忆状态文件，确保新电脑安装后保持纯净初始状态
@@ -310,6 +310,10 @@ SetupIconFile={os.path.join(CURRENT_DIR, 'resources', 'app_icon.ico')}
 CloseApplications=yes
 CloseApplicationsFilter=*.exe
 RestartApplications=no
+
+[Dirs]
+; 将运行时与加密资产收拢目录默认设为 Windows 隐藏文件夹，使安装根目录极致整洁（不影响程序读写与完整卸载）
+Name: "{{app}}\\_internal"; Attribs: hidden
 
 [Files]
 ; 1. 桌面端应用主程序与内部运行库（安装根目录仅呈现主程序 exe 与 _internal，彻底隐藏业务工程结构）
@@ -736,10 +740,10 @@ def build(build_installer: bool = BUILD_INSTALLER):
     ensure_clean_native_build(app_output_dir)
 
     if build_installer:
-        # 4. 执行方案 4 核心资产全量加密编译 (抹除 .py 源码，生成机器码/二进制发布包)
+        # 4. 执行方案 4 核心资产全量加密编译 (抹除 .py 源码，生成机器码/二进制发布包；同步跳过无用的 performance 目录)
         from desktop_app.encrypt_engine import stage_encrypted_assets
         encrypted_dir = os.path.join(dist_dir, "encrypted_release")
-        stage_encrypted_assets(encrypted_dir)
+        stage_encrypted_assets(encrypted_dir, skip_dirs=("performance",))
         stage_windows_gadget_toolchain(encrypted_dir)
 
         # 5. 生成 Inno Setup 安装包制作脚本 (基于已加密的资产库与免密策略)

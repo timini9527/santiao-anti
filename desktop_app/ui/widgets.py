@@ -1438,12 +1438,12 @@ _RE_LOG_NONZERO_WARN = re.compile(
     re.IGNORECASE,
 )
 _RE_LOG_ERROR = re.compile(
-    r"(❌|🔴|🛑|\b(?:FAILED|ERROR|CRITICAL|FATAL|Traceback|AssertionError|[A-Za-z]*Exception)\b"
+    r"(❌|🔴|🟥|🛑|\b(?:FAILED|ERROR|CRITICAL|FATAL|Traceback|AssertionError|[A-Za-z]*Exception)\b"
     r"|^\s*E\s{3,}|失败|报错|异常|崩溃|受阻)",
     re.IGNORECASE,
 )
 _RE_LOG_WARNING = re.compile(
-    r"(⚠️?|🟠|\b(?:WARNING|WARN|SKIPPED|TIMEOUT)\b|警告|跳过|超时|未检测到|已断开|降级)",
+    r"(⚠️?|🟡|🟠|\b(?:WARNING|WARN|SKIPPED|TIMEOUT)\b|警告|跳过|超时|未检测到|已断开|降级)",
     re.IGNORECASE,
 )
 _RE_LOG_SUCCESS = re.compile(
@@ -1451,7 +1451,7 @@ _RE_LOG_SUCCESS = re.compile(
     re.IGNORECASE,
 )
 _RE_LOG_INFO_ACTION = re.compile(r"(🚀|⚡|🔍|▶|📱|🌐|🧪|💾|⏳|⚙️|📦|🔄|\[Bridge\]|进度\s*[:：])")
-_RE_LOG_DEBUG = re.compile(r"\bDEBUG\b|\[DEBUG\]", re.IGNORECASE)
+_RE_LOG_DEBUG = re.compile(r"🔵|\bDEBUG\b|\[DEBUG\]", re.IGNORECASE)
 
 
 def classify_log_level(text: str) -> str:

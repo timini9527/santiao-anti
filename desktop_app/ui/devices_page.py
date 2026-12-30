@@ -391,10 +391,12 @@ class DevicesPage(QWidget):
         try:
             if bat_file and sys.platform == "win32":
                 appium_env = SmartPathResolver.build_appium_env()
-                for _k in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME"):
-                    if appium_env.get(_k) and not os.environ.get(_k):
-                        os.environ[_k] = appium_env[_k]
-                os.startfile(str(bat_file))
+                subprocess.Popen(
+                    ["cmd", "/c", str(bat_file)],
+                    cwd=str(bat_file.parent),
+                    env=appium_env,
+                    creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010),
+                )
                 msg = f"已在独立控制台窗口拉起 Appium 批量服务脚本: {bat_file.name}\n• 目标端口: {port}"
             elif sys.platform == "win32":
                 appium_env = SmartPathResolver.build_appium_env()
