@@ -8,10 +8,11 @@
 彻底杜绝页面间数据不同步或硬编码假数据。
 """
 import os
+import shutil
 import sys
 import json
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 # 环境自愈：确保项目根目录在 sys.path 中
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -238,3 +239,71 @@ def get_reports_count() -> int:
         return len(reports)
     except Exception:
         return 0
+
+
+def _is_strictly_within_dir(target_path: str, root_dir: str) -> bool:
+    """校验目标路径严格位于指定根目录内部，防止越界删除。"""
+    try:
+        abs_root = os.path.abspath(root_dir)
+        abs_target = os.path.abspath(target_path)
+        return abs_target != abs_root and os.path.commonpath([abs_root, abs_target]) == abs_root
+    except Exception:
+        return False
+
+
+def delete_report_batch(task_id: str, task_path: Optional[str] = None) -> bool:
+    """
+    安全清理单个测试报告批次在磁盘上的全部产物（兼容独立任务目录与平铺 allure-results 目录）。
+    特别保护 REPORTS_DIR/allure_results 根目录：仅删除平铺散落文件，不误删其他 task_id 子目录。
+    """
+    reports_root = os.path.abspath(REPORTS_DIR)
+    clean_id = (task_id or "").strip()
+    deleted_any = False
+
+    # 1. 平铺在 REPORTS_DIR/allure_results 根目录的散落结果：只清顶层文件，保留其他任务子目录
+    shared_results_root = os.path.abspath(os.path.join(reports_root, "allure_results"))
+    if clean_id == "allure_results" or (
+        task_path and os.path.abspath(task_path) == shared_results_root
+    ):
+        if os.path.isdir(shared_results_root):
+            for entry in list(os.listdir(shared_results_root)):
+                fp = os.path.join(shared_results_root, entry)
+                if os.path.isfile(fp):
+                    try:
+                        os.remove(fp)
+                        deleted_any = True
+                    except OSError:
+                        pass
+            try:
+                if not os.listdir(shared_results_root):
+                    os.rmdir(shared_results_root)
+            except OSError:
+                pass
+        return deleted_any
+
+    # 2. 收集属于该批次的独立目录路径
+    targets = set()
+    if task_path and os.path.exists(task_path):
+        targets.add(os.path.abspath(task_path))
+
+    if clean_id in ("allure-results", "allure-report", "allure_report"):
+        targets.add(os.path.abspath(os.path.join(reports_root, clean_id)))
+    elif clean_id:
+        targets.add(os.path.abspath(os.path.join(reports_root, "allure_reports", clean_id)))
+        targets.add(os.path.abspath(os.path.join(reports_root, "allure_results", clean_id)))
+        targets.add(os.path.abspath(os.path.join(reports_root, f"html_{clean_id}")))
+        targets.add(os.path.abspath(os.path.join(reports_root, f"tmp_{clean_id}")))
+
+    for path in targets:
+        if not os.path.exists(path) or not _is_strictly_within_dir(path, reports_root):
+            continue
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=False)
+            else:
+                os.remove(path)
+            deleted_any = True
+        except OSError:
+            pass
+
+    return deleted_any

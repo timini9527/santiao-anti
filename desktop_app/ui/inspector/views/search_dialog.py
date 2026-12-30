@@ -104,11 +104,11 @@ class SearchElementDialog(QDialog):
         self.setStyleSheet("""
             QDialog { background-color: #ffffff; color: #1e293b; }
             QLabel, QCheckBox { background-color: transparent; }
-            QLabel { color: #334155; font-size: 13px; font-weight: 600; }
+            QLabel { color: #334155; font-size: 12px; font-weight: 700; }
             QComboBox {
                 combobox-popup: 0;
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 28px 0 10px; font-size: 13px; min-height: 32px;
+                border-radius: 6px; padding: 0 28px 0 10px; font-size: 12px; min-height: 30px;
             }
             QComboBox:hover { border-color: #94a3b8; }
             QComboBox:focus, QComboBox:on { border: 1px solid #2563eb; background-color: #ffffff; }
@@ -125,13 +125,13 @@ class SearchElementDialog(QDialog):
             QComboBox::drop-down:on { background-color: #eff6ff; }
             QLineEdit, QTextEdit, QPlainTextEdit {
                 background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 6px 10px; font-size: 13px; min-height: 28px;
-                font-family: Consolas, "Segoe UI", monospace;
+                border-radius: 6px; padding: 6px 10px; font-size: 12px; min-height: 28px;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
             }
             QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #2563eb; }
             QPushButton {
                 background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;
-                border-radius: 6px; padding: 0 14px; font-weight: 600; font-size: 13px; min-height: 30px;
+                border-radius: 6px; padding: 0 14px; font-weight: 600; font-size: 12px; min-height: 30px;
                 text-align: center;
             }
             QPushButton:hover { background-color: #eff6ff; border-color: #93c5fd; color: #2563eb; }
@@ -139,18 +139,19 @@ class SearchElementDialog(QDialog):
             QPushButton:disabled { background-color: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; }
             QPushButton#btnSearchExec {
                 background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb;
-                font-size: 13px; font-weight: 600; padding: 0 16px; min-height: 30px; text-align: center;
+                font-size: 12px; font-weight: 600; padding: 0 16px; min-height: 30px; text-align: center;
             }
             QPushButton#btnSearchExec:hover { background-color: #1d4ed8; border-color: #1d4ed8; }
             QPushButton#btnSearchExec:pressed { background-color: #1e40af; }
             QPushButton#btnCancel {
                 background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1;
-                font-size: 13px; min-height: 30px;
+                font-size: 12px; min-height: 30px;
             }
             QPushButton#btnCancel:hover { background-color: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
             QListWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0;
-                border-radius: 6px; color: #0f172a; font-family: Consolas, monospace;
+                border-radius: 6px; color: #0f172a; font-size: 12px;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
             }
             QListWidget::item { padding: 9px; border-bottom: 1px solid #f1f5f9; min-height: 24px; }
             QListWidget::item:selected {
@@ -176,7 +177,7 @@ class SearchElementDialog(QDialog):
         layout.addLayout(top_ctrl_bar)
 
         self.combo_strategy = QComboBox()
-        self.combo_strategy.setFixedHeight(34)
+        self.combo_strategy.setFixedHeight(30)
         self.combo_strategy.setCursor(Qt.CursorShape.PointingHandCursor)
         from desktop_app.ui.widgets import apply_translucent_combo_popup
         apply_translucent_combo_popup(
@@ -185,7 +186,7 @@ class SearchElementDialog(QDialog):
             selected_color="#1d4ed8",
             hover_bg="#eff6ff",
             selected_bg="#dbeafe",
-            font_size=13,
+            font_size=12,
         )
         layout.addWidget(self.combo_strategy)
 
@@ -538,7 +539,7 @@ class SearchElementDialog(QDialog):
     def show_syntax_error(self, err_msg: str, example: str = "") -> None:
         if hasattr(self, "lbl_status"):
             self.lbl_status.setText(f"语法错误: {err_msg}")
-            self.lbl_status.setStyleSheet("color: #dc2626; font-weight: bold; font-size: 13px;")
+            self.lbl_status.setStyleSheet("color: #dc2626; font-weight: 700; font-size: 12px;")
         if hasattr(self, "edit_selector"):
             self.edit_selector.setStyleSheet("border: 1.5px solid #ef4444; border-radius: 6px; background-color: #fef2f2;")
 

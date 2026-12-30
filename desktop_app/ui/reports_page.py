@@ -68,23 +68,26 @@ class ReportHistoryItem(QFrame):
         self.lbl_idx = QLabel(f"{self.index}")
         self.lbl_idx.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_idx.setMinimumWidth(20)
-        self.lbl_idx.setFixedHeight(18)
+        self.lbl_idx.setFixedHeight(20)
         self.lbl_idx.setToolTip(f"报告序号: 第 {self.index} 份")
         self.lbl_idx.setStyleSheet(
-            "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 10px; "
+            "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 11px; "
             "padding: 0 4px; border-radius: 4px; border: 1px solid #cbd5e1;"
         )
         top_row.addWidget(self.lbl_idx)
 
         lbl_tag = QLabel("Allure")
-        lbl_tag.setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 800; font-size: 9px; padding: 1px 4px; border-radius: 3px;")
+        lbl_tag.setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 800; font-size: 10px; padding: 1px 5px; border-radius: 3px;")
         top_row.addWidget(lbl_tag)
 
         task_id = self.data.get("task_id", "")
         # 适度缩短显示
         display_id = task_id if len(task_id) <= 20 else (task_id[:18] + "...")
         self.lbl_id = QLabel(display_id)
-        self.lbl_id.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 11px; font-family: monospace;")
+        self.lbl_id.setStyleSheet(
+            "font-weight: 700; color: #0f172a; font-size: 11px; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         top_row.addWidget(self.lbl_id)
         top_row.addStretch()
 
@@ -98,7 +101,7 @@ class ReportHistoryItem(QFrame):
         layout.addLayout(top_row)
 
         self.lbl_time = QLabel(self.data.get("time", "2026-09-29 18:05:25"))
-        self.lbl_time.setStyleSheet("color: #94a3b8; font-size: 10px;")
+        self.lbl_time.setStyleSheet("color: #94a3b8; font-size: 11px;")
         layout.addWidget(self.lbl_time)
 
     def mousePressEvent(self, event):
@@ -116,10 +119,13 @@ class ReportHistoryItem(QFrame):
                     border-radius: 8px;
                 }
             """)
-            self.lbl_id.setStyleSheet("font-weight: 800; color: #1d4ed8; font-size: 11px; font-family: monospace;")
+            self.lbl_id.setStyleSheet(
+                "font-weight: 800; color: #1d4ed8; font-size: 11px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            )
             if hasattr(self, "lbl_idx"):
                 self.lbl_idx.setStyleSheet(
-                    "background-color: #eff6ff; color: #1d4ed8; font-weight: 800; font-size: 10px; "
+                    "background-color: #eff6ff; color: #1d4ed8; font-weight: 800; font-size: 11px; "
                     "padding: 0 4px; border-radius: 4px; border: 1px solid #93c5fd;"
                 )
         else:
@@ -134,10 +140,13 @@ class ReportHistoryItem(QFrame):
                     border-color: #cbd5e1;
                 }
             """)
-            self.lbl_id.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 11px; font-family: monospace;")
+            self.lbl_id.setStyleSheet(
+                "font-weight: 700; color: #0f172a; font-size: 11px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            )
             if hasattr(self, "lbl_idx"):
                 self.lbl_idx.setStyleSheet(
-                    "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 10px; "
+                    "background-color: #ffffff; color: #475569; font-weight: 800; font-size: 11px; "
                     "padding: 0 4px; border-radius: 4px; border: 1px solid #cbd5e1;"
                 )
 
@@ -240,7 +249,7 @@ class ReportsPage(QWidget):
         layout.addWidget(lbl_v)
 
         lbl_s = QLabel(sub)
-        lbl_s.setStyleSheet("color: #94a3b8; font-size: 10px;")
+        lbl_s.setStyleSheet("color: #94a3b8; font-size: 11px;")
         layout.addWidget(lbl_s)
         return card, lbl_v
 
@@ -258,7 +267,7 @@ class ReportsPage(QWidget):
             "file_bar_chart.svg",
             "#2563EB",
             "历史执行任务报告",
-            text_qss="font-weight: 800; color: #0f172a; font-size: 12px; background: transparent; border: none;",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
             icon_size=14,
             parent=card,
         )
@@ -498,7 +507,10 @@ class ReportsPage(QWidget):
         curr_id = self.selected_task.get('task_id', '就绪')
         curr_time = self.selected_task.get('time', '')
         self.lbl_curr_report = QLabel(f"当前报告: {curr_id}   生成时间: {curr_time}")
-        self.lbl_curr_report.setStyleSheet("color: #0f172a; font-weight: 700; font-size: 12px; font-family: monospace;")
+        self.lbl_curr_report.setStyleSheet(
+            "color: #0f172a; font-weight: 700; font-size: 12px; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         top_bar.addWidget(self.lbl_curr_report)
         top_bar.addStretch()
 

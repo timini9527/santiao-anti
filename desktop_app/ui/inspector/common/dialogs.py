@@ -229,7 +229,7 @@ class ModernMessageBox(QDialog):
                         border-radius: 8px;
                         color: #334155;
                         font-size: 12px;
-                        font-family: Consolas, 'Microsoft YaHei UI', monospace;
+                        font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
                         padding: 10px 12px;
                     }
                 """)
@@ -248,8 +248,8 @@ class ModernMessageBox(QDialog):
                         border: 1px solid #e2e8f0;
                         border-radius: 8px;
                         color: #334155;
-                        font-size: 12.5px;
-                        font-family: 'Microsoft YaHei UI', 'Segoe UI', Consolas, sans-serif;
+                        font-size: 12px;
+                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
                         line-height: 1.65;
                         padding: 12px 14px;
                     }
@@ -490,11 +490,11 @@ class ModernInputDialog(QDialog):
         b_layout.setSpacing(10)
 
         lbl_prompt = QLabel(label)
-        lbl_prompt.setStyleSheet("font-size: 13px; color: #334155; font-weight: 500; background: transparent; border: none;")
+        lbl_prompt.setStyleSheet("font-size: 12px; color: #334155; font-weight: 600; background: transparent; border: none;")
         b_layout.addWidget(lbl_prompt)
 
         self.edit_input = QLineEdit(default_text)
-        self.edit_input.setFixedHeight(36)
+        self.edit_input.setFixedHeight(34)
         self.edit_input.setStyleSheet("""
             QLineEdit {
                 background-color: #ffffff;
@@ -502,7 +502,7 @@ class ModernInputDialog(QDialog):
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
                 padding: 4px 10px;
-                font-size: 13px;
+                font-size: 12px;
             }
             QLineEdit:focus {
                 border-color: #2563eb;
@@ -629,7 +629,7 @@ class ToastNotification(QFrame):
 
         self._text_lbl = QLabel("", self)
         self._text_lbl.setStyleSheet(
-            "color: #0f172a; font-size: 12.5px; font-weight: 600; background: transparent; border: none;"
+            "color: #0f172a; font-size: 12px; font-weight: 600; background: transparent; border: none;"
         )
         layout.addWidget(self._text_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -896,19 +896,20 @@ class ServiceCheckResultDialog(QDialog):
             if ok:
                 lbl_st.setStyleSheet(
                     "background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; "
-                    "border-radius: 4px; padding: 1px 6px; font-size: 10.5px; font-weight: 700;"
+                    "border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700;"
                 )
             else:
                 lbl_st.setStyleSheet(
                     "background-color: #fef2f2; color: #dc2626; border: 1px solid #fecaca; "
-                    "border-radius: 4px; padding: 1px 6px; font-size: 10.5px; font-weight: 700;"
+                    "border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700;"
                 )
             p_top.addWidget(lbl_st)
             p_lay.addLayout(p_top)
 
             lbl_ep = QLabel(endpoint if ok else "端口未监听")
             lbl_ep.setStyleSheet(
-                "color: #64748b; font-size: 11px; font-family: Consolas, 'Segoe UI', monospace; "
+                "color: #64748b; font-size: 11px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
                 "background: transparent; border: none;"
             )
             p_lay.addWidget(lbl_ep)
@@ -945,10 +946,10 @@ class ServiceCheckResultDialog(QDialog):
         lbl_dev_cnt = QLabel(f"共 {len(device_items)} 台在线")
         lbl_dev_cnt.setStyleSheet(
             "color: #2563eb; background-color: #eff6ff; border: 1px solid #dbeafe; "
-            "border-radius: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 4px; padding: 1px 7px; font-size: 11px; font-weight: 700;"
             if device_items
             else "color: #64748b; background-color: #f1f5f9; border: 1px solid #e2e8f0; "
-                 "border-radius: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 600;"
+                 "border-radius: 4px; padding: 1px 7px; font-size: 11px; font-weight: 600;"
         )
         dev_head.addWidget(lbl_dev_cnt)
         dev_layout.addLayout(dev_head)
@@ -1003,7 +1004,8 @@ class ServiceCheckResultDialog(QDialog):
                 lbl_udid.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 lbl_udid.setStyleSheet(
                     "color: #0f172a; font-size: 12px; font-weight: 700; "
-                    "font-family: Consolas, 'Segoe UI', monospace; background: transparent; border: none;"
+                    "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                    "background: transparent; border: none;"
                 )
                 info_col.addWidget(lbl_udid)
 
@@ -1101,7 +1103,7 @@ class ServiceCheckResultDialog(QDialog):
                 border: none;
                 border-radius: 6px;
                 padding: 0 20px;
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #1d4ed8; }

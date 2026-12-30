@@ -72,7 +72,10 @@ class AppiumScreenView(QWidget):
         self._cached_draw_size: QSize = QSize()
         self._cached_dpr: float = 1.0
         self._cached_scaled_pixmap: Optional[QPixmap] = None
-        self._tag_font = QFont("Consolas", 9, QFont.Weight.Bold)
+        self._tag_font = QFont("Consolas")
+        self._tag_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        self._tag_font.setPixelSize(11)
+        self._tag_font.setWeight(QFont.Weight.Bold)
         self.placeholder_text: str = "正在扫描已连接的移动设备..."
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -418,7 +421,9 @@ class AppiumScreenView(QWidget):
         )
         if not has_content or draw_rect.isEmpty():
             painter.setPen(QColor("#94a3b8"))
-            painter.setFont(QFont("PingFang SC", 12))
+            placeholder_font = QFont(self.font())
+            placeholder_font.setPixelSize(13)
+            painter.setFont(placeholder_font)
             text_rect = self.rect().adjusted(24, 0, -24, 0)
             painter.drawText(
                 text_rect,

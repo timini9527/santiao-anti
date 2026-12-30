@@ -45,9 +45,16 @@ class LiveSyncWatcher(QObject):
         self.refresh_watch_paths()
 
     def refresh_watch_paths(self) -> None:
-        """重新扫描并刷新待监视的目录与文件集合"""
+        """重新扫描并刷新待监视的目录与文件集合（打包安装态只读目录自动跳过，避免浪费系统监听句柄）。"""
+        try:
+            from desktop_app.core.path_resolver import SmartPathResolver
+
+            if SmartPathResolver.is_packaged_internal_root(PROJECT_ROOT):
+                return
+        except Exception:
+            pass
+
         tests_dir = os.path.join(PROJECT_ROOT, "tests")
-        config_dir = os.path.join(PROJECT_ROOT, "config")
 
         new_paths: Set[str] = set()
 

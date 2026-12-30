@@ -28,7 +28,21 @@ except Exception:
 
 
 def _resolve_writable_workspace() -> str:
-    """解析可写工作区目录；当位于只读卷（如 macOS DMG）时回退至用户主目录。"""
+    """
+    解析可写运行产物目录（reports / logs）：
+    - 打包安装态（资产收拢于 _internal 或 macOS .app/Contents/Resources）：统一归口至 ~/SantiaoAutoTest，
+      保持安装目录纯净只读且重装升级不丢历史数据；
+    - 源码开发态：沿用当前工程根目录。
+    """
+    try:
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        if SmartPathResolver.is_packaged_internal_root(PROJECT_ROOT):
+            user_ws = os.path.join(os.path.expanduser("~"), "SantiaoAutoTest")
+            os.makedirs(user_ws, exist_ok=True)
+            return user_ws
+    except Exception:
+        pass
     try:
         if sys.platform == "darwin" and os.path.abspath(PROJECT_ROOT).startswith("/Volumes/"):
             raise PermissionError("DMG 只读卷")

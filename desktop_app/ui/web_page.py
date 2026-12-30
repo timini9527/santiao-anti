@@ -166,7 +166,7 @@ class NumberStepper(QFrame):
         self.lbl_val = QLabel(str(self._value))
         self.lbl_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_val.setStyleSheet(
-            "border: none; background: transparent; color: #0f172a; font-weight: 700; font-size: 12.5px;"
+            "border: none; background: transparent; color: #0f172a; font-weight: 700; font-size: 12px;"
         )
         layout.addWidget(self.lbl_val, stretch=1)
 
@@ -224,14 +224,14 @@ class WebMetricCard(QFrame):
         top_row.setSpacing(6)
         top_row.addWidget(create_lucide_label(icon_svg, icon_color, size=13, parent=self))
         lbl_title = QLabel(label)
-        lbl_title.setStyleSheet("color: #64748b; font-size: 11.5px; font-weight: 600; background: transparent; border: none;")
+        lbl_title.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; background: transparent; border: none;")
         top_row.addWidget(lbl_title)
         top_row.addStretch()
         layout.addLayout(top_row)
 
         self.lbl_val = QLabel(value)
         self.lbl_val.setStyleSheet(
-            f"color: {val_color}; font-size: 16px; font-weight: 800; background: transparent; border: none;"
+            f"color: {val_color}; font-size: 15px; font-weight: 800; background: transparent; border: none;"
         )
         layout.addWidget(self.lbl_val)
 
@@ -243,7 +243,7 @@ class WebMetricCard(QFrame):
         self.lbl_val.setText(value)
         if val_color:
             self.lbl_val.setStyleSheet(
-                f"color: {val_color}; font-size: 16px; font-weight: 800; background: transparent; border: none;"
+                f"color: {val_color}; font-size: 15px; font-weight: 800; background: transparent; border: none;"
             )
         if sub is not None:
             self.lbl_sub.setText(sub)
@@ -313,7 +313,7 @@ class BrowserChip(QFrame):
             """)
             self.lbl_icon.setPixmap(get_lucide_pixmap("globe.svg", "#2563EB", size=14))
             self.lbl_name.setStyleSheet(
-                "color: #1d4ed8; font-weight: 700; font-size: 12.5px; background: transparent; border: none;"
+                "color: #1d4ed8; font-weight: 700; font-size: 12px; background: transparent; border: none;"
             )
             self.lbl_engine.setStyleSheet(
                 "color: #3b82f6; font-size: 11px; background: transparent; border: none;"
@@ -332,7 +332,7 @@ class BrowserChip(QFrame):
             """)
             self.lbl_icon.setPixmap(get_lucide_pixmap("globe.svg", "#64748B", size=14))
             self.lbl_name.setStyleSheet(
-                "color: #0f172a; font-weight: 600; font-size: 12.5px; background: transparent; border: none;"
+                "color: #0f172a; font-weight: 600; font-size: 12px; background: transparent; border: none;"
             )
             self.lbl_engine.setStyleSheet(
                 "color: #94a3b8; font-size: 11px; background: transparent; border: none;"
@@ -553,7 +553,7 @@ class WebPage(QWidget):
         form_layout.setContentsMargins(0, 0, 0, 0)
         form_layout.setSpacing(10)
 
-        label_qss = "color: #475569; font-size: 12px; font-weight: 600; background: transparent; border: none;"
+        label_qss = "color: #334155; font-size: 12px; font-weight: 700; background: transparent; border: none;"
 
         # 行 1：无头运行模式 + 并发执行线程（同排高效排布）
         row_opts = QHBoxLayout()
@@ -567,7 +567,7 @@ class WebPage(QWidget):
         self.switch_headless.toggled.connect(self._sync_runtime_metric)
         self.lbl_headless_hint = QLabel("有头可视")
         self.lbl_headless_hint.setStyleSheet(
-            "color: #64748b; font-size: 11.5px; background: transparent; border: none;"
+            "color: #64748b; font-size: 11px; background: transparent; border: none;"
         )
         row_opts.addWidget(lbl_h)
         row_opts.addWidget(self.switch_headless)
@@ -601,7 +601,7 @@ class WebPage(QWidget):
                 padding: 0 10px;
                 color: #0f172a;
                 font-size: 12px;
-                font-family: "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
             }
             QLineEdit:hover { border-color: #94a3b8; }
             QLineEdit:focus { border-color: #2563eb; }
@@ -720,7 +720,7 @@ class WebPage(QWidget):
                 color: #1e293b;
                 selection-background-color: #dbeafe;
                 selection-color: #1e3a8a;
-                font-family: "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
                 font-size: 12px;
                 padding: 8px 10px;
             }
@@ -767,16 +767,16 @@ class WebPage(QWidget):
         if level == "p0":
             return (
                 "background-color: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; "
-                "border-radius: 4px; padding: 2px 7px; font-weight: 700; font-size: 10.5px;"
+                "border-radius: 4px; padding: 2px 7px; font-weight: 700; font-size: 11px;"
             )
         if level == "p1":
             return (
                 "background-color: #fffbeb; color: #d97706; border: 1px solid #fde68a; "
-                "border-radius: 4px; padding: 2px 7px; font-weight: 700; font-size: 10.5px;"
+                "border-radius: 4px; padding: 2px 7px; font-weight: 700; font-size: 11px;"
             )
         return (
             "background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; "
-            "border-radius: 4px; padding: 2px 7px; font-weight: 600; font-size: 10.5px;"
+            "border-radius: 4px; padding: 2px 7px; font-weight: 600; font-size: 11px;"
         )
 
     def _update_row_status_ui(self, mod: Dict[str, Any]) -> None:
@@ -850,7 +850,7 @@ class WebPage(QWidget):
         passed_cnt = sum(1 for m in self.modules_data if m["status"] == "passed")
         self.lbl_suite_summary = QLabel(f"共 {len(self.modules_data)} 个专项套件 · 已通过 {passed_cnt} 项")
         self.lbl_suite_summary.setStyleSheet(
-            "color: #64748b; font-size: 11.5px; font-weight: 500; background: transparent; border: none;"
+            "color: #64748b; font-size: 11px; font-weight: 500; background: transparent; border: none;"
         )
         header_row.addWidget(self.lbl_suite_summary)
         header_row.addStretch()
@@ -909,7 +909,7 @@ class WebPage(QWidget):
 
             lbl_name = QLabel(mod["name"])
             lbl_name.setStyleSheet(
-                "font-weight: 700; color: #0f172a; font-size: 12.5px; background: transparent; border: none;"
+                "font-weight: 700; color: #0f172a; font-size: 12px; background: transparent; border: none;"
             )
             title_row.addWidget(lbl_name)
 

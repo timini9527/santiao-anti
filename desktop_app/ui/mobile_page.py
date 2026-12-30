@@ -336,7 +336,7 @@ class MarkdownDocDialog(QDialog):
         title_info = QVBoxLayout()
         title_info.setSpacing(2)
         lbl_title = QLabel(f"用例文档: {os.path.basename(doc_path)}")
-        lbl_title.setStyleSheet("font-size: 13.5px; font-weight: 700; color: #0f172a; background: transparent; border: none;")
+        lbl_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a; background: transparent; border: none;")
         lbl_path = QLabel(doc_path)
         lbl_path.setStyleSheet("font-size: 11px; color: #64748b; background: transparent; border: none;")
         title_info.addWidget(lbl_title)
@@ -374,8 +374,8 @@ class MarkdownDocDialog(QDialog):
                 border: 1px solid #e2e8f0;
                 border-radius: 8px;
                 padding: 14px;
-                font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
-                font-size: 13px;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+                font-size: 12px;
                 line-height: 1.6;
                 color: #1e293b;
             }
@@ -415,7 +415,7 @@ class MarkdownDocDialog(QDialog):
                 border: none;
                 border-radius: 6px;
                 padding: 0 16px;
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #1d4ed8; }
@@ -827,7 +827,7 @@ class MobilePage(QWidget):
 
         self.lbl_sync_inline_text = QLabel("正在后台同步测试用例...")
         self.lbl_sync_inline_text.setStyleSheet(
-            "color: #475569; font-size: 11.5px; font-weight: 600; background: transparent; border: none;"
+            "color: #475569; font-size: 11px; font-weight: 600; background: transparent; border: none;"
         )
         sib_top.addWidget(self.lbl_sync_inline_text, stretch=1)
 
@@ -1050,11 +1050,11 @@ class MobilePage(QWidget):
 
         lbl = QLabel(label_text)
         lbl.setFixedWidth(44)
-        lbl.setStyleSheet("color: #64748b; font-size: 11.5px; font-weight: 600;")
+        lbl.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
 
         combo = QComboBox()
         combo.setEditable(True)
-        combo.setFixedHeight(28)
+        combo.setFixedHeight(30)
         self._apply_translucent_combo_popup(combo)
         combo.addItem(f"{self.lan_ip}:{default_port} (局域网本机)")
         combo.addItem(f"127.0.0.1:{default_port} (本地)")
@@ -1142,13 +1142,13 @@ class MobilePage(QWidget):
         header_row.addWidget(lbl_icon)
 
         lbl_params_title = QLabel("测试环境与设备配置")
-        lbl_params_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 12.5px;")
+        lbl_params_title.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 13px;")
         header_row.addWidget(lbl_params_title)
         header_row.addStretch()
 
         self.btn_refresh_devs = QPushButton("刷新真机")
         self.btn_refresh_devs.setProperty("class", "btn-mini")
-        self.btn_refresh_devs.setFixedHeight(26)
+        self.btn_refresh_devs.setFixedHeight(28)
         self.btn_refresh_devs.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_refresh_devs.setToolTip("一次性扫描当前连接的所有 iOS / Android / HarmonyOS 在线真机")
         self._apply_button_icon(self.btn_refresh_devs, "refresh.svg", "#2563EB", 13)
@@ -1159,7 +1159,7 @@ class MobilePage(QWidget):
                 border: 1px solid #bfdbfe;
                 border-radius: 6px;
                 padding: 0 10px;
-                font-size: 11.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
@@ -1189,7 +1189,7 @@ class MobilePage(QWidget):
 
         self.btn_toggle_collapse = QPushButton("收起")
         self.btn_toggle_collapse.setProperty("class", "btn-mini")
-        self.btn_toggle_collapse.setFixedHeight(26)
+        self.btn_toggle_collapse.setFixedHeight(28)
         self.btn_toggle_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_collapse.clicked.connect(self._toggle_params_collapse)
         header_row.addWidget(self.btn_toggle_collapse)
@@ -1266,7 +1266,7 @@ class MobilePage(QWidget):
                 color: #64748b;
                 border: none;
                 padding: 2px 0px;
-                font-size: 11.5px;
+                font-size: 12px;
                 font-weight: 600;
                 text-align: left;
             }
@@ -1307,7 +1307,7 @@ class MobilePage(QWidget):
 
         self.btn_save_chat = QPushButton("保存")
         self.btn_save_chat.setProperty("class", "btn-mini")
-        self.btn_save_chat.setFixedHeight(26)
+        self.btn_save_chat.setFixedHeight(28)
         self.btn_save_chat.setToolTip("保存当前私聊用户与群聊名称，开启持久化记忆模式")
         self.btn_save_chat.setStyleSheet("""
             QPushButton {
@@ -1316,7 +1316,7 @@ class MobilePage(QWidget):
                 border: 1px solid #1d4ed8;
                 border-radius: 6px;
                 padding: 0 10px;
-                font-size: 11.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
@@ -1331,7 +1331,7 @@ class MobilePage(QWidget):
 
         self.btn_clear_chat = QPushButton("清空")
         self.btn_clear_chat.setProperty("class", "btn-mini")
-        self.btn_clear_chat.setFixedHeight(26)
+        self.btn_clear_chat.setFixedHeight(28)
         self.btn_clear_chat.setToolTip("清空输入框内容并同步重置持久化数据")
         self.btn_clear_chat.setStyleSheet("""
             QPushButton {
@@ -1340,7 +1340,7 @@ class MobilePage(QWidget):
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
                 padding: 0 10px;
-                font-size: 11.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
@@ -1643,7 +1643,7 @@ class MobilePage(QWidget):
             "terminal.svg",
             "#475569",
             "终端实时执行日志",
-            text_qss="font-weight: 700; color: #0f172a; font-size: 12px; background: transparent; border: none;",
+            text_qss="font-weight: 700; color: #0f172a; font-size: 13px; background: transparent; border: none;",
             icon_size=14,
             spacing=6,
             parent=panel,
@@ -1657,11 +1657,11 @@ class MobilePage(QWidget):
 
         header_row.addStretch()
 
-        # 日志检索胶囊工具框 (与右侧工具按钮严格等高 26px、6px 圆角)
+        # 日志检索胶囊工具框 (与右侧工具按钮严格等高 28px、6px 圆角)
         search_box = QFrame()
         search_box.setObjectName("logSearchBox")
         search_box.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        search_box.setFixedHeight(26)
+        search_box.setFixedHeight(28)
         search_box.setMaximumWidth(210)
         search_box.setStyleSheet("""
             QFrame#logSearchBox {
@@ -1686,7 +1686,7 @@ class MobilePage(QWidget):
             QLineEdit {
                 border: none;
                 background: transparent;
-                font-size: 11px;
+                font-size: 12px;
                 color: #0f172a;
                 padding: 1px 2px;
             }
@@ -1697,7 +1697,7 @@ class MobilePage(QWidget):
 
         self.lbl_log_search_count = QLabel("0/0")
         self.lbl_log_search_count.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.lbl_log_search_count.setStyleSheet("color: #64748b; font-size: 10px; font-weight: 600; min-width: 24px; border: none; background: transparent;")
+        self.lbl_log_search_count.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; min-width: 24px; border: none; background: transparent;")
         self.lbl_log_search_count.setAlignment(Qt.AlignmentFlag.AlignCenter)
         s_layout.addWidget(self.lbl_log_search_count)
 
@@ -1710,7 +1710,7 @@ class MobilePage(QWidget):
                 border: none;
                 background: transparent;
                 color: #475569;
-                font-size: 9px;
+                font-size: 10px;
                 font-weight: bold;
                 border-radius: 2px;
             }
@@ -1731,7 +1731,7 @@ class MobilePage(QWidget):
                 border: none;
                 background: transparent;
                 color: #475569;
-                font-size: 9px;
+                font-size: 10px;
                 font-weight: bold;
                 border-radius: 2px;
             }
@@ -1745,10 +1745,10 @@ class MobilePage(QWidget):
 
         header_row.addWidget(search_box)
 
-        # 自动滚屏胶囊按钮 (与终端工具栏统一 26px 高)
+        # 自动滚屏胶囊按钮 (与终端工具栏统一 28px 高)
         self.btn_toggle_autoscroll = QPushButton("自动滚屏")
         self.btn_toggle_autoscroll.setProperty("class", "btn-mini")
-        self.btn_toggle_autoscroll.setFixedHeight(26)
+        self.btn_toggle_autoscroll.setFixedHeight(28)
         self.btn_toggle_autoscroll.setCursor(Qt.CursorShape.PointingHandCursor)
         self._apply_button_icon(self.btn_toggle_autoscroll, "status_passed.svg", "#059669", 13)
         self.btn_toggle_autoscroll.clicked.connect(self._toggle_autoscroll)
@@ -1756,7 +1756,7 @@ class MobilePage(QWidget):
 
         btn_copy = QPushButton("复制日志")
         btn_copy.setProperty("class", "btn-mini")
-        btn_copy.setFixedHeight(26)
+        btn_copy.setFixedHeight(28)
         btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
         self._apply_button_icon(btn_copy, "copy.svg", "#475569", 13)
         btn_copy.clicked.connect(self._copy_logs)
@@ -1764,7 +1764,7 @@ class MobilePage(QWidget):
 
         btn_clear = QPushButton("清空终端")
         btn_clear.setProperty("class", "btn-mini")
-        btn_clear.setFixedHeight(26)
+        btn_clear.setFixedHeight(28)
         btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_clear.clicked.connect(self.clear_console)
         header_row.addWidget(btn_clear)
@@ -1772,7 +1772,7 @@ class MobilePage(QWidget):
         # 终端折叠胶囊按键
         self.btn_collapse_terminal = QPushButton("▾ 收起")
         self.btn_collapse_terminal.setProperty("class", "btn-mini")
-        self.btn_collapse_terminal.setFixedHeight(26)
+        self.btn_collapse_terminal.setFixedHeight(28)
         self.btn_collapse_terminal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_collapse_terminal.clicked.connect(self.toggle_terminal_visibility)
         header_row.addWidget(self.btn_collapse_terminal)
@@ -1893,7 +1893,7 @@ class MobilePage(QWidget):
             self.btn_toggle_autoscroll.setText("自动滚屏")
             self._apply_button_icon(self.btn_toggle_autoscroll, "status_passed.svg", "#059669", 13)
             self.btn_toggle_autoscroll.setStyleSheet(
-                "background-color: #ecfdf5; color: #059669; font-size: 11.5px; font-weight: 700; "
+                "background-color: #ecfdf5; color: #059669; font-size: 12px; font-weight: 700; "
                 "border: 1px solid #a7f3d0; border-radius: 6px; padding: 0 10px;"
             )
             self.btn_toggle_autoscroll.setToolTip("当前状态: 已开启向下自动滚屏 (新日志产生时自动向下滚动至最底部)")
@@ -1902,7 +1902,7 @@ class MobilePage(QWidget):
             self.btn_toggle_autoscroll.setText("滚屏暂停")
             self._apply_button_icon(self.btn_toggle_autoscroll, "param_idle.svg", "#64748B", 13)
             self.btn_toggle_autoscroll.setStyleSheet(
-                "background-color: #ffffff; color: #64748b; font-size: 11.5px; font-weight: 600; "
+                "background-color: #ffffff; color: #64748b; font-size: 12px; font-weight: 600; "
                 "border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 10px;"
             )
             self.btn_toggle_autoscroll.setToolTip("当前状态: 已关闭向下自动滚屏 (可随意向上翻阅排查历史日志)")
@@ -2101,7 +2101,7 @@ class MobilePage(QWidget):
                 self.lbl_sync_inline_icon.setPixmap(get_lucide_pixmap("loader.svg", "#2563EB", size=12))
             self.lbl_sync_inline_text.setText("正在后台同步测试用例...")
             self.lbl_sync_inline_text.setStyleSheet(
-                "color: #475569; font-size: 11.5px; font-weight: 600; background: transparent; border: none;"
+                "color: #475569; font-size: 11px; font-weight: 600; background: transparent; border: none;"
             )
             self.btn_sync_inline_cancel.setVisible(True)
             self.sync_inline_progress.setRange(0, 0)
@@ -2155,7 +2155,7 @@ class MobilePage(QWidget):
                 self.lbl_sync_inline_icon.setPixmap(get_lucide_pixmap("status_passed.svg", "#059669", size=12))
                 self.lbl_sync_inline_text.setText(f"已同步 {self.total_case_count} 条测试用例")
                 self.lbl_sync_inline_text.setStyleSheet(
-                    "color: #059669; font-size: 11.5px; font-weight: 700; background: transparent; border: none;"
+                    "color: #059669; font-size: 11px; font-weight: 700; background: transparent; border: none;"
                 )
                 self.btn_sync_inline_cancel.setVisible(False)
                 self.sync_inline_progress.setRange(0, 100)

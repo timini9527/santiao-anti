@@ -40,18 +40,43 @@ class TestCollectorService:
             return False
 
     @staticmethod
+    def _is_encrypted_tests_dir(tests_dir: str) -> bool:
+        """检测 tests 目录下用例文件是否为打包脱敏二进制外壳（不可通过源码 AST 解析）。"""
+        try:
+            for root, dirs, files in os.walk(tests_dir):
+                dirs[:] = [d for d in dirs if d not in ("__pycache__", ".pytest_cache")]
+                for f in files:
+                    if (f.startswith("test_") or f.endswith("_test.py")) and f.endswith(".py"):
+                        with open(os.path.join(root, f), "r", encoding="utf-8", errors="ignore") as fp:
+                            head = fp.read(600)
+                        return "Binary Protected" in head or "marshal.loads(" in head
+        except Exception:
+            pass
+        return False
+
+    @staticmethod
     def _get_catalog_data(
         force_refresh: bool = False,
         cancel_event: Optional[threading.Event] = None,
     ) -> List[Dict[str, Any]]:
         """
         自适应获取测试用例目录清单：
-        1. 若处于源码环境（存在 tests/ 目录），智能检测文件变动或请求强制刷新；
-           若有变动，全量重新扫描并自动写回 tests_catalog.json，支持 cancel_event 随时中断。
-        2. 若无变动或无源码环境（纯打包运行态），毫秒级优先读取 tests_catalog.json 静态索引。
+        1. 打包脱敏态（tests 为二进制保护外壳）优先直接读取预生成的 tests_catalog.json 静态索引；
+        2. 源码开发态智能检测文件变动或强制刷新，重扫并写回 tests_catalog.json，支持 cancel_event 随时中断。
         """
         cached_json = os.path.join(PROJECT_ROOT, "tests", "tests_catalog.json")
         src_tests = os.path.join(PROJECT_ROOT, "tests")
+
+        # 脱敏用例目录：直接信任打包阶段预提取的 tests_catalog.json，避免 AST 解析二进制外壳返回空列表；
+        # 本地绿色开发版（--no-installer）指向明文仓库时仍允许正常热刷新扫描新用例
+        if os.path.isfile(cached_json) and TestCollectorService._is_encrypted_tests_dir(src_tests):
+            try:
+                with open(cached_json, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, list) and data:
+                        return data
+            except Exception:
+                pass
 
         # 源码存在时的热更新感知：文件变更或强制刷新时自动重扫并写回缓存
         if os.path.exists(src_tests) and (force_refresh or TestCollectorService._is_cache_stale(src_tests, cached_json)):

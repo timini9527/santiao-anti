@@ -114,6 +114,95 @@ def _extract_row_text(row: Any, include_case_id: bool = True) -> str:
     return clean_text
 
 
+def _read_xlsx_records_stdlib(xlsx_path: Path) -> List[Dict[str, str]]:
+    """零第三方依赖解析 .xlsx 首张工作表为字典列表（兼容打包版排除 pandas/openpyxl 场景）。"""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    with zipfile.ZipFile(xlsx_path, "r") as zf:
+        shared_strings: List[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in ss_root.iter():
+                if si.tag.endswith("}si") or si.tag == "si":
+                    parts = [
+                        t.text or ""
+                        for t in si.iter()
+                        if t.tag.endswith("}t") or t.tag == "t"
+                    ]
+                    shared_strings.append("".join(parts))
+
+        sheet_name = "xl/worksheets/sheet1.xml"
+        if sheet_name not in zf.namelist():
+            sheet_candidates = sorted(
+                n for n in zf.namelist()
+                if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
+            )
+            if not sheet_candidates:
+                return []
+            sheet_name = sheet_candidates[0]
+
+        sheet_root = ET.fromstring(zf.read(sheet_name))
+
+    def _col_to_idx(ref: str, fallback: int) -> int:
+        m = re.match(r"([A-Za-z]+)", ref or "")
+        if not m:
+            return fallback
+        idx = 0
+        for ch in m.group(1).upper():
+            idx = idx * 26 + (ord(ch) - 64)
+        return idx - 1
+
+    rows: List[List[str]] = []
+    for row_el in sheet_root.iter():
+        if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+            continue
+        cells: Dict[int, str] = {}
+        seq_idx = 0
+        for c_el in row_el:
+            if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                continue
+            col_idx = _col_to_idx(c_el.attrib.get("r", ""), seq_idx)
+            seq_idx = col_idx + 1
+            ctype = c_el.attrib.get("t", "")
+            val = ""
+            if ctype == "inlineStr":
+                val = "".join(
+                    t.text or ""
+                    for t in c_el.iter()
+                    if t.tag.endswith("}t") or t.tag == "t"
+                )
+            else:
+                v_el = next((ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                if v_el is not None and v_el.text is not None:
+                    if ctype == "s":
+                        try:
+                            val = shared_strings[int(v_el.text)]
+                        except (ValueError, IndexError):
+                            val = v_el.text
+                    else:
+                        val = v_el.text
+            cells[col_idx] = val
+        if cells:
+            max_c = max(cells.keys()) + 1
+            row_vals = [cells.get(i, "") for i in range(max_c)]
+            if any(v.strip() for v in row_vals):
+                rows.append(row_vals)
+
+    if len(rows) < 2:
+        return []
+    headers = [h.strip() for h in rows[0]]
+    records: List[Dict[str, str]] = []
+    for r in rows[1:]:
+        rec: Dict[str, str] = {}
+        for idx, key in enumerate(headers):
+            if key:
+                rec[key] = r[idx] if idx < len(r) else ""
+        if rec:
+            records.append(rec)
+    return records
+
+
 def _load_raw_corpus_items(file_name: str) -> List[Any]:
     """按文件后缀自适应读取消息文件原始记录，优先复用项目 data_loader。"""
     path_obj = Path(file_name)
@@ -129,10 +218,16 @@ def _load_raw_corpus_items(file_name: str) -> List[Any]:
                 return list(csv.DictReader(f))
         return load_csv_data(file_name)
 
-    if suffix in (".xlsx", ".xls"):
-        import pandas as pd
+    if suffix == ".xlsx":
+        return _read_xlsx_records_stdlib(Path(resolved))
 
-        return pd.read_excel(resolved).to_dict("records")
+    if suffix == ".xls":
+        try:
+            import pandas as pd
+
+            return pd.read_excel(resolved).to_dict("records")
+        except ImportError as exc:
+            raise RuntimeError("当前环境未安装旧版 .xls 解析库，请先将语料文件另存为 .xlsx 或 .csv 格式") from exc
 
     if suffix in (".yaml", ".yml"):
         data = load_yaml_data(file_name)
@@ -349,9 +444,46 @@ class AppRuntimeBridge:
     var SocketClientPendingField = null;
     var _MapCls = null;
     var _skipSendDbWrite = false;
-    var _dbHooksInstalled = false;
     var _origNetworkLogEnabled = null;
     var _sendTextArity = 0;
+
+    // 极速免落库热旁路状态（零 .implementation Hook，彻底规避 Frida 17 + Android 12~17 ART 闪退）
+    // 内嵌 1492 字节纯 Java DEX（min-api 26，由 javac --release 8 + d8 --release 编译）：
+    //   1. com.santiao.bench.NoopPrepareSend(Object result) implements kotlin.jvm.functions.Function3
+    //      -> invoke(a, b, c) 直接返回预置空 AtMetadata，跳过 ReliableSocketBinding.freeze 查库校验同时保留 MessageExt 编码
+    //   2. com.santiao.bench.NoopSendStatusListener(Object unit) implements com.network.lib.socket.IMessageSendStatusListener
+    //      -> onMessageSendStatus / onMessageSendFailed 直接返回 Unit.INSTANCE，跳过 ACK 写库与重试协程
+    var _NOOP_STUBS_DEX_B64 =
+        'ZGV4CjAzOAA3DL4cNbyBbmEnHEUL82FJ6iSSJZqMf97UBQAAcAAAAHhWNBIAAAAAAAAAADQFAAAWAAAAcAAAAAoAAADIAAAABQAAAPAAAAAC' +
+        'AAAALAEAAAYAAAA8AQAAAgAAAGwBAAAoBAAArAEAAIoCAACSAgAAmAIAAJ8CAADUAgAA/AIAADQDAABZAwAAhQMAAJkDAACtAwAAzwMAAPED' +
+        'AAAHBAAAJAQAACcEAAArBAAAMwQAAEgEAABdBAAAZQQAAGsEAAADAAAABAAAAAUAAAAGAAAABwAAAAgAAAAJAAAACgAAAAsAAAAOAAAAAQAA' +
+        'AAUAAABgAgAAAQAAAAUAAABsAgAAAgAAAAUAAAB4AgAADgAAAAkAAAAAAAAADwAAAAkAAACEAgAAAwAFABMAAAAEAAUAFAAAAAMABAAAAAAA' +
+        'AwABABAAAAAEAAQAAAAAAAQAAgARAAAABAAAABIAAAAFAAMAAAAAAAMAAAARAAAABQAAAFACAAAMAAAAAAAAAA0FAAAAAAAABAAAABEAAAAF' +
+        'AAAAWAIAAA0AAAAAAAAAHQUAAAAAAAAEAAQAAAAAACwCAAADAAAAVAEAABEBAAACAAIAAQAAADMCAAAGAAAAcBAFAAAAWwEAAA4ABQAFAAAA' +
+        'AAA5AgAAAwAAAFQBAQARAQAABAAEAAAAAABBAgAAAwAAAFQBAQARAQAAAgACAAEAAABIAgAABgAAAHAQBQAAAFsBAQAOAAoDAAAADgAFAQAOP' +
+        'AARBAAAAAAOAA0DAAAADgAIAQAOPAAAAAEAAAAIAAAAAQAAAAAAAAADAAAAAQACAAcAAAADAAAABQAFAAUAAAAEAAAABgAGAAYABwABAAAAB' +
+        'QAGPGluaXQ+AARMTExMAAVMTExMTAAzTGNvbS9uZXR3b3JrL2xpYi9zb2NrZXQvSU1lc3NhZ2VTZW5kU3RhdHVzTGlzdGVuZXI7ACZMY29tL2' +
+        '5ldHdvcmsvbGliL3NvY2tldC9JbUJhc2VNZXNzYWdlOwA2TGNvbS9uZXR3b3JrL2xpYi9zb2NrZXQvbWVzc2FnZWhlbHAvTXNnVGFsa1NlbmR' +
+        'TdGF0dXM7ACNMY29tL3NhbnRpYW8vYmVuY2gvTm9vcFByZXBhcmVTZW5kOwAqTGNvbS9zYW50aWFvL2JlbmNoL05vb3BTZW5kU3RhdHVzTGlz' +
+        'dGVuZXI7ABJMamF2YS9sYW5nL09iamVjdDsAEkxqYXZhL2xhbmcvU3RyaW5nOwAgTGtvdGxpbi9jb3JvdXRpbmVzL0NvbnRpbnVhdGlvbjsAI' +
+        'Exrb3RsaW4vanZtL2Z1bmN0aW9ucy9GdW5jdGlvbjM7ABROb29wUHJlcGFyZVNlbmQuamF2YQAbTm9vcFNlbmRTdGF0dXNMaXN0ZW5lci5qYX' +
+        'ZhAAFWAAJWTAAGaW52b2tlABNvbk1lc3NhZ2VTZW5kRmFpbGVkABNvbk1lc3NhZ2VTZW5kU3RhdHVzAAZyZXN1bHQABHVuaXQAnwF+fkQ4eyJ' +
+        'iYWNrZW5kIjoiZGV4IiwiY29tcGlsYXRpb24tbW9kZSI6InJlbGVhc2UiLCJoYXMtY2hlY2tzdW1zIjpmYWxzZSwibWluLWFwaSI6MjYsInNo' +
+        'YS0xIjoiYTdhZDE4YTcwNDYwYjc5OWQwNDgyZTQ5N2MxMDlhNzViZjdmOTFkZSIsInZlcnNpb24iOiI4LjEwLjktZGV2In0AAAEBAQASAIGAB' +
+        'MQDAQGsAwABAQIBEgKBgASQBAMB4AMBAfgDAAAADQAAAAAAAAABAAAAAAAAAAEAAAAWAAAAcAAAAAIAAAAKAAAAyAAAAAMAAAAFAAAA8AAAAA' +
+        'QAAAACAAAALAEAAAUAAAAGAAAAPAEAAAYAAAACAAAAbAEAAAEgAAAFAAAArAEAAAMgAAAFAAAALAIAAAEQAAAGAAAAUAIAAAIgAAAWAAAAigI' +
+        'AAAAgAAACAAAADQUAAAAQAAABAAAANAUAAA==';
+
+    var _noopStubLoader = null;
+    var _noopPrepareSend = null;
+    var _noopPrepareSendChecked = false;
+    var _noopSendStatusListener = null;
+    var _savedDressUpValid = false;
+    var _savedDressUpProvider = null;
+    var _savedSensitiveValid = false;
+    var _savedSensitiveListener = null;
+    var _savedReliablePrepares = [];
+    var _savedAckTargets = [];
 
     function _detectSendTextArity() {
         if (_sendTextArity > 0 || !WebSocketMgr || !WebSocketMgr.sendTextMessage) {
@@ -373,173 +505,323 @@ class AppRuntimeBridge:
         return _sendTextArity;
     }
 
-    function installSkipDbHooks() {
-        if (_dbHooksInstalled) {
-            return;
+    function _newSingleArgInstance(clsObj, argObj) {
+        var Collections = Java.use('java.util.Collections');
+        var ctor = clsObj.getDeclaredConstructors()[0];
+        ctor.setAccessible(true);
+        var singleton = Collections.singletonList(argObj);
+        var argsArr = singleton.toArray.overload().call(singleton);
+        return Java.retain(ctor.newInstance(argsArr));
+    }
+
+    function _ensureNoopStubs() {
+        if (!_noopStubLoader && WebSocketMgr) {
+            try {
+                var Base64 = Java.use('android.util.Base64');
+                var ByteBuffer = Java.use('java.nio.ByteBuffer');
+                var InMemoryDexClassLoader = Java.use('dalvik.system.InMemoryDexClassLoader');
+                var appLoader = WebSocketMgr.getClass().getClassLoader();
+                var dexBytes = Base64.decode.overload('java.lang.String', 'int').call(Base64, _NOOP_STUBS_DEX_B64, 0);
+                var dexBuf = ByteBuffer.wrap.overload('[B').call(ByteBuffer, dexBytes);
+                _noopStubLoader = Java.retain(
+                    InMemoryDexClassLoader.$new.overload('java.nio.ByteBuffer', 'java.lang.ClassLoader').call(
+                        InMemoryDexClassLoader, dexBuf, appLoader
+                    )
+                );
+            } catch (eLoader) {
+                console.log("[Bridge] 加载纯 Java 内存 Stub DEX 异常: " + eLoader.toString());
+            }
         }
-        Java.perform(function() {
-            var msgCls = 'com.bm.santiaotalk.store.entity.w.Message';
-            var listCls = 'java.util.List';
-            var strCls = 'java.lang.String';
-            var contCls = 'kotlin.coroutines.Continuation';
-            var booleanCls = Java.use('java.lang.Boolean');
-            var unitCls = Java.use('kotlin.Unit');
+        if (!_noopPrepareSend && !_noopPrepareSendChecked && _noopStubLoader) {
+            _noopPrepareSendChecked = true;
+            var hasReliableBinding = false;
+            try {
+                Java.use('com.network.lib.socket.ReliableSocketBinding');
+                hasReliableBinding = true;
+            } catch (_noRsb) {}
 
-            function hookVoidOnSkip(clsName, methodName, argTypes) {
+            if (hasReliableBinding) {
+                var AtMetadata = null;
                 try {
-                    var cls = Java.use(clsName);
-                    if (!cls[methodName]) return;
-                    var m = cls[methodName].overload.apply(cls[methodName], argTypes);
-                    m.implementation = function() {
-                        if (_skipSendDbWrite) return;
-                        return m.apply(this, arguments);
-                    };
-                } catch (_he) {}
-            }
-
-            // 1. 消息表写库、更新与 FTS 全文索引同步旁路
-            try {
-                var msgDaoCls = 'com.bm.santiaotalk.store.dao.w.MessageDao';
-                hookVoidOnSkip(msgDaoCls, 'insert', [msgCls]);
-                hookVoidOnSkip(msgDaoCls, 'insertAll', [listCls]);
-                hookVoidOnSkip(msgDaoCls, 'update', [msgCls]);
-                hookVoidOnSkip(msgDaoCls, 'syncFtsAsync', ['kotlin.jvm.functions.Function1']);
-
-                var shardedDaoCls = 'com.bm.santiaotalk.store.dao.w.ShardedMessageDao';
-                hookVoidOnSkip(shardedDaoCls, 'insert', [msgCls]);
-                hookVoidOnSkip(shardedDaoCls, 'insertAll', [listCls]);
-                hookVoidOnSkip(shardedDaoCls, 'insertToYear', [msgCls]);
-                hookVoidOnSkip(shardedDaoCls, 'insertAllToYear', [listCls]);
-                hookVoidOnSkip(shardedDaoCls, 'update', [msgCls]);
-            } catch (e) {
-                console.log("[Bridge] 安装消息 DAO Hook 异常: " + e.toString());
-            }
-
-            // 2. 兜底跳过发送前同步阻塞准备（runBlocking + 会话表双锁读写）
-            try {
-                var helperCls = Java.use('com.network.lib.socket.sendMessage.MessageSenderHelper');
-                helperCls.notifyMessagePrepareSend.overload('com.network.lib.socket.ImBaseMessage').implementation = function(msg) {
-                    if (_skipSendDbWrite) return true;
-                    return this.notifyMessagePrepareSend(msg);
-                };
-            } catch (e) {
-                console.log("[Bridge] 安装准备发送 Hook 异常: " + e.toString());
-            }
-
-            // 3. 跳过单条发送前的气泡装扮 Protobuf 反射与敏感词评估
-            try {
-                var dressUpCls = Java.use('com.network.lib.socket.sendMessage.UserDressUpProvider');
-                dressUpCls.inject.overload('com.google.protobuf.Message').implementation = function(msg) {
-                    if (_skipSendDbWrite) return msg;
-                    return this.inject(msg);
-                };
-            } catch (e) {
-                console.log("[Bridge] 安装装扮旁路 Hook 异常: " + e.toString());
-            }
-            try {
-                // 动态定位敏感词回调类，避免 App 升级后 Kotlin 匿名内部类编号 ($login$4 -> $login$5) 漂移失效
-                var sensitiveTargetCls = null;
-                try {
-                    var wsmCls = Java.use('com.network.lib.socket.WebSocketManager');
-                    var sf = wsmCls.class.getDeclaredField('sensitiveRemindCheckListener');
-                    sf.setAccessible(true);
-                    var listenerObj = sf.get(wsmCls.INSTANCE.value);
-                    if (listenerObj) {
-                        sensitiveTargetCls = Java.use(listenerObj.getClass().getName());
+                    AtMetadata = Java.use('com.network.lib.message.AtMetadata');
+                } catch (_noAt) {
+                    console.log("[Bridge] 当前 App 版本未包含 AtMetadata，跳过 reliableFreeze 旁路");
+                }
+                if (AtMetadata) {
+                    try {
+                        var Collections = Java.use('java.util.Collections');
+                        var emptyAt = AtMetadata.$new.overload('boolean', 'java.util.Collection').call(
+                            AtMetadata, false, Collections.emptyList()
+                        );
+                        var prepCls = _noopStubLoader.loadClass('com.santiao.bench.NoopPrepareSend');
+                        _noopPrepareSend = _newSingleArgInstance(prepCls, emptyAt);
+                    } catch (ePrep) {
+                        console.log("[Bridge] 初始化 NoopPrepareSend 异常: " + ePrep.toString());
                     }
-                } catch (e1) {}
-                if (!sensitiveTargetCls) {
-                    var sPrefixes = ['com.santiao.stim.STIMImpl$startLogin$', 'com.santiao.stim.STIMImpl$login$'];
-                    for (var sp = 0; sp < sPrefixes.length && !sensitiveTargetCls; sp++) {
-                        for (var si = 1; si <= 20; si++) {
-                            try {
-                                var cand = Java.use(sPrefixes[sp] + si);
-                                if (cand.onCheckSensitiveRemind) {
-                                    sensitiveTargetCls = cand;
-                                    break;
-                                }
-                            } catch (e2) {}
+                }
+            }
+        }
+        if (!_noopSendStatusListener && _noopStubLoader) {
+            try {
+                var UnitCls = Java.use('kotlin.Unit');
+                var ackCls = _noopStubLoader.loadClass('com.santiao.bench.NoopSendStatusListener');
+                _noopSendStatusListener = _newSingleArgInstance(ackCls, UnitCls.INSTANCE.value);
+            } catch (eAck) {
+                console.log("[Bridge] 初始化 NoopSendStatusListener 异常: " + eAck.toString());
+            }
+        }
+    }
+
+    function _collectReliableBindings(sc) {
+        var list = [];
+        if (!sc) return list;
+        var scCls = Java.use('com.network.lib.socket.SocketClient');
+        try {
+            var rbField = scCls.class.getDeclaredField('reliableBinding');
+            rbField.setAccessible(true);
+            var rb = rbField.get(sc);
+            if (rb) list.push(rb);
+        } catch (_e1) {}
+        try {
+            var chField = scCls.class.getDeclaredField('channel');
+            chField.setAccessible(true);
+            var chRaw = chField.get(sc);
+            var keyField = scCls.class.getDeclaredField('reliableChannelKey');
+            keyField.setAccessible(true);
+            var keyRaw = keyField.get(sc);
+            if (chRaw && keyRaw) {
+                var ch = Java.cast(chRaw, Java.use('io.netty.channel.Channel'));
+                var key = Java.cast(keyRaw, Java.use('io.netty.util.AttributeKey'));
+                var attr = ch.attr(key);
+                var rb2 = attr ? attr.get() : null;
+                if (rb2) {
+                    var dup = false;
+                    for (var k = 0; k < list.length; k++) {
+                        if (list[k].equals(rb2)) {
+                            dup = true;
+                            break;
                         }
                     }
+                    if (!dup) list.push(rb2);
                 }
-                if (sensitiveTargetCls && sensitiveTargetCls.onCheckSensitiveRemind) {
-                    sensitiveTargetCls.onCheckSensitiveRemind.overload(strCls, 'boolean', strCls).implementation = function(chatId, isGroup, content) {
-                        // 必须原样返回传入的 content（或 null），返回空串会导致 TextMessage.content 被置空、接收端显示为 [消息]
-                        if (_skipSendDbWrite) return content;
-                        return this.onCheckSensitiveRemind(chatId, isGroup, content);
-                    };
-                }
-            } catch (e) {
-                console.log("[Bridge] 安装敏感词旁路 Hook 异常: " + e.toString());
             }
+        } catch (_e2) {}
+        return list;
+    }
 
-            // 4. 跳过 ACK 回流后的查表、退避重试协程与状态日志写盘（pendingMessages 已先于回调清理，不影响在途计数）
-            try {
-                // 动态扫描 STIMImpl$startLogin$1..20 与 STIMImpl$login$1..20，兼容 App 升级后的类名与编号漂移
-                var ackTargetCls = null;
-                var aPrefixes = ['com.santiao.stim.STIMImpl$startLogin$', 'com.santiao.stim.STIMImpl$login$'];
-                for (var ap = 0; ap < aPrefixes.length && !ackTargetCls; ap++) {
-                    for (var ai = 1; ai <= 20; ai++) {
-                        try {
-                            var ackCand = Java.use(aPrefixes[ap] + ai);
-                            if (ackCand.onMessageSendStatus) {
-                                ackTargetCls = ackCand;
-                                break;
+    function applySkipDbBypass(enable) {
+        Java.perform(function() {
+            _ensurePendingField();
+            var sc = (WebSocketMgr && WebSocketMgr.socketClient) ? WebSocketMgr.socketClient.value : null;
+
+            if (enable) {
+                _ensureNoopStubs();
+                var activeTags = ['prepareNotified'];
+
+                // 1. 旁路气泡装扮 Protobuf 反射（UserDressUpProvider.provider == null 时 inject 直接原样返回）
+                try {
+                    var dressCls = Java.use('com.network.lib.socket.sendMessage.UserDressUpProvider');
+                    var provField = dressCls.class.getDeclaredField('provider');
+                    provField.setAccessible(true);
+                    if (!_savedDressUpValid) {
+                        var curProv = provField.get(null);
+                        _savedDressUpProvider = curProv ? Java.retain(curProv) : null;
+                        _savedDressUpValid = true;
+                    }
+                    provField.set(null, null);
+                    activeTags.push('dressUp');
+                } catch (e1) {
+                    console.log("[Bridge] 装扮字段旁路跳过: " + e1.toString());
+                }
+
+                // 2. 旁路敏感词评估（WebSocketManager.sensitiveRemindCheckListener == null 时直接发原文）
+                try {
+                    var wsmCls = Java.use('com.network.lib.socket.WebSocketManager');
+                    var sensField = wsmCls.class.getDeclaredField('sensitiveRemindCheckListener');
+                    sensField.setAccessible(true);
+                    if (!_savedSensitiveValid) {
+                        var curSens = sensField.get(null);
+                        _savedSensitiveListener = curSens ? Java.retain(curSens) : null;
+                        _savedSensitiveValid = true;
+                    }
+                    sensField.set(null, null);
+                    activeTags.push('sensitive');
+                } catch (e2) {
+                    console.log("[Bridge] 敏感词字段旁路跳过: " + e2.toString());
+                }
+
+                // 3. 旁路新版可靠发送落库强校验（原地替换 ReliableSocketBinding.prepareSend 为纯 Java Stub）
+                //    保留原 ReliableSocketBinding 实例、sendOwner 与 MessageExtCodec 协议编码，仅跳过本地查库
+                if (sc && _noopPrepareSend) {
+                    try {
+                        var rsbCls = Java.use('com.network.lib.socket.ReliableSocketBinding');
+                        var prepField = rsbCls.class.getDeclaredField('prepareSend');
+                        prepField.setAccessible(true);
+                        var bindings = _collectReliableBindings(sc);
+                        var swappedFreeze = 0;
+                        for (var bi = 0; bi < bindings.length; bi++) {
+                            var b = bindings[bi];
+                            var curPrep = prepField.get(b);
+                            if (curPrep && curPrep.getClass().getName() === 'com.santiao.bench.NoopPrepareSend') {
+                                swappedFreeze++;
+                                continue;
                             }
-                        } catch (e3) {}
+                            _savedReliablePrepares.push({
+                                binding: Java.retain(b),
+                                field: Java.retain(prepField),
+                                orig: curPrep ? Java.retain(curPrep) : null
+                            });
+                            prepField.set(b, _noopPrepareSend);
+                            swappedFreeze++;
+                        }
+                        if (swappedFreeze > 0) {
+                            activeTags.push('reliableFreeze(' + swappedFreeze + ')');
+                        }
+                    } catch (e3) {
+                        console.log("[Bridge] 可靠发送字段旁路跳过: " + e3.toString());
                     }
                 }
-                if (ackTargetCls && ackTargetCls.onMessageSendStatus) {
-                    ackTargetCls.onMessageSendStatus.overload(
-                        'com.network.lib.socket.ImBaseMessage',
-                        'com.network.lib.socket.messagehelp.MsgTalkSendStatus',
-                        contCls
-                    ).implementation = function(msg, status, cont) {
-                        if (_skipSendDbWrite) return unitCls.INSTANCE.value;
-                        return this.onMessageSendStatus(msg, status, cont);
-                    };
-                }
-            } catch (e) {
-                console.log("[Bridge] 安装 ACK 回执旁路 Hook 异常: " + e.toString());
-            }
 
-            // 5. 旁路新版可靠发送的本地落库强校验 (ReliableSocketBinding.requiresFreeze)
-            //    免落库压测时本地 DB 未插入待发消息，若不跳过 freezeSend 会抛出
-            //    IllegalStateException("Pending send content is not durable") 并触发客户端主动断开重连
-            try {
-                var reliableBindingCls = Java.use('com.network.lib.socket.ReliableSocketBinding');
-                if (reliableBindingCls.requiresFreeze) {
-                    reliableBindingCls.requiresFreeze.overload('com.network.lib.socket.messagehelp.MsgTalkSend').implementation = function(sendMsg) {
-                        if (_skipSendDbWrite) return false;
-                        return this.requiresFreeze(sendMsg);
-                    };
-                }
-            } catch (e) {
-                console.log("[Bridge] 安装可靠发送落库校验旁路 Hook 异常: " + e.toString());
-            }
-            try {
-                var stimCls = Java.use('com.santiao.stim.STIMImpl');
-                if (stimCls.updateMessageStatusWithRetry && stimCls.updateMessageStatusWithRetry.overloads) {
-                    var retryOvs = stimCls.updateMessageStatusWithRetry.overloads;
-                    for (var ui = 0; ui < retryOvs.length; ui++) {
-                        (function(ov) {
-                            ov.implementation = function() {
-                                if (_skipSendDbWrite) return booleanCls.TRUE.value;
-                                return ov.apply(this, arguments);
-                            };
-                        })(retryOvs[ui]);
+                // 4. 旁路 ACK 回执查库与重试协程（原地替换 wrapMessageSendStatusListener$1.$listener 与 rawMessageSendStatusListener）
+                //    SocketClientHandler.handleMessage 在触发监听器前已清理 pendingMessages/pendingMessageDetails，在途计数不受影响
+                if (sc && _noopSendStatusListener) {
+                    try {
+                        var scCls = Java.use('com.network.lib.socket.SocketClient');
+                        var swappedAck = 0;
+                        try {
+                            var wrapField = scCls.class.getDeclaredField('messageSendStatusListener');
+                            wrapField.setAccessible(true);
+                            var wrapped = wrapField.get(sc);
+                            if (wrapped) {
+                                var innerHandled = false;
+                                try {
+                                    var innerField = wrapped.getClass().getDeclaredField('$listener');
+                                    innerField.setAccessible(true);
+                                    var curInner = innerField.get(wrapped);
+                                    if (!curInner || curInner.getClass().getName() !== 'com.santiao.bench.NoopSendStatusListener') {
+                                        _savedAckTargets.push({
+                                            obj: Java.retain(wrapped),
+                                            field: Java.retain(innerField),
+                                            orig: curInner ? Java.retain(curInner) : null
+                                        });
+                                        innerField.set(wrapped, _noopSendStatusListener);
+                                    }
+                                    swappedAck++;
+                                    innerHandled = true;
+                                } catch (_noWrap) {}
+
+                                if (!innerHandled) {
+                                    if (wrapped.getClass().getName() !== 'com.santiao.bench.NoopSendStatusListener') {
+                                        _savedAckTargets.push({
+                                            obj: Java.retain(sc),
+                                            field: Java.retain(wrapField),
+                                            orig: Java.retain(wrapped)
+                                        });
+                                        wrapField.set(sc, _noopSendStatusListener);
+                                    }
+                                    swappedAck++;
+                                    // 旧版未包装监听器时，同步替换当前活跃 Netty SocketClientHandler 持有的监听器字段
+                                    try {
+                                        var chF = scCls.class.getDeclaredField('channel');
+                                        chF.setAccessible(true);
+                                        var chObj = chF.get(sc);
+                                        if (chObj) {
+                                            var ch = Java.cast(chObj, Java.use('io.netty.channel.Channel'));
+                                            var handlerCls = Java.use('com.network.lib.socket.netty.SocketClientHandler');
+                                            var pipe = ch.pipeline();
+                                            var hObj = pipe.get.overload('java.lang.Class').call(pipe, handlerCls.class);
+                                            if (hObj) {
+                                                var hf = handlerCls.class.getDeclaredField('messageSendStatusListener');
+                                                hf.setAccessible(true);
+                                                var curH = hf.get(hObj);
+                                                if (!curH || curH.getClass().getName() !== 'com.santiao.bench.NoopSendStatusListener') {
+                                                    _savedAckTargets.push({
+                                                        obj: Java.retain(hObj),
+                                                        field: Java.retain(hf),
+                                                        orig: curH ? Java.retain(curH) : null
+                                                    });
+                                                    hf.set(hObj, _noopSendStatusListener);
+                                                }
+                                            }
+                                        }
+                                    } catch (_hErr) {}
+                                }
+                            }
+                        } catch (_wErr) {}
+
+                        try {
+                            var rawField = scCls.class.getDeclaredField('rawMessageSendStatusListener');
+                            rawField.setAccessible(true);
+                            var curRaw = rawField.get(sc);
+                            if (curRaw) {
+                                if (curRaw.getClass().getName() !== 'com.santiao.bench.NoopSendStatusListener') {
+                                    _savedAckTargets.push({
+                                        obj: Java.retain(sc),
+                                        field: Java.retain(rawField),
+                                        orig: Java.retain(curRaw)
+                                    });
+                                    rawField.set(sc, _noopSendStatusListener);
+                                }
+                                swappedAck++;
+                            }
+                        } catch (_rErr) {}
+
+                        if (swappedAck > 0) {
+                            activeTags.push('ackListener(' + swappedAck + ')');
+                        }
+                    } catch (e4) {
+                        console.log("[Bridge] ACK 监听器字段旁路跳过: " + e4.toString());
                     }
                 }
-                var storageCls = Java.use('com.santiao.stim.processor.MessageStorage');
-                storageCls.updateMessageStatus.overload(strCls, 'int', 'long', contCls).implementation = function(msgNo, status, msgTime, cont) {
-                    if (_skipSendDbWrite) return booleanCls.TRUE.value;
-                    return this.updateMessageStatus(msgNo, status, msgTime, cont);
-                };
-            } catch (e) {
-                console.log("[Bridge] 安装状态更新旁路 Hook 异常: " + e.toString());
-            }
 
-            _dbHooksInstalled = true;
+                console.log("[Bridge] 零 Hook 免落库热旁路已激活: " + activeTags.join(", "));
+            } else {
+                // 还原所有暂存的原始字段引用，保证压测结束后 App 正常收发聊天无任何副作用
+                var restored = 0;
+                if (_savedDressUpValid) {
+                    try {
+                        var dressClsR = Java.use('com.network.lib.socket.sendMessage.UserDressUpProvider');
+                        var provFieldR = dressClsR.class.getDeclaredField('provider');
+                        provFieldR.setAccessible(true);
+                        provFieldR.set(null, _savedDressUpProvider);
+                        restored++;
+                    } catch (_re1) {}
+                    _savedDressUpProvider = null;
+                    _savedDressUpValid = false;
+                }
+                if (_savedSensitiveValid) {
+                    try {
+                        var wsmClsR = Java.use('com.network.lib.socket.WebSocketManager');
+                        var sensFieldR = wsmClsR.class.getDeclaredField('sensitiveRemindCheckListener');
+                        sensFieldR.setAccessible(true);
+                        sensFieldR.set(null, _savedSensitiveListener);
+                        restored++;
+                    } catch (_re2) {}
+                    _savedSensitiveListener = null;
+                    _savedSensitiveValid = false;
+                }
+                for (var ri = 0; ri < _savedReliablePrepares.length; ri++) {
+                    try {
+                        var rec = _savedReliablePrepares[ri];
+                        rec.field.set(rec.binding, rec.orig);
+                        restored++;
+                    } catch (_re3) {}
+                }
+                _savedReliablePrepares = [];
+
+                for (var ai = 0; ai < _savedAckTargets.length; ai++) {
+                    try {
+                        var arec = _savedAckTargets[ai];
+                        arec.field.set(arec.obj, arec.orig);
+                        restored++;
+                    } catch (_re4) {}
+                }
+                _savedAckTargets = [];
+
+                if (restored > 0) {
+                    console.log("[Bridge] 零 Hook 免落库热旁路已完整还原 (" + restored + " 项)");
+                }
+            }
         });
     }
 
@@ -636,12 +918,10 @@ class AppRuntimeBridge:
         isReady: function() {
             return isChannelReady();
         },
-        // 开关：压测发消息时启用全链路免落库极速模式（跳过 DB 读写、同步阻塞准备、敏感词/装扮检查、ACK 重试与调试日志）
+        // 开关：压测发消息时启用全链路免落库极速模式（零 .implementation Hook 纯字段热旁路，关闭时原样还原）
         setSkipDbWrite: function(enabled) {
             _skipSendDbWrite = !!enabled;
-            if (_skipSendDbWrite) {
-                installSkipDbHooks();
-            }
+            applySkipDbBypass(_skipSendDbWrite);
             setNetworkLogSuppressed(_skipSendDbWrite);
             return _skipSendDbWrite;
         },
@@ -1597,11 +1877,11 @@ class IMClient:
             await self.bridge.set_skip_db_write(True)
             print(
                 f"[📱 {self.sender_name} | {self.device_id}] ⚡ [极速压测模式] "
-                f"已为 {len(first_items)} 个会话落库展示第 1 条消息，剩余消息已切换全链路免落库 Hook"
+                f"已为 {len(first_items)} 个会话落库展示第 1 条消息，剩余消息已切换零 Hook 全链路免落库热旁路"
             )
         elif skip_local_db:
             await self.bridge.set_skip_db_write(True)
-            print(f"[📱 {self.sender_name} | {self.device_id}] ⚡ [极速压测模式] 已开启全链路免落库 Hook（跳过本地 DB 读写、同步阻塞准备、敏感词/装扮检查、ACK 重试与调试日志）")
+            print(f"[📱 {self.sender_name} | {self.device_id}] ⚡ [极速压测模式] 已开启零 Hook 全链路免落库热旁路（跳过本地 DB 读写、同步阻塞准备、敏感词/装扮检查、可靠发送查库、ACK 写库与调试日志）")
 
         producer_task = asyncio.create_task(producer())
         workers = [asyncio.create_task(worker()) for _ in range(concurrency)]
@@ -1612,6 +1892,11 @@ class IMClient:
             await asyncio.gather(*workers)
         finally:
             if skip_local_db:
+                try:
+                        # 等待尾部在途免落库消息发完并消化 ACK 后再还原原始监听器与可靠发送校验，防止尾包触发查库异常
+                    await self.wait_for_ack_window(low_watermark=0, timeout=3.0)
+                except Exception:
+                    pass
                 try:
                     await self.bridge.set_skip_db_write(False)
                 except Exception:

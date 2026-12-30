@@ -486,12 +486,12 @@ QPushButton.btn-secondary:hover {
 QPushButton.btn-mini {
     background-color: #ffffff;
     color: #475569;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     border-radius: 6px;
     padding: 0px 10px;
-    min-height: 24px;
-    max-height: 26px;
+    min-height: 26px;
+    max-height: 28px;
     border: 1px solid #e2e8f0;
 }
 
@@ -658,7 +658,7 @@ QPlainTextEdit.console-log {
     background-color: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
-    font-family: "JetBrains Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
     font-size: 12px;
     color: #1e293b;
     selection-background-color: #dbeafe;

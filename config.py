@@ -9,7 +9,24 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 
 
 def _resolve_writable_root() -> Path:
-    """解析可写运行产物根目录；当位于只读卷（如 macOS DMG / 只读 Applications）时回退至 ~/SantiaoAutoTest。"""
+    """
+    解析可写运行产物根目录：
+    - 打包安装态（资产收拢于 _internal / macOS .app/Contents/Resources / 只读 DMG）：统一归口至 ~/SantiaoAutoTest；
+    - 源码开发态：沿用当前项目根目录。
+    """
+    if getattr(sys, "frozen", False):
+        norm_posix = PROJECT_ROOT.as_posix()
+        if (
+            PROJECT_ROOT.name == "_internal"
+            or ".app/Contents/" in norm_posix
+            or norm_posix.startswith("/Volumes/")
+        ):
+            fallback = Path.home() / "SantiaoAutoTest"
+            try:
+                fallback.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
+            return fallback
     try:
         if sys.platform == "darwin" and PROJECT_ROOT.as_posix().startswith("/Volumes/"):
             raise PermissionError("macOS DMG 只读卷")

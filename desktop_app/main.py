@@ -93,6 +93,11 @@ if "--internal-pytest" in sys.argv:
                         if hasattr(_cfg_mod, "CONFIG_DIR"):
                             sys.modules["config"] = _cfg_mod
                             break
+        # 若调用方未显式传入 --alluredir，覆盖 pytest.ini 中的相对路径 ./reports/allure-results，
+        # 防止冻结态在 _internal 或 macOS 只读 .app 内写入 reports 目录
+        if not any(a == "--alluredir" or a.startswith("--alluredir=") for a in _pytest_args):
+            from desktop_app.core.paths import REPORTS_DIR as _INTERNAL_REPORTS_DIR
+            _pytest_args = [f"--alluredir={os.path.join(_INTERNAL_REPORTS_DIR, 'allure-results')}", *_pytest_args]
     except Exception:
         pass
     sys.exit(pytest.main(_pytest_args))
@@ -699,8 +704,10 @@ def run_app():
     # 注册全局异常钩子
     sys.excepthook = handle_exception
 
-    # 设置系统默认平滑字体
-    font = QFont("Segoe UI", 9)
+    # 设置跨平台默认平滑字体（拉丁优先 Segoe UI，中文回退 PingFang SC / Microsoft YaHei）
+    font = QFont()
+    font.setFamilies(["Segoe UI", "PingFang SC", "Microsoft YaHei"])
+    font.setPixelSize(12)
     font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
     app.setFont(font)
 

@@ -69,8 +69,9 @@ class TpsTrendChart(QWidget):
         painter.setPen(QPen(QColor("#e2e8f0"), 1.0))
         painter.drawPath(bg_path)
 
-        # 顶部标题与当前/峰值统计角标
-        header_font = QFont("Microsoft YaHei", 8)
+        # 顶部标题与当前/峰值统计角标（继承全局字体并按像素级字号渲染，避免 Windows/macOS 字号漂移）
+        header_font = QFont(self.font())
+        header_font.setPixelSize(11)
         header_font.setBold(True)
         painter.setFont(header_font)
         painter.setPen(QColor("#475569"))
@@ -81,7 +82,9 @@ class TpsTrendChart(QWidget):
             peak_v = max(self._series)
             avg_v = sum(self._series) / len(self._series)
             stat_text = f"当前 {cur_v:,.1f}  ·  均值 {avg_v:,.1f}  ·  峰值 {peak_v:,.1f} {self._unit}"
-            stat_font = QFont("Consolas", 8)
+            stat_font = QFont("Consolas")
+            stat_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+            stat_font.setPixelSize(11)
             painter.setFont(stat_font)
             painter.setPen(QColor("#2563eb"))
             painter.drawText(
@@ -103,7 +106,8 @@ class TpsTrendChart(QWidget):
 
         if len(self._series) < 2:
             # 空态 / 单点提示
-            hint_font = QFont("Microsoft YaHei", 8)
+            hint_font = QFont(self.font())
+            hint_font.setPixelSize(11)
             painter.setFont(hint_font)
             painter.setPen(QColor("#94a3b8"))
             hint = (
@@ -123,7 +127,9 @@ class TpsTrendChart(QWidget):
         ceiling = max_v * 1.1
 
         # 左侧 Y 轴刻度标签
-        axis_font = QFont("Consolas", 7)
+        axis_font = QFont("Consolas")
+        axis_font.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        axis_font.setPixelSize(10)
         painter.setFont(axis_font)
         painter.setPen(QColor("#94a3b8"))
         for val, ratio in ((ceiling, 0.0), (ceiling / 2.0, 0.5), (0.0, 1.0)):

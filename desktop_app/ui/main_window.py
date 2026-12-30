@@ -83,7 +83,8 @@ class BrandLogoWidget(QWidget):
             return
 
         # 2. 兜底高精度矢量自绘图 2：SanT + 字母 a 顶部翡翠绿呼吸光球
-        font = QFont("-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif", 13)
+        font = QFont(self.font())
+        font.setPointSize(13)
         font.setWeight(QFont.Weight.Black)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.6)
         painter.setFont(font)
@@ -336,11 +337,14 @@ class ModernSidebar(QFrame):
         f_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         dot = QLabel("●")
-        dot.setStyleSheet("color: #10b981; font-size: 9px;")
+        dot.setStyleSheet("color: #10b981; font-size: 10px;")
         f_layout.addWidget(dot)
 
         port_lbl = QLabel("8000")
-        port_lbl.setStyleSheet("color: #475569; font-size: 10px; font-weight: 700; font-family: monospace;")
+        port_lbl.setStyleSheet(
+            "color: #475569; font-size: 11px; font-weight: 700; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         f_layout.addWidget(port_lbl)
 
         layout.addWidget(footer_pill, alignment=Qt.AlignmentFlag.AlignCenter)

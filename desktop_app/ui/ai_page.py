@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from PyQt6.QtCore import QBuffer, QIODevice, QMimeData, QPoint, QSizeF, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QBuffer, QIODevice, QMimeData, QPoint, QSize, QSizeF, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QIcon, QImage, QPageLayout, QPageSize, QPdfWriter, QPixmap, QTextDocument
 from PyQt6.QtWidgets import (
     QApplication,
@@ -84,6 +84,7 @@ from desktop_app.ai.report_analyzer import (
     FailedCaseRecord,
     build_batch_summary_prompt,
     build_single_case_prompt,
+    delete_failed_case_record,
     load_failed_cases_from_report,
 )
 from desktop_app.ai.template_store import (
@@ -106,7 +107,7 @@ from desktop_app.ai.testcase_generator import (
 )
 from desktop_app.config import desktop_config
 from desktop_app.core.operation_logger import log_user_op
-from desktop_app.core.report_scanner import scan_available_reports
+from desktop_app.core.report_scanner import delete_report_batch, scan_available_reports
 from desktop_app.ui.ai_template_dialog import AiTemplateDialog
 from desktop_app.ui.widgets import (
     apply_lucide_icon,
@@ -114,6 +115,7 @@ from desktop_app.ui.widgets import (
     apply_translucent_menu_style,
     create_console_header,
     create_icon_heading,
+    get_lucide_icon,
     get_lucide_pixmap,
     show_app_message,
 )
@@ -330,7 +332,7 @@ class _TcHistoryCard(QFrame):
         lbl_cnt = QLabel(f"{item.case_count} {count_suffix}")
         lbl_cnt.setStyleSheet(
             "background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; "
-            "border-radius: 9px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 700;"
         )
         row1.addWidget(lbl_cnt)
 
@@ -338,13 +340,13 @@ class _TcHistoryCard(QFrame):
             lbl_tpl = QLabel(item.template_name)
             lbl_tpl.setStyleSheet(
                 "background-color: #f8fafc; color: #475569; border: 1px solid #e2e8f0; "
-                "border-radius: 5px; padding: 1px 6px; font-size: 10.5px; font-weight: 600;"
+                "border-radius: 5px; padding: 1px 6px; font-size: 11px; font-weight: 600;"
             )
             row1.addWidget(lbl_tpl)
 
         lbl_time = QLabel(item.created_at or "-")
         lbl_time.setStyleSheet(
-            "color: #64748b; font-size: 11px; font-family: 'Consolas', monospace; "
+            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
             "background: transparent; border: none;"
         )
         row1.addWidget(lbl_time)
@@ -420,7 +422,7 @@ def _build_tc_empty_state_card(icon_svg: str, title: str, desc: str) -> QFrame:
 
     lbl_t = QLabel(title)
     lbl_t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    lbl_t.setStyleSheet("color: #0f172a; font-size: 13.5px; font-weight: 800; background: transparent; border: none;")
+    lbl_t.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 800; background: transparent; border: none;")
     lay.addWidget(lbl_t)
 
     lbl_d = QLabel(desc)
@@ -434,6 +436,14 @@ def _build_tc_empty_state_card(icon_svg: str, title: str, desc: str) -> QFrame:
 
 class AiPage(QWidget):
     """AI 智能测试助手主工作台（4 大业务子模块 + 顶部统一模型配置）"""
+
+    # 四个主功能页签对应的 Lucide SVG 图标（与桌面端全站图标规范一致）
+    _MAIN_TAB_ICONS: tuple[str, ...] = (
+        "list_checks.svg",
+        "bug.svg",
+        "file_pen.svg",
+        "smartphone.svg",
+    )
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -494,6 +504,7 @@ class AiPage(QWidget):
         # 3. 核心四板块 Tab 容器
         self.tab_widget = QTabWidget()
         self.tab_widget.setObjectName("aiMainTabs")
+        self.tab_widget.setIconSize(QSize(14, 14))
         self.tab_widget.setStyleSheet("""
             QTabWidget#aiMainTabs::pane {
                 border: 1px solid #e2e8f0;
@@ -508,7 +519,7 @@ class AiPage(QWidget):
                 border-bottom: none;
                 border-top-left-radius: 7px;
                 border-top-right-radius: 7px;
-                padding: 8px 18px;
+                padding: 8px 16px;
                 margin-right: 4px;
                 font-size: 12px;
                 font-weight: 700;
@@ -553,7 +564,16 @@ class AiPage(QWidget):
             ),
             "AI 操作真机 (三期)",
         )
+        self.tab_widget.currentChanged.connect(self._sync_main_tab_icons)
+        self._sync_main_tab_icons(self.tab_widget.currentIndex())
         root.addWidget(self.tab_widget, stretch=1)
+
+    def _sync_main_tab_icons(self, active_index: int) -> None:
+        """同步主功能页签的 Lucide SVG 图标着色（激活态科技蓝，未激活态冷灰）。"""
+        for idx, svg_name in enumerate(self._MAIN_TAB_ICONS):
+            if idx < self.tab_widget.count():
+                color = "#2563eb" if idx == active_index else "#475569"
+                self.tab_widget.setTabIcon(idx, get_lucide_icon(svg_name, color, size=14))
 
     # ==========================================================================
     # 顶部模型配置卡片
@@ -576,7 +596,7 @@ class AiPage(QWidget):
             "sparkles.svg",
             "#7c3aed",
             "模型与接口配置",
-            text_qss="font-weight: 800; color: #0f172a; font-size: 12px; background: transparent; border: none;",
+            text_qss="font-weight: 800; color: #0f172a; font-size: 13px; background: transparent; border: none;",
             icon_size=14,
             parent=card,
         )
@@ -598,7 +618,7 @@ class AiPage(QWidget):
         top_row.addStretch()
 
         self.btn_fetch_models = QPushButton("拉取模型")
-        self.btn_fetch_models.setFixedHeight(26)
+        self.btn_fetch_models.setFixedHeight(28)
         self.btn_fetch_models.setToolTip("从当前 API Base URL 自动拉取可用模型列表供下拉选择")
         self.btn_fetch_models.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_fetch_models.setStyleSheet(self._secondary_btn_qss())
@@ -607,7 +627,7 @@ class AiPage(QWidget):
         top_row.addWidget(self.btn_fetch_models)
 
         self.btn_test_conn = QPushButton("测试连通")
-        self.btn_test_conn.setFixedHeight(26)
+        self.btn_test_conn.setFixedHeight(28)
         self.btn_test_conn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_test_conn.setStyleSheet(self._secondary_btn_qss())
         apply_lucide_icon(self.btn_test_conn, "plug.svg", "#2563eb", 13)
@@ -615,7 +635,7 @@ class AiPage(QWidget):
         top_row.addWidget(self.btn_test_conn)
 
         self.btn_reset_cfg = QPushButton("重置配置")
-        self.btn_reset_cfg.setFixedHeight(26)
+        self.btn_reset_cfg.setFixedHeight(28)
         self.btn_reset_cfg.setToolTip("恢复默认 AI 参数配置并清空本机已保存密钥与拉取的模型缓存")
         self.btn_reset_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_reset_cfg.setStyleSheet(self._danger_btn_qss())
@@ -624,7 +644,7 @@ class AiPage(QWidget):
         top_row.addWidget(self.btn_reset_cfg)
 
         self.btn_toggle_cfg = QPushButton("展开配置")
-        self.btn_toggle_cfg.setFixedHeight(26)
+        self.btn_toggle_cfg.setFixedHeight(28)
         self.btn_toggle_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle_cfg.setStyleSheet(self._neutral_btn_qss())
         apply_lucide_icon(self.btn_toggle_cfg, "chevron_down.svg", "#475569", 13)
@@ -644,7 +664,7 @@ class AiPage(QWidget):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
 
-        lbl_qss = "color: #334155; font-size: 11px; font-weight: 700; background: transparent; border: none;"
+        lbl_qss = "color: #334155; font-size: 12px; font-weight: 700; background: transparent; border: none;"
         input_qss = (
             "QLineEdit { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; "
             "border-radius: 6px; padding: 4px 8px; font-size: 12px; } "
@@ -656,7 +676,7 @@ class AiPage(QWidget):
         l_prov = QLabel("供应商预设")
         l_prov.setStyleSheet(lbl_qss)
         self.combo_provider = QComboBox()
-        self.combo_provider.setFixedHeight(28)
+        self.combo_provider.setFixedHeight(30)
         for p in AI_PROVIDER_PRESETS:
             self.combo_provider.addItem(p["label"], p["id"])
         apply_translucent_combo_popup(self.combo_provider)
@@ -665,6 +685,7 @@ class AiPage(QWidget):
         l_url = QLabel("API Base URL")
         l_url.setStyleSheet(lbl_qss)
         self.edit_base_url = QLineEdit()
+        self.edit_base_url.setFixedHeight(30)
         self.edit_base_url.setPlaceholderText("例如 https://dashscope.aliyuncs.com/compatible-mode/v1")
         self.edit_base_url.setStyleSheet(input_qss)
 
@@ -679,7 +700,7 @@ class AiPage(QWidget):
         self.combo_text_model = QComboBox()
         self.combo_text_model.setEditable(True)
         self.combo_text_model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.combo_text_model.setFixedHeight(28)
+        self.combo_text_model.setFixedHeight(30)
         apply_translucent_combo_popup(self.combo_text_model)
         if self.combo_text_model.lineEdit() is not None:
             self.combo_text_model.lineEdit().setPlaceholderText("下拉选择或手动输入模型名（可点右上角【拉取模型】）")
@@ -690,7 +711,7 @@ class AiPage(QWidget):
         self.combo_vision_model = QComboBox()
         self.combo_vision_model.setEditable(True)
         self.combo_vision_model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.combo_vision_model.setFixedHeight(28)
+        self.combo_vision_model.setFixedHeight(30)
         apply_translucent_combo_popup(self.combo_vision_model)
         if self.combo_vision_model.lineEdit() is not None:
             self.combo_vision_model.lineEdit().setPlaceholderText("留空则自动复用文本模型，或下拉选择视觉模型")
@@ -705,12 +726,13 @@ class AiPage(QWidget):
         l_key = QLabel("API Key (本机隔离)")
         l_key.setStyleSheet(lbl_qss)
         self.edit_api_key = QLineEdit()
+        self.edit_api_key.setFixedHeight(30)
         self.edit_api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_api_key.setPlaceholderText("仅保存在本机用户目录，绝不写入项目代码仓库")
         self.edit_api_key.setStyleSheet(input_qss)
 
         self.chk_show_key = QCheckBox("显示密钥")
-        self.chk_show_key.setStyleSheet("color: #475569; font-size: 11px; background: transparent;")
+        self.chk_show_key.setStyleSheet("color: #334155; font-size: 12px; background: transparent;")
         self.chk_show_key.toggled.connect(
             lambda checked: self.edit_api_key.setEchoMode(
                 QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
@@ -718,7 +740,7 @@ class AiPage(QWidget):
         )
 
         self.btn_save_cfg = QPushButton("保存配置")
-        self.btn_save_cfg.setFixedHeight(28)
+        self.btn_save_cfg.setFixedHeight(30)
         self.btn_save_cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save_cfg.setStyleSheet(self._primary_btn_qss())
         apply_lucide_icon(self.btn_save_cfg, "save.svg", "#ffffff", 13)
@@ -772,7 +794,7 @@ class AiPage(QWidget):
         meta_grid = QGridLayout()
         meta_grid.setHorizontalSpacing(8)
         meta_grid.setVerticalSpacing(6)
-        lbl_qss = "font-weight: 700; color: #334155; font-size: 11px;"
+        lbl_qss = "font-weight: 700; color: #334155; font-size: 12px;"
 
         lbl_rep = QLabel("报告批次")
         lbl_rep.setStyleSheet(lbl_qss)
@@ -780,19 +802,36 @@ class AiPage(QWidget):
         rep_wrap.setContentsMargins(0, 0, 0, 0)
         rep_wrap.setSpacing(6)
         self.combo_reports = QComboBox()
-        self.combo_reports.setFixedHeight(28)
+        self.combo_reports.setFixedHeight(30)
         apply_translucent_combo_popup(self.combo_reports)
         self.combo_reports.currentIndexChanged.connect(self._on_report_batch_changed)
 
         self.btn_refresh_rep = QPushButton("")
-        self.btn_refresh_rep.setFixedSize(28, 28)
+        self.btn_refresh_rep.setFixedSize(30, 30)
         self.btn_refresh_rep.setToolTip("刷新本地历史测试报告")
         self.btn_refresh_rep.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_refresh_rep.setStyleSheet(self._neutral_btn_qss())
         apply_lucide_icon(self.btn_refresh_rep, "refresh.svg", "#475569", 13)
         self.btn_refresh_rep.clicked.connect(self.refresh_reports_async)
+
+        self.btn_delete_rep = QPushButton("")
+        self.btn_delete_rep.setFixedSize(30, 30)
+        self.btn_delete_rep.setEnabled(False)
+        self.btn_delete_rep.setToolTip("删除报告批次（支持删除当前批次 / 清空全部报告）")
+        self.btn_delete_rep.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_delete_rep.setStyleSheet(
+            "QPushButton { background: #ffffff; color: #dc2626; border: 1px solid #fecaca; "
+            "border-radius: 6px; padding: 0px; } "
+            "QPushButton:hover { background: #fef2f2; border-color: #f87171; } "
+            "QPushButton:pressed { background: #fee2e2; } "
+            "QPushButton:disabled { background: #f8fafc; border-color: #e2e8f0; }"
+        )
+        apply_lucide_icon(self.btn_delete_rep, "trash_2.svg", "#dc2626", 13, disabled_color="#cbd5e1")
+        self.btn_delete_rep.clicked.connect(self._on_click_delete_report_menu)
+
         rep_wrap.addWidget(self.combo_reports, stretch=1)
         rep_wrap.addWidget(self.btn_refresh_rep)
+        rep_wrap.addWidget(self.btn_delete_rep)
 
         lbl_rep_tpl = QLabel("输出模板")
         lbl_rep_tpl.setStyleSheet(lbl_qss)
@@ -800,13 +839,13 @@ class AiPage(QWidget):
         tpl_wrap.setContentsMargins(0, 0, 0, 0)
         tpl_wrap.setSpacing(6)
         self.combo_report_tpl = QComboBox()
-        self.combo_report_tpl.setFixedHeight(28)
+        self.combo_report_tpl.setFixedHeight(30)
         apply_translucent_combo_popup(self.combo_report_tpl)
         self.combo_report_tpl.currentIndexChanged.connect(
             lambda _i: desktop_config.set("ai", "report_template_id", str(self.combo_report_tpl.currentData() or ""))
         )
         btn_manage_rep_tpl = QPushButton("管理模板")
-        btn_manage_rep_tpl.setFixedHeight(28)
+        btn_manage_rep_tpl.setFixedHeight(30)
         btn_manage_rep_tpl.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_manage_rep_tpl.setStyleSheet(self._neutral_btn_qss())
         apply_lucide_icon(btn_manage_rep_tpl, "settings.svg", "#475569", 13)
@@ -823,12 +862,12 @@ class AiPage(QWidget):
 
         row_sub = QHBoxLayout()
         self.lbl_failed_count = QLabel("失败 / 异常用例：0 条")
-        self.lbl_failed_count.setStyleSheet("color: #dc2626; font-weight: 700; font-size: 11px;")
+        self.lbl_failed_count.setStyleSheet("color: #dc2626; font-weight: 700; font-size: 12px;")
         row_sub.addWidget(self.lbl_failed_count)
         row_sub.addStretch()
 
         self.btn_batch_analyze = QPushButton("整份报告聚类分析")
-        self.btn_batch_analyze.setFixedHeight(26)
+        self.btn_batch_analyze.setFixedHeight(28)
         self.btn_batch_analyze.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_batch_analyze.setStyleSheet(self._secondary_btn_qss())
         apply_lucide_icon(self.btn_batch_analyze, "bar_chart_3.svg", "#2563eb", 13)
@@ -837,6 +876,7 @@ class AiPage(QWidget):
         left_layout.addLayout(row_sub)
 
         self.list_failed_cases = QListWidget()
+        self.list_failed_cases.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_failed_cases.setStyleSheet("""
             QListWidget {
                 background: #f8fafc;
@@ -850,8 +890,11 @@ class AiPage(QWidget):
                 background: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 6px;
-                padding: 7px 8px;
+                padding: 0px;
                 margin-bottom: 5px;
+            }
+            QListWidget::item:hover {
+                border-color: #bfdbfe;
             }
             QListWidget::item:selected {
                 background: #eff6ff;
@@ -878,7 +921,8 @@ class AiPage(QWidget):
         self.txt_case_preview.setPlaceholderText("选择上方失败用例后，这里将预览报错摘要与最后步骤...")
         self.txt_case_preview.setStyleSheet(
             "QPlainTextEdit { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 5px; "
-            "font-family: Consolas, monospace; font-size: 11px; color: #334155; padding: 4px; }"
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-size: 12px; color: #334155; padding: 4px; }"
         )
         pv_layout.addWidget(self.txt_case_preview, stretch=1)
 
@@ -886,29 +930,30 @@ class AiPage(QWidget):
         self.lbl_case_thumb.setFixedSize(78, 115)
         self.lbl_case_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_case_thumb.setStyleSheet(
-            "background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 5px; color: #94a3b8; font-size: 10px;"
+            "background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 5px; color: #94a3b8; font-size: 11px;"
         )
         pv_layout.addWidget(self.lbl_case_thumb)
         left_layout.addWidget(preview_box)
 
         self.edit_report_extra = QLineEdit()
+        self.edit_report_extra.setFixedHeight(30)
         self.edit_report_extra.setPlaceholderText("补充背景（选填，例如：本次为 iOS 18 真机回归 / 刚改过聊天页定位器）")
         self.edit_report_extra.setStyleSheet(
             "QLineEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
-            "padding: 5px 8px; font-size: 12px; color: #0f172a; }"
+            "padding: 4px 8px; font-size: 12px; color: #0f172a; }"
         )
         left_layout.addWidget(self.edit_report_extra)
 
         self.chk_send_screenshot = QCheckBox("附带失败截图供视觉模型看图（需配置支持 Vision 的模型）")
         self.chk_send_screenshot.setChecked(True)
-        self.chk_send_screenshot.setStyleSheet("color: #475569; font-size: 11px;")
+        self.chk_send_screenshot.setStyleSheet("color: #334155; font-size: 12px;")
         left_layout.addWidget(self.chk_send_screenshot)
 
         # 底部主操作栏（与需求生成用例完全对称：全宽主按钮 + 停止按钮）
         rep_gen_row = QHBoxLayout()
         rep_gen_row.setSpacing(6)
         self.btn_analyze_single = QPushButton("AI 深度归因（当前用例）")
-        self.btn_analyze_single.setFixedHeight(32)
+        self.btn_analyze_single.setFixedHeight(34)
         self.btn_analyze_single.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_analyze_single.setStyleSheet(self._primary_btn_qss())
         apply_lucide_icon(self.btn_analyze_single, "sparkles.svg", "#ffffff", 14)
@@ -916,7 +961,7 @@ class AiPage(QWidget):
         rep_gen_row.addWidget(self.btn_analyze_single, stretch=1)
 
         self.btn_stop_report_ai = QPushButton("停止")
-        self.btn_stop_report_ai.setFixedHeight(32)
+        self.btn_stop_report_ai.setFixedHeight(34)
         self.btn_stop_report_ai.setEnabled(False)
         self.btn_stop_report_ai.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop_report_ai.setStyleSheet(self._danger_btn_qss())
@@ -939,7 +984,7 @@ class AiPage(QWidget):
         act_bar.setSpacing(6)
 
         self.lbl_report_ai_status = QLabel("就绪")
-        self.lbl_report_ai_status.setStyleSheet("color: #475569; font-weight: 700; font-size: 11px;")
+        self.lbl_report_ai_status.setStyleSheet("color: #475569; font-weight: 700; font-size: 12px;")
         act_bar.addWidget(self.lbl_report_ai_status)
         act_bar.addStretch()
 
@@ -1029,7 +1074,7 @@ class AiPage(QWidget):
         bar.setSpacing(6)
         btn_hist_qss = (
             "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; min-height: 26px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; } "
             "QPushButton:disabled { color: #cbd5e1; border-color: #f1f5f9; background-color: #f8fafc; }"
         )
@@ -1112,9 +1157,9 @@ class AiPage(QWidget):
         meta_grid.setHorizontalSpacing(8)
         meta_grid.setVerticalSpacing(6)
 
-        lbl_qss = "font-weight: 700; color: #334155; font-size: 11px;"
+        lbl_qss = "font-weight: 700; color: #334155; font-size: 12px;"
         inp_qss = (
-            "QLineEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 5px; "
+            "QLineEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
             "padding: 4px 8px; font-size: 12px; color: #0f172a; } "
             "QLineEdit:focus { border-color: #2563eb; }"
         )
@@ -1122,12 +1167,14 @@ class AiPage(QWidget):
         l_mod = QLabel("功能模块")
         l_mod.setStyleSheet(lbl_qss)
         self.edit_tc_module = QLineEdit()
+        self.edit_tc_module.setFixedHeight(30)
         self.edit_tc_module.setPlaceholderText("例如：会话侧滑菜单 / 群公告 / 好友动态")
         self.edit_tc_module.setStyleSheet(inp_qss)
 
         l_plat = QLabel("覆盖端侧")
         l_plat.setStyleSheet(lbl_qss)
         self.edit_tc_platforms = QLineEdit("Android / iOS / HarmonyOS")
+        self.edit_tc_platforms.setFixedHeight(30)
         self.edit_tc_platforms.setStyleSheet(inp_qss)
 
         l_tpl = QLabel("输出模板")
@@ -1136,13 +1183,13 @@ class AiPage(QWidget):
         tpl_wrap.setContentsMargins(0, 0, 0, 0)
         tpl_wrap.setSpacing(6)
         self.combo_tc_tpl = QComboBox()
-        self.combo_tc_tpl.setFixedHeight(28)
+        self.combo_tc_tpl.setFixedHeight(30)
         apply_translucent_combo_popup(self.combo_tc_tpl)
         self.combo_tc_tpl.currentIndexChanged.connect(
             lambda _i: desktop_config.set("ai", "tc_template_id", str(self.combo_tc_tpl.currentData() or ""))
         )
         btn_manage_tc_tpl = QPushButton("管理模板")
-        btn_manage_tc_tpl.setFixedHeight(28)
+        btn_manage_tc_tpl.setFixedHeight(30)
         btn_manage_tc_tpl.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_manage_tc_tpl.setStyleSheet(self._neutral_btn_qss())
         apply_lucide_icon(btn_manage_tc_tpl, "settings.svg", "#475569", 13)
@@ -1272,6 +1319,7 @@ class AiPage(QWidget):
         left_layout.addWidget(req_editor_box, stretch=1)
 
         self.edit_tc_extra = QLineEdit()
+        self.edit_tc_extra.setFixedHeight(30)
         self.edit_tc_extra.setPlaceholderText("额外关注重点（选填，如：重点覆盖弱网重发、多端同步、账号切换隔离）")
         self.edit_tc_extra.setStyleSheet(inp_qss)
         left_layout.addWidget(self.edit_tc_extra)
@@ -1279,7 +1327,7 @@ class AiPage(QWidget):
         gen_row = QHBoxLayout()
         gen_row.setSpacing(6)
         self.btn_gen_tc = QPushButton("生成标准化测试用例")
-        self.btn_gen_tc.setFixedHeight(32)
+        self.btn_gen_tc.setFixedHeight(34)
         self.btn_gen_tc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_gen_tc.setStyleSheet(self._primary_btn_qss())
         apply_lucide_icon(self.btn_gen_tc, "sparkles.svg", "#ffffff", 14)
@@ -1287,7 +1335,7 @@ class AiPage(QWidget):
         gen_row.addWidget(self.btn_gen_tc, stretch=1)
 
         self.btn_stop_tc = QPushButton("停止")
-        self.btn_stop_tc.setFixedHeight(32)
+        self.btn_stop_tc.setFixedHeight(34)
         self.btn_stop_tc.setEnabled(False)
         self.btn_stop_tc.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_stop_tc.setStyleSheet(self._danger_btn_qss())
@@ -1310,7 +1358,7 @@ class AiPage(QWidget):
         out_bar = QHBoxLayout()
         out_bar.setSpacing(6)
         self.lbl_tc_status = QLabel("就绪 · 已识别 0 条用例")
-        self.lbl_tc_status.setStyleSheet("color: #475569; font-weight: 700; font-size: 11px;")
+        self.lbl_tc_status.setStyleSheet("color: #475569; font-weight: 700; font-size: 12px;")
         out_bar.addWidget(self.lbl_tc_status)
         out_bar.addStretch()
 
@@ -1394,7 +1442,7 @@ class AiPage(QWidget):
 
         btn_hist_qss = (
             "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; min-height: 26px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; } "
             "QPushButton:disabled { color: #cbd5e1; border-color: #f1f5f9; background-color: #f8fafc; }"
         )
@@ -1496,7 +1544,7 @@ class AiPage(QWidget):
         lbl_t.setMinimumHeight(28)
         lbl_t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         lbl_t.setStyleSheet(
-            "color: #0f172a; font-size: 16px; font-weight: 800; padding: 2px 0; "
+            "color: #0f172a; font-size: 15px; font-weight: 800; padding: 2px 0; "
             "background: transparent; border: none;"
         )
         cl.addWidget(lbl_t)
@@ -1506,9 +1554,9 @@ class AiPage(QWidget):
             f'<li style="margin-bottom: 8px;">{item}</li>' for item in highlights
         )
         body_html = (
-            f'<div style="color:#475569; font-size:13px; line-height:170%;">'
+            f'<div style="color:#475569; font-size:12px; line-height:175%;">'
             f'<p style="margin:0 0 12px 0;">{summary}</p>'
-            f'<ul style="margin:0; padding-left:18px; color:#334155; font-size:12.5px; line-height:175%;">'
+            f'<ul style="margin:0; padding-left:18px; color:#334155; font-size:12px; line-height:175%;">'
             f'{items_html}'
             f'</ul>'
             f'</div>'
@@ -1804,6 +1852,7 @@ class AiPage(QWidget):
             if target_idx >= 0:
                 self.combo_reports.setCurrentIndex(target_idx)
             self.combo_reports.blockSignals(False)
+            self.btn_delete_rep.setEnabled(bool(rep_list))
             self._pending_report_task_id = ""
             self._on_report_batch_changed()
 
@@ -1839,16 +1888,159 @@ class AiPage(QWidget):
         self.lbl_failed_count.setText(f"失败 / 异常用例：{len(self._failed_cases)} 条")
 
         for rec in self._failed_cases:
-            tag = "FAILED" if rec.status == "failed" else "BROKEN"
-            img_mark = f"  [截图×{len(rec.screenshot_paths)}]" if rec.screenshot_paths else ""
-            item_text = f"[{tag}] {rec.name}{img_mark}\n{rec.short_error}"
-            item = QListWidgetItem(item_text)
+            item = QListWidgetItem()
+            row_widget = self._build_failed_case_item_widget(rec)
+            item.setSizeHint(QSize(0, max(50, row_widget.sizeHint().height())))
             self.list_failed_cases.addItem(item)
+            self.list_failed_cases.setItemWidget(item, row_widget)
 
         if self._failed_cases:
             self.list_failed_cases.setCurrentRow(0)
         else:
             self.txt_case_preview.setPlainText("当前选中的测试报告中无 failed / broken 失败用例，全部通过。")
+
+    def _build_failed_case_item_widget(self, rec: FailedCaseRecord) -> QWidget:
+        """构建失败/异常用例行组件（左侧标题与报错摘要 + 右侧内联删除按钮）。"""
+        row = QWidget()
+        row.setStyleSheet("background: transparent; border: none;")
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(10, 7, 8, 7)
+        lay.setSpacing(8)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(3)
+
+        tag = "FAILED" if rec.status == "failed" else "BROKEN"
+        img_mark = f"  [截图×{len(rec.screenshot_paths)}]" if rec.screenshot_paths else ""
+        title_text = f"[{tag}] {rec.name}{img_mark}"
+
+        lbl_title = QLabel(title_text)
+        lbl_title.setToolTip(title_text)
+        lbl_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        lbl_title.setStyleSheet(
+            "color: #0f172a; font-size: 12px; font-weight: 700; background: transparent; border: none;"
+        )
+        text_col.addWidget(lbl_title)
+
+        lbl_err = QLabel(rec.short_error)
+        lbl_err.setToolTip(rec.error_message or rec.short_error)
+        lbl_err.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        lbl_err.setStyleSheet(
+            "color: #64748b; font-size: 11px; font-weight: 500; background: transparent; border: none;"
+        )
+        text_col.addWidget(lbl_err)
+        lay.addLayout(text_col, stretch=1)
+
+        btn_del = QPushButton("")
+        btn_del.setFixedSize(24, 24)
+        btn_del.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_del.setToolTip("删除此条失败用例记录")
+        btn_del.setStyleSheet(
+            "QPushButton { background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 0px; } "
+            "QPushButton:hover { background: #fef2f2; border-color: #fecaca; } "
+            "QPushButton:pressed { background: #fee2e2; }"
+        )
+        apply_lucide_icon(btn_del, "trash_2.svg", "#94a3b8", 13)
+        btn_del.clicked.connect(lambda _ch=False, target=rec: self._on_delete_single_failed_case(target))
+        lay.addWidget(btn_del, alignment=Qt.AlignmentFlag.AlignVCenter)
+        return row
+
+    def _on_click_delete_report_menu(self) -> None:
+        """点击报告批次删除按钮，弹出操作菜单（删除当前批次 / 清空全部报告批次）。"""
+        if not self._reports_cache:
+            return
+        menu = QMenu(self)
+        apply_translucent_menu_style(
+            menu,
+            selected_bg="rgba(254, 226, 226, 225)",
+            selected_color="#dc2626",
+            font_size=12,
+        )
+
+        curr_task = self._current_report_task()
+        curr_id = str(curr_task.get("task_id") or "") if curr_task else ""
+        short_id = (curr_id[:20] + "...") if len(curr_id) > 22 else curr_id
+
+        act_del_curr = menu.addAction(
+            get_lucide_icon("trash_2.svg", "#dc2626", 13),
+            f"删除当前报告批次 ({short_id or '未选择'})",
+        )
+        act_del_curr.setEnabled(bool(curr_task))
+        act_del_curr.triggered.connect(self._on_delete_current_report_batch)
+
+        menu.addSeparator()
+
+        act_clear_all = menu.addAction(
+            get_lucide_icon("trash_2.svg", "#dc2626", 13),
+            f"清空全部报告批次 (共 {len(self._reports_cache)} 份)",
+        )
+        act_clear_all.triggered.connect(self._on_clear_all_report_batches)
+
+        menu.exec(self.btn_delete_rep.mapToGlobal(self.btn_delete_rep.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _on_delete_current_report_batch(self) -> None:
+        """删除当前选中的整个测试报告批次文件并同步刷新列表。"""
+        if self._report_ai_worker is not None and self._report_ai_worker.isRunning():
+            show_app_message(self, "info", "提示", "当前正在执行 AI 分析，请先点击【停止】再删除报告。")
+            return
+        task_data = self._current_report_task()
+        if not task_data:
+            return
+        task_id = str(task_data.get("task_id") or "")
+        if not show_app_message(
+            self,
+            "warning_confirm",
+            "确认删除报告批次",
+            f"确定要彻底删除当前测试报告批次吗？\n\n报告批次：{task_id}\n生成时间：{task_data.get('time', '未知')}\n\n该操作将从磁盘永久清除该批次的所有结果文件与失败截图。",
+            buttons=["确认删除", "取消"],
+        ):
+            return
+        delete_report_batch(task_id, task_data.get("path"))
+        log_user_op("AI助手", "删除报告批次", f"task_id={task_id}")
+        self.refresh_reports_async()
+
+    def _on_clear_all_report_batches(self) -> None:
+        """一键清空本地全部测试报告批次并同步刷新列表。"""
+        if self._report_ai_worker is not None and self._report_ai_worker.isRunning():
+            show_app_message(self, "info", "提示", "当前正在执行 AI 分析，请先点击【停止】再清空报告。")
+            return
+        if not self._reports_cache:
+            return
+        total = len(self._reports_cache)
+        if not show_app_message(
+            self,
+            "warning_confirm",
+            "确认清空全部报告批次",
+            f"确定要一键清空本地全部测试报告批次吗？（共 {total} 份）\n\n该操作将永久删除磁盘上的所有历史测试报告、JSON 结果与失败截图，不可恢复。",
+            buttons=["清空全部", "取消"],
+        ):
+            return
+        for item in list(self._reports_cache):
+            delete_report_batch(str(item.get("task_id") or ""), item.get("path"))
+        log_user_op("AI助手", "清空全部报告批次", f"count={total}")
+        self.refresh_reports_async()
+
+    def _on_delete_single_failed_case(self, rec: FailedCaseRecord) -> None:
+        """删除当前报告批次中的单条失败/异常用例记录并同步刷新列表。"""
+        if self._report_ai_worker is not None and self._report_ai_worker.isRunning():
+            show_app_message(self, "info", "提示", "当前正在执行 AI 分析，请先点击【停止】再删除用例。")
+            return
+        task_data = self._current_report_task()
+        if not task_data:
+            return
+        if not show_app_message(
+            self,
+            "warning_confirm",
+            "确认删除失败用例",
+            f"确定要从报告批次【{task_data.get('task_id', '')}】中删除此条失败用例吗？\n\n用例名称：{rec.name}\n\n删除后将永久移除该用例对应的磁盘结果文件。",
+            buttons=["确认删除", "取消"],
+        ):
+            return
+        delete_failed_case_record(task_data, rec)
+        log_user_op("AI助手", "删除失败用例", f"task_id={task_data.get('task_id', '')}, case={rec.name}")
+        self.refresh_reports_async()
 
     def _on_failed_case_selected(self, row: int) -> None:
         if row < 0 or row >= len(self._failed_cases):
@@ -2337,7 +2529,7 @@ class AiPage(QWidget):
             badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             badge.setStyleSheet(
                 "QLabel { background: rgba(15, 23, 42, 0.62); color: #ffffff; "
-                "font-size: 9.5px; font-weight: 700; border-radius: 4px; padding: 1px 4px; border: none; }"
+                "font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 4px; border: none; }"
             )
             badge.adjustSize()
             badge.move(5, 70 - badge.height() - 4)
@@ -2605,7 +2797,7 @@ class AiPage(QWidget):
             "<div style='padding: 48px 24px; text-align: center; color: #475569;'>"
             "<div style='font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 10px;'>"
             "正在生成标准化测试用例，请稍候...</div>"
-            f"<div style='font-size: 12.5px; color: #64748b; line-height: 1.8;'>"
+            f"<div style='font-size: 12px; color: #64748b; line-height: 1.8;'>"
             f"当前模板：{safe_tpl} · 使用模型：{safe_model}{safe_img_tip}<br>"
             "生成完成后将直接展示完整排版结果，可随时点击左下角「停止」中止任务。</div>"
             "</div>"
@@ -2868,6 +3060,6 @@ class AiPage(QWidget):
     def _markdown_browser_qss() -> str:
         return (
             "QTextBrowser { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; "
-            "padding: 10px; font-size: 13px; color: #0f172a; }"
+            "padding: 10px; font-size: 12px; color: #0f172a; }"
         )
 

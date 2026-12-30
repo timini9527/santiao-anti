@@ -113,8 +113,11 @@ class HarmonyAppiumInspector(QMainWindow):
         self._last_panel_sig: Optional[Tuple[str, int, str]] = None
         self._last_breadcrumb_style: str = ""
         self._attr_long_rows: List[int] = []
-        self._attr_key_bold_font = QFont("Segoe UI", 9, QFont.Weight.Bold)
-        self._attr_key_norm_font = QFont("Segoe UI", 9)
+        self._attr_key_bold_font = QFont(self.font())
+        self._attr_key_bold_font.setPixelSize(12)
+        self._attr_key_bold_font.setWeight(QFont.Weight.Bold)
+        self._attr_key_norm_font = QFont(self.font())
+        self._attr_key_norm_font.setPixelSize(12)
         self._attr_key_hl_color = QColor("#2563eb")
         self._attr_val_hl_color = QColor("#d97706")
         self._attr_key_norm_color = QColor("#64748b")
@@ -164,7 +167,7 @@ class HarmonyAppiumInspector(QMainWindow):
             QMainWindow { background-color: #ffffff; }
             QWidget {
                 color: #0f172a;
-                font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
                 font-size: 12px;
             }
             QLabel, QCheckBox {
@@ -239,7 +242,8 @@ class HarmonyAppiumInspector(QMainWindow):
             QFrame.panel-card { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; }
             QTreeWidget {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
-                padding: 4px; color: #0f172a; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px;
+                padding: 4px; color: #0f172a;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 12px;
                 show-decoration-selected: 0; selection-background-color: transparent; outline: none;
             }
             QTreeWidget::item { min-height: 22px; padding: 1px 4px; border-radius: 4px; margin-bottom: 1px; }
@@ -273,14 +277,14 @@ class HarmonyAppiumInspector(QMainWindow):
             }
             QLineEdit {
                 background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
-                padding: 2px 10px; color: #0f172a; font-family: 'Segoe UI', -apple-system, sans-serif;
+                padding: 2px 10px; color: #0f172a;
                 font-size: 12px; selection-background-color: #2563eb; selection-color: #ffffff;
             }
             QLineEdit:focus { border: 1px solid #2563eb; }
             QLabel#breadcrumb {
                 background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px;
                 padding: 6px 12px; color: #2563eb;
-                font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; line-height: 1.4;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 11px; line-height: 1.4;
             }
         """)
 
@@ -335,7 +339,7 @@ class HarmonyAppiumInspector(QMainWindow):
         dev_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
         lbl_dev = QLabel("设备:")
-        lbl_dev.setStyleSheet("color: #64748b; font-weight: 600; font-size: 12.5px;")
+        lbl_dev.setStyleSheet("color: #64748b; font-weight: 600; font-size: 12px;")
         dev_layout.addWidget(lbl_dev)
 
         self.combo_devices = DeviceComboBox()
@@ -550,7 +554,7 @@ class HarmonyAppiumInspector(QMainWindow):
         tree_header = QHBoxLayout()
         tree_header.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         lbl_mid_title = QLabel("组件层级树")
-        lbl_mid_title.setStyleSheet("color: #334155; font-weight: 700; font-size: 13.5px;")
+        lbl_mid_title.setStyleSheet("color: #334155; font-weight: 700; font-size: 13px;")
         tree_header.addWidget(lbl_mid_title)
         tree_header.addStretch()
 
@@ -635,7 +639,8 @@ class HarmonyAppiumInspector(QMainWindow):
         btn_opt_style = """
             QPushButton {
                 background-color: transparent; color: #475569; border: 1px solid transparent;
-                border-radius: 4px; font-family: Consolas, "Segoe UI", monospace; font-size: 11px;
+                border-radius: 4px;
+                font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 11px;
                 font-weight: 700; min-width: 24px; max-width: 24px; height: 24px; padding: 0px;
             }
             QPushButton:hover { background-color: #eff6ff; border-color: #bfdbfe; color: #2563eb; }
@@ -851,12 +856,16 @@ class HarmonyAppiumInspector(QMainWindow):
             lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             lbl.setStyleSheet(
                 "color: #475569; font-weight: 700; font-size: 11px; "
-                "font-family: 'JetBrains Mono', Consolas, monospace; border: none; background: transparent;"
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "border: none; background: transparent;"
             )
             txt = QLineEdit()
             txt.setFixedHeight(30)
             txt.setReadOnly(True)
-            txt.setStyleSheet("font-size: 12px; padding: 2px 8px; font-family: 'JetBrains Mono', Consolas, monospace;")
+            txt.setStyleSheet(
+                "font-size: 12px; padding: 2px 8px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            )
             txt.setPlaceholderText(placeholder)
 
             btn = QPushButton("复制")
@@ -1212,7 +1221,7 @@ class HarmonyAppiumInspector(QMainWindow):
             self.btn_ios_service.setStyleSheet("""
                 QPushButton#btnIosService {
                     background-color: #10b981; color: #ffffff; border: 1px solid #059669;
-                    border-radius: 6px; font-weight: 600; font-size: 12.5px; padding: 0 8px;
+                    border-radius: 6px; font-weight: 600; font-size: 12px; padding: 0 8px;
                 }
                 QPushButton#btnIosService:hover { background-color: #059669; }
                 QPushButton#btnIosService:disabled { background-color: #6ee7b7; color: #f0fdf4; }
@@ -1225,7 +1234,7 @@ class HarmonyAppiumInspector(QMainWindow):
             self.btn_ios_service.setStyleSheet("""
                 QPushButton#btnIosService {
                     background-color: #f59e0b; color: #ffffff; border: 1px solid #d97706;
-                    border-radius: 6px; font-weight: 600; font-size: 12.5px; padding: 0 8px;
+                    border-radius: 6px; font-weight: 600; font-size: 12px; padding: 0 8px;
                 }
                 QPushButton#btnIosService:hover { background-color: #d97706; }
                 QPushButton#btnIosService:disabled { background-color: #fcd34d; color: #fffbeb; }

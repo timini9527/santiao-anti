@@ -163,20 +163,22 @@ class AiTemplateDialog(QDialog):
 
         input_qss = (
             "QLineEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
-            "padding: 5px 8px; font-size: 12px; color: #0f172a; } "
+            "padding: 4px 8px; font-size: 12px; color: #0f172a; } "
             "QLineEdit:read-only { background: #f8fafc; color: #475569; }"
         )
-        lbl_qss = "font-weight: 700; color: #334155; font-size: 11px;"
+        lbl_qss = "font-weight: 700; color: #334155; font-size: 12px;"
 
         l_name = QLabel("模板名称")
         l_name.setStyleSheet(lbl_qss)
         self.edit_name = QLineEdit()
+        self.edit_name.setFixedHeight(30)
         self.edit_name.setPlaceholderText("例如：我们团队的 7 列功能用例模板")
         self.edit_name.setStyleSheet(input_qss)
 
         l_desc = QLabel("模板简介")
         l_desc.setStyleSheet(lbl_qss)
         self.edit_desc = QLineEdit()
+        self.edit_desc.setFixedHeight(30)
         self.edit_desc.setPlaceholderText("简述该模板适用的业务场景与格式特点")
         self.edit_desc.setStyleSheet(input_qss)
 
@@ -188,7 +190,8 @@ class AiTemplateDialog(QDialog):
         )
         self.txt_content.setStyleSheet(
             "QPlainTextEdit { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; "
-            "padding: 8px; font-family: Consolas, 'Microsoft YaHei', monospace; font-size: 12px; color: #0f172a; } "
+            "padding: 8px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "font-size: 12px; color: #0f172a; } "
             "QPlainTextEdit:read-only { background: #f8fafc; color: #475569; }"
         )
 
@@ -275,7 +278,10 @@ class AiTemplateDialog(QDialog):
         self._editing_custom_id = None if tpl.is_builtin else tpl.template_id
 
         self.edit_name.setText(tpl.name)
+        self.edit_name.setCursorPosition(0)
         self.edit_desc.setText(tpl.description)
+        self.edit_desc.setCursorPosition(0)
+        self.edit_desc.setToolTip(tpl.description)
         self.txt_content.setPlainText(tpl.content)
 
         if tpl.is_builtin:
@@ -324,7 +330,10 @@ class AiTemplateDialog(QDialog):
         self._editing_custom_id = None
         self.list_widget.clearSelection()
         self.edit_name.setText(f"{src.name} (自定义)")
+        self.edit_name.setCursorPosition(0)
         self.edit_desc.setText(src.description)
+        self.edit_desc.setCursorPosition(0)
+        self.edit_desc.setToolTip(src.description)
         self.txt_content.setPlainText(src.content)
         self._set_editor_editable(True, "已复制模板内容 · 修改后点击【保存自定义模板】")
         self.btn_delete.setEnabled(False)
@@ -362,7 +371,11 @@ class AiTemplateDialog(QDialog):
         self.list_widget.clearSelection()
         base_name = os.path.splitext(os.path.basename(path))[0]
         self.edit_name.setText(base_name)
-        self.edit_desc.setText(f"从本地文件导入：{os.path.basename(path)}")
+        self.edit_name.setCursorPosition(0)
+        desc_text = f"从本地文件导入：{os.path.basename(path)}"
+        self.edit_desc.setText(desc_text)
+        self.edit_desc.setCursorPosition(0)
+        self.edit_desc.setToolTip(desc_text)
         self.txt_content.setPlainText(
             "请严格按照下方参考模板的章节结构、表头列名、编号规则与写作风格输出内容（不要照搬示例业务数据，仅套用格式与规范）：\n\n"
             + raw[:12000]

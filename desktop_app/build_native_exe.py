@@ -104,7 +104,7 @@ def post_build_cleanup(dist_app_dir: str):
             if not os.path.exists(dst_lorem):
                 shutil.copy2(src_lorem, dst_lorem)
                 print("[产物自愈] 已自动补全 pkg_resources 扫描依赖资源: Lorem ipsum.txt")
-    except Exception as e:
+    except Exception:
         pass
 
 
@@ -130,6 +130,107 @@ def ensure_clean_native_build(dist_app_dir: str):
             print(f"[纯净提示] 清理 {item} 提示: {e}")
 
 
+def stage_windows_gadget_toolchain(encrypted_dir: str) -> None:
+    """
+    对齐 macOS 打包体验：将本机精简 Android build-tools（zipalign/apksigner/lib/apksigner.jar/aapt2）
+    与同版本离线 Frida Gadget (.so.xz) 一并纳入加密发布区 bin/，随 Inno Setup 收拢至 {app}\\_internal\\bin，
+    确保无 Android SDK / 无外网代理的新 Windows 电脑也能开箱执行「APK 注包与切环境」。
+    """
+    import glob as _glob
+    import lzma as _lzma
+    import re as _re
+
+    bin_dst = os.path.join(encrypted_dir, "bin")
+    os.makedirs(bin_dst, exist_ok=True)
+
+    # 1. 精简 Android build-tools
+    try:
+        def _bt_ver_key(p: str):
+            return tuple(int(x) for x in _re.findall(r"\d+", os.path.basename(p)))
+
+        bt_candidates = [os.path.join(PROJECT_ROOT, "bin", "build-tools")]
+        for _sdk_root in (
+            os.environ.get("ANDROID_HOME", ""),
+            os.environ.get("ANDROID_SDK_ROOT", ""),
+            os.path.expanduser(r"~\AppData\Local\Android\Sdk"),
+            r"D:\data\Android\android-sdk",
+        ):
+            if _sdk_root and os.path.isdir(_sdk_root):
+                bt_candidates.extend(
+                    sorted(_glob.glob(os.path.join(_sdk_root, "build-tools", "*")), key=_bt_ver_key, reverse=True)
+                )
+
+        bt_src = next(
+            (
+                d for d in bt_candidates
+                if d
+                and os.path.isfile(os.path.join(d, "zipalign.exe"))
+                and os.path.isfile(os.path.join(d, "apksigner.bat"))
+                and os.path.isfile(os.path.join(d, "lib", "apksigner.jar"))
+            ),
+            "",
+        )
+        if bt_src:
+            bt_dst = os.path.join(bin_dst, "build-tools")
+            os.makedirs(os.path.join(bt_dst, "lib"), exist_ok=True)
+            for _tool_name in ("zipalign.exe", "apksigner.bat", "aapt2.exe"):
+                _src_f = os.path.join(bt_src, _tool_name)
+                if os.path.isfile(_src_f):
+                    shutil.copy2(_src_f, os.path.join(bt_dst, _tool_name))
+            shutil.copy2(
+                os.path.join(bt_src, "lib", "apksigner.jar"),
+                os.path.join(bt_dst, "lib", "apksigner.jar"),
+            )
+            print(f"[Build-Tools] 已内置 Windows 精简 zipalign/apksigner 至发布区: {bt_dst} (来源: {bt_src})")
+        else:
+            print("[Build-Tools 提示] 本机未检测到 Android build-tools，Windows 安装包将依赖目标机 Android SDK")
+    except Exception as e:
+        print(f"[Build-Tools 警告] 内置 Windows build-tools 异常: {e}")
+
+    # 2. 同版本离线 Frida Gadget (.so.xz)
+    try:
+        import frida as _frida
+
+        frida_ver = getattr(_frida, "__version__", "")
+        if frida_ver:
+            so_name = f"frida-gadget-{frida_ver}-android-arm64.so"
+            xz_name = f"{so_name}.xz"
+            fg_dst_dir = os.path.join(bin_dst, "frida-gadget")
+            fg_dst_xz = os.path.join(fg_dst_dir, xz_name)
+
+            xz_cands = [
+                os.path.join(PROJECT_ROOT, "bin", "frida-gadget", xz_name),
+                os.path.join(PROJECT_ROOT, "logs", "frida_cache", xz_name),
+                os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "logs", "frida_cache", xz_name),
+            ]
+            so_cands = [
+                os.path.join(PROJECT_ROOT, "bin", "frida-gadget", so_name),
+                os.path.join(PROJECT_ROOT, "logs", "frida_cache", so_name),
+                os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "logs", "frida_cache", so_name),
+            ]
+            xz_src = next((p for p in xz_cands if os.path.isfile(p) and os.path.getsize(p) > 1_000_000), "")
+            if xz_src:
+                os.makedirs(fg_dst_dir, exist_ok=True)
+                if os.path.abspath(xz_src) != os.path.abspath(fg_dst_xz):
+                    shutil.copy2(xz_src, fg_dst_xz)
+                print(f"[Frida Gadget] 已内置离线 Gadget 至发布区: {fg_dst_xz}")
+            else:
+                so_src = next((p for p in so_cands if os.path.isfile(p) and os.path.getsize(p) > 5_000_000), "")
+                if so_src:
+                    with open(so_src, "rb") as sf:
+                        raw_so = sf.read()
+                    if raw_so.startswith(b"\x7fELF"):
+                        os.makedirs(fg_dst_dir, exist_ok=True)
+                        compressed = _lzma.compress(raw_so, preset=6)
+                        with open(fg_dst_xz, "wb") as df:
+                            df.write(compressed)
+                        print(
+                            f"[Frida Gadget] 已压缩并内置离线 Gadget ({len(compressed) / (1024 * 1024):.1f} MB): {fg_dst_xz}"
+                        )
+    except Exception as e:
+        print(f"[Frida Gadget 提示] 内置离线 Gadget 跳过: {e}")
+
+
 def generate_inno_setup_script(output_dir: str, encrypted_dir: str = None, install_password: str = ""):
     """生成 Inno Setup 安装包脚本（密码为空时免密码直接安装，密码非空时激活 AES-256 原生保护）"""
     # 优先采用已完成深度加密编译的脱敏资产目录，杜绝明文 .py 源码被打包进安装包
@@ -144,16 +245,7 @@ Encryption=yes
 Password={install_password.strip()}
 """
 
-    # 动态探测宿主机可用 Python 运行环境源路径 (多级雷达扫描，支持便携版、虚拟环境及系统安装)
-    py_runtime_info = SmartPathResolver.discover_python_runtime()
-    py_runtime_src = py_runtime_info.get("home_dir")
-    python_section = ""
-    if py_runtime_src and os.path.exists(py_runtime_src):
-        python_section = f"""; 3. 内置独立免安装 Python 运行环境
-Source: "{py_runtime_src}\\*"; DestDir: "{{app}}\\python_runtime"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,Doc,include,tcl,__pycache__,paddle*,scipy*,sympy*,wandb*,modelscope*,*polars*,pymupdf*,fitz*,Lib\\test"
-"""
-
-    # 动态扫描识别全部测试业务目录与核心配置文件，彻底消除人工遗漏
+    # 动态扫描识别全部测试业务目录与核心配置文件，统一收拢至 {app}\_internal\（安装根目录仅保留主程序 exe 与 _internal）
     assets = SmartPathResolver.discover_project_assets(source_root)
     files_entries = []
     for d in assets["business_dirs"]:
@@ -162,33 +254,37 @@ Source: "{py_runtime_src}\\*"; DestDir: "{{app}}\\python_runtime"; Flags: ignore
         if d == "config":
             # 排除打包机本地记忆状态文件，确保新电脑安装后保持纯净初始状态
             files_entries.append(
-                f'Source: "{source_root}\\{d}\\*"; DestDir: "{{app}}\\{d}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "desktop_settings.json,.cfg_probe"'
+                f'Source: "{source_root}\\{d}\\*"; DestDir: "{{app}}\\_internal\\{d}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "desktop_settings.json,.cfg_probe"'
             )
         else:
-            files_entries.append(f'Source: "{source_root}\\{d}\\*"; DestDir: "{{app}}\\{d}"; Flags: ignoreversion recursesubdirs createallsubdirs')
+            files_entries.append(
+                f'Source: "{source_root}\\{d}\\*"; DestDir: "{{app}}\\_internal\\{d}"; Flags: ignoreversion recursesubdirs createallsubdirs'
+            )
     for f in assets["core_files"]:
-        files_entries.append(f'Source: "{source_root}\\{f}"; DestDir: "{{app}}"; Flags: ignoreversion')
+        files_entries.append(f'Source: "{source_root}\\{f}"; DestDir: "{{app}}\\_internal"; Flags: ignoreversion')
     business_files_section = "\n".join(files_entries)
 
-    # 动态定位 Allure-CLI 命令行工具
+    # 动态定位 Allure-CLI 命令行工具（同样收拢至 {app}\_internal\allure-cli）
     allure_info = SmartPathResolver.discover_allure_cli()
     allure_section = ""
     if allure_info.get("home_dir") and os.path.exists(allure_info["home_dir"]):
-        allure_section = f"""; 4. 内置 Allure CLI 命令行工具 (开箱即用支持生成全维度可视化测试报告)
-Source: "{allure_info['home_dir']}\\*"; DestDir: "{{app}}\\allure-cli"; Flags: ignoreversion recursesubdirs createallsubdirs
+        allure_section = f"""; 4. 内置 Allure CLI 命令行工具 (收拢于 _internal，开箱即用支持生成可视化测试报告)
+Source: "{allure_info['home_dir']}\\*"; DestDir: "{{app}}\\_internal\\allure-cli"; Flags: ignoreversion recursesubdirs createallsubdirs
 """
 
-    # Appium 批处理与静默启动脚本源路径 (严格以工程根目录为准)
+    # Appium 批处理与静默启动脚本源路径（收拢至 {app}\_internal\，不暴露在安装根目录）
     bat_src = os.path.join(PROJECT_ROOT, "start_appium_batch.bat")
     vbs_src = os.path.join(PROJECT_ROOT, "start_appium_silent.vbs")
-
-    # 内置真机端推流与驱动扩展资产 (scrcpy-server / harmony so)
-    assets_src = os.path.join(CURRENT_DIR, "assets")
-    assets_section = ""
-    if os.path.isdir(assets_src):
-        assets_section = f"""; 5. 内置真机端推流与驱动扩展资产 (scrcpy-server / harmony so)
-Source: "{assets_src}\\*"; DestDir: "{{app}}\\desktop_app\\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
-"""
+    appium_scripts_entries = []
+    if os.path.isfile(bat_src):
+        appium_scripts_entries.append(
+            f'Source: "{bat_src}"; DestDir: "{{app}}\\_internal"; DestName: "start_appium_batch.bat"; Flags: ignoreversion'
+        )
+    if os.path.isfile(vbs_src):
+        appium_scripts_entries.append(
+            f'Source: "{vbs_src}"; DestDir: "{{app}}\\_internal"; DestName: "start_appium_silent.vbs"; Flags: ignoreversion'
+        )
+    appium_scripts_section = "\n".join(appium_scripts_entries)
 
     iss_content = f"""[Setup]
 AppName=三条IM自动化测试控制台
@@ -216,20 +312,17 @@ CloseApplicationsFilter=*.exe
 RestartApplications=no
 
 [Files]
-; 1. 桌面端应用主程序与运行库
+; 1. 桌面端应用主程序与内部运行库（安装根目录仅呈现主程序 exe 与 _internal，彻底隐藏业务工程结构）
 Source: "{output_dir}\\三条IM自动化测试控制台\\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; 2. 核心自动化测试工程（动态收纳所有业务目录与核心配置，二进制加密/机器码发布）
+; 2. 核心自动化测试工程（全量脱敏加密后统一封箱至 {{app}}\\_internal，无外部 python_runtime 冗余）
 {business_files_section}
 
-; 3. Appium 批处理启动脚本、静默启动器与测试说明文档 (安装释放至程序安装目录 {{app}})
-Source: "{bat_src}"; DestDir: "{{app}}"; DestName: "start_appium_batch.bat"; Flags: ignoreversion
-Source: "{vbs_src}"; DestDir: "{{app}}"; DestName: "start_appium_silent.vbs"; Flags: ignoreversion
-Source: "{PROJECT_ROOT}\\test_docs\\*"; DestDir: "{{app}}\\test_docs"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 3. Appium 辅助脚本与用例说明文档（统一收拢至 {{app}}\\_internal）
+{appium_scripts_section}
+Source: "{PROJECT_ROOT}\\test_docs\\*"; DestDir: "{{app}}\\_internal\\test_docs"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-{python_section}
 {allure_section}
-{assets_section}
 
 [Icons]
 Name: "{{autoprograms}}\\三条IM自动化测试控制台"; Filename: "{{app}}\\三条IM自动化测试控制台.exe"
@@ -239,14 +332,8 @@ Name: "{{autodesktop}}\\三条IM自动化测试控制台"; Filename: "{{app}}\\�
 Filename: "{{app}}\\三条IM自动化测试控制台.exe"; Description: "运行 三条IM自动化测试控制台"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; 显式指示卸载程序彻底清除运行期间动态产生的测试报告、日志、缓存及主目录
-Type: filesandordirs; Name: "{{app}}\\reports"
-Type: filesandordirs; Name: "{{app}}\\logs"
+; 显式指示卸载程序彻底清除内部运行库与主安装目录（用户数据位于 %USERPROFILE%\\SantiaoAutoTest 不受影响）
 Type: filesandordirs; Name: "{{app}}\\_internal"
-Type: filesandordirs; Name: "{{app}}\\python_runtime"
-Type: filesandordirs; Name: "{{app}}\\allure-cli"
-Type: filesandordirs; Name: "{{app}}\\bin"
-Type: filesandordirs; Name: "{{app}}\\desktop_app"
 Type: filesandordirs; Name: "{{app}}"
 
 [Code]
@@ -272,7 +359,8 @@ end;
     iss_path = os.path.join(CURRENT_DIR, "installer.iss")
     with open(iss_path, "w", encoding="utf-8") as f:
         f.write(iss_content)
-    print(f"[Inno Setup] 原生加密安装包脚本已生成 (AES-256 保护已激活): {iss_path}")
+    enc_label = "AES-256 密码保护已激活" if (install_password and install_password.strip()) else "免密直装模式"
+    print(f"[Inno Setup] 原生安装包脚本已生成 ({enc_label}): {iss_path}")
 
 
 def check_and_kill_running_instance():
@@ -354,19 +442,21 @@ def build(build_installer: bool = BUILD_INSTALLER):
     print(f" [模式] 是否编译生成安装包 (BUILD_INSTALLER): {build_installer}")
     print("==================================================")
 
-    # 0. 自动预提取最新全量用例元数据并同步刷新 tests_catalog.json 静态索引
-    try:
-        import json
-        from desktop_app.core.collector import collect_all_tests
-        src_tests = os.path.join(PROJECT_ROOT, "tests")
-        if os.path.exists(src_tests):
-            catalog = collect_all_tests(src_tests)
-            catalog_file = os.path.join(src_tests, "tests_catalog.json")
-            with open(catalog_file, "w", encoding="utf-8") as f:
-                json.dump(catalog, f, ensure_ascii=False, indent=2)
-            print(f"[用例索引] 已自动同步刷新测试用例索引: {catalog_file} (收录 {len(catalog)} 个测试文件)")
-    except Exception as e:
-        print(f"[用例警告] 自动刷新 tests_catalog.json 提示: {e}")
+    # 0. 仅非加密绿色开发版 (--no-installer) 刷新源码仓 tests_catalog.json；
+    # 完整安装包模式由 stage_encrypted_assets() 独立生成脱敏区索引，避免重复扫描且不污染源码仓
+    if not build_installer:
+        try:
+            import json
+            from desktop_app.core.collector import collect_all_tests
+            src_tests = os.path.join(PROJECT_ROOT, "tests")
+            if os.path.exists(src_tests):
+                catalog = collect_all_tests(src_tests)
+                catalog_file = os.path.join(src_tests, "tests_catalog.json")
+                with open(catalog_file, "w", encoding="utf-8") as f:
+                    json.dump(catalog, f, ensure_ascii=False, indent=2)
+                print(f"[用例索引] 已自动同步刷新测试用例索引: {catalog_file} (收录 {len(catalog)} 个测试文件)")
+        except Exception as e:
+            print(f"[用例警告] 自动刷新 tests_catalog.json 提示: {e}")
 
     main_entry = os.path.join(CURRENT_DIR, "main.py")
     dist_dir = os.path.join(PROJECT_ROOT, "dist")
@@ -408,8 +498,6 @@ def build(build_installer: bool = BUILD_INSTALLER):
         f"--icon={icon_ico}", # 注入专属品牌高清图标到生成的 Windows exe 资源段
         f"--add-data={os.path.join(CURRENT_DIR, 'resources')};desktop_app/resources",
         f"--add-data={os.path.join(CURRENT_DIR, 'assets')};desktop_app/assets",
-        f"--add-data={os.path.join(PROJECT_ROOT, 'bin')};bin",
-        f"--add-data={os.path.join(PROJECT_ROOT, 'scripts')};scripts",
         "--hidden-import=desktop_app",
         "--hidden-import=desktop_app.style",
         "--hidden-import=desktop_app.config",
@@ -483,7 +571,23 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=requests",
         "--hidden-import=yaml",
         "--hidden-import=pytest",
+        "--hidden-import=pytest_check",
+        "--hidden-import=pytest_rerunfailures",
+        "--hidden-import=allure",
+        "--hidden-import=allure_commons",
         "--hidden-import=allure_pytest",
+        "--hidden-import=appium",
+        "--hidden-import=appium.webdriver",
+        "--hidden-import=appium.options.ios",
+        "--hidden-import=appium.options.android",
+        "--hidden-import=selenium",
+        "--hidden-import=pypinyin",
+        "--hidden-import=dateutil",
+        "--hidden-import=psutil",
+        "--hidden-import=cv2",
+        "--hidden-import=numpy",
+        "--hidden-import=colorlog",
+        "--hidden-import=imagehash",
         "--hidden-import=av",
         "--hidden-import=pymobiledevice3",
         "--hidden-import=pymobiledevice3.remote.userspace_tunnel",
@@ -500,25 +604,33 @@ def build(build_installer: bool = BUILD_INSTALLER):
         "--hidden-import=lxml",
         "--hidden-import=lxml.etree",
         "--hidden-import=tidevice",
+        "--collect-all=allure_commons",
+        "--collect-all=allure_pytest",
+        "--collect-all=pytest_check",
+        "--collect-all=appium",
+        "--collect-submodules=selenium",
         "--collect-all=av",
         "--collect-all=pymobiledevice3",
         "--collect-all=pmd_pytcp",
         "--collect-all=pmd_net_addr",
         "--collect-all=uiautomator2",
         "--collect-all=tidevice",
+        "--copy-metadata=pytest",
+        "--copy-metadata=allure-pytest",
+        "--copy-metadata=allure-python-commons",
+        "--copy-metadata=pytest-check",
+        "--copy-metadata=pytest-rerunfailures",
         "--copy-metadata=av",
         "--copy-metadata=pymobiledevice3",
         "--copy-metadata=tidevice",
         "--collect-data=setuptools",
         "--copy-metadata=setuptools",
-        # 排除与桌面UI控制台无关的巨型第三方计算/AI库，打包耗时由 4 分钟极速缩减至 15 秒
+        # 排除与桌面UI控制台及测试运行无关的巨型第三方计算/AI库，大幅瘦身安装包
         "--exclude-module=torch",
         "--exclude-module=torchvision",
         "--exclude-module=torchaudio",
         "--exclude-module=tensorflow",
         "--exclude-module=tensorboard",
-        "--exclude-module=onnxruntime",
-        "--exclude-module=scipy",
         "--exclude-module=sympy",
         "--exclude-module=matplotlib",
         "--exclude-module=skimage",
@@ -532,9 +644,30 @@ def build(build_installer: bool = BUILD_INSTALLER):
         main_entry
     ]
 
-    # 动态收集 pymobiledevice3 传递依赖元数据，避免 Windows 打包版触发 PackageNotFoundError
+    # 绿色开发版 (--no-installer) 直接携带 bin/ 与 scripts/；完整安装包模式由加密暂存区统一释放进 _internal/
+    if not build_installer:
+        bin_dir = os.path.join(PROJECT_ROOT, "bin")
+        scripts_dir = os.path.join(PROJECT_ROOT, "scripts")
+        if os.path.isdir(bin_dir):
+            cmd.insert(-1, f"--add-data={bin_dir};bin")
+        if os.path.isdir(scripts_dir):
+            cmd.insert(-1, f"--add-data={scripts_dir};scripts")
+
+    # 动态收集内置自举测试引擎可选扩展依赖（OCR / imagehash scipy / pymobiledevice3）
     import importlib.metadata as _ilm
     import importlib.util as _ilu
+    if _ilu.find_spec("scipy.fftpack") is not None:
+        cmd.insert(-1, "--hidden-import=scipy.fftpack")
+    if _ilu.find_spec("rapidocr_onnxruntime") is not None:
+        cmd.insert(-1, "--hidden-import=rapidocr_onnxruntime")
+        cmd.insert(-1, "--collect-all=rapidocr_onnxruntime")
+        cmd.insert(-1, "--hidden-import=pyclipper")
+        cmd.insert(-1, "--hidden-import=shapely")
+        cmd.insert(-1, "--collect-all=shapely")
+        cmd.insert(-1, "--hidden-import=six")
+    if _ilu.find_spec("onnxruntime") is not None:
+        cmd.insert(-1, "--hidden-import=onnxruntime")
+        cmd.insert(-1, "--collect-all=onnxruntime")
     if _ilu.find_spec("pytun_pmd3") is not None:
         cmd.insert(-1, "--hidden-import=pytun_pmd3")
         cmd.insert(-1, "--collect-all=pytun_pmd3")
@@ -597,21 +730,17 @@ def build(build_installer: bool = BUILD_INSTALLER):
     print("执行命令: " + " ".join(cmd))
     subprocess.run(cmd, cwd=PROJECT_ROOT, env=build_env, check=True)
 
-    # 3. 产物后处理与清理自愈
+    # 3. 产物后处理与清理自愈（保持 dist/三条IM自动化测试控制台 仅含 exe 与 _internal）
     app_output_dir = os.path.join(dist_dir, "三条IM自动化测试控制台")
     post_build_cleanup(app_output_dir)
-
-    # 同步最新 Appium 服务启动脚本至绿色免安装目录
-    for script_name in ["start_appium_batch.bat", "start_appium_silent.vbs"]:
-        src_path = os.path.join(PROJECT_ROOT, script_name)
-        if os.path.isfile(src_path):
-            shutil.copy2(src_path, os.path.join(app_output_dir, script_name))
+    ensure_clean_native_build(app_output_dir)
 
     if build_installer:
         # 4. 执行方案 4 核心资产全量加密编译 (抹除 .py 源码，生成机器码/二进制发布包)
         from desktop_app.encrypt_engine import stage_encrypted_assets
         encrypted_dir = os.path.join(dist_dir, "encrypted_release")
         stage_encrypted_assets(encrypted_dir)
+        stage_windows_gadget_toolchain(encrypted_dir)
 
         # 5. 生成 Inno Setup 安装包制作脚本 (基于已加密的资产库与免密策略)
         generate_inno_setup_script(dist_dir, encrypted_dir=encrypted_dir, install_password="")

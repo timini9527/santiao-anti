@@ -86,6 +86,7 @@ try:
         LucideButtonSpinner,
         apply_compact_scrollbars,
         apply_lucide_icon,
+        classify_log_level,
         create_console_header,
         create_lucide_label,
         get_lucide_icon,
@@ -98,6 +99,7 @@ except (ImportError, ValueError):
         LucideButtonSpinner,
         apply_compact_scrollbars,
         apply_lucide_icon,
+        classify_log_level,
         create_console_header,
         create_lucide_label,
         get_lucide_icon,
@@ -109,13 +111,12 @@ _METRICS_LINE_PREFIX = "__IM_METRICS__"
 _DISCOVER_LINE_PREFIX = "__IM_DISCOVER__"
 _SUMMARY_LINE_PREFIX = "__IM_SUMMARY__"
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-_WARN_ERROR_MARKERS = ("❌", "⚠️", "ERROR", "Error", "Exception", "Traceback", "失败", "异常", "超时")
 
 _GHOST_BTN_QSS = (
     "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
-    "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 0 8px; min-height: 26px; } "
+    "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 9px; min-height: 28px; } "
     "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; } "
-    "QPushButton:checked { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; }"
+    "QPushButton:checked { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; font-weight: 700; }"
 )
 
 _ICON_ONLY_BTN_QSS = (
@@ -131,11 +132,11 @@ def _segmented_btn_qss(active: bool) -> str:
     if active:
         return (
             "QPushButton { background-color: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 0 10px; min-height: 25px; }"
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; min-height: 28px; }"
         )
     return (
         "QPushButton { background-color: transparent; color: #64748b; border: 1px solid transparent; "
-        "border-radius: 6px; font-size: 11.5px; font-weight: 600; padding: 0 10px; min-height: 25px; } "
+        "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
         "QPushButton:hover { color: #1e293b; background-color: #f8fafc; }"
     )
 
@@ -158,7 +159,7 @@ class CompactMetricCell(QWidget):
         lay.setSpacing(2)
 
         self.lbl_top = QLabel(label)
-        self.lbl_top.setStyleSheet("color: #64748b; font-size: 10.5px; font-weight: 700;")
+        self.lbl_top.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 700;")
         lay.addWidget(self.lbl_top)
 
         val_row = QHBoxLayout()
@@ -167,7 +168,7 @@ class CompactMetricCell(QWidget):
         self.lbl_val = QLabel(value)
         self.lbl_val.setStyleSheet(f"color: {val_color}; font-size: 15px; font-weight: 800;")
         self.lbl_sub = QLabel(sub)
-        self.lbl_sub.setStyleSheet("color: #94a3b8; font-size: 10.5px;")
+        self.lbl_sub.setStyleSheet("color: #94a3b8; font-size: 11px;")
         self.lbl_sub.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         val_row.addWidget(self.lbl_val)
         val_row.addWidget(self.lbl_sub, stretch=1)
@@ -211,7 +212,7 @@ def _build_empty_state_card(icon_svg: str, title: str, desc: str) -> QFrame:
     lbl_d.setAlignment(Qt.AlignmentFlag.AlignCenter)
     lbl_d.setWordWrap(True)
     lbl_d.setMaximumWidth(360)
-    lbl_d.setStyleSheet("color: #64748b; font-size: 11.5px; border: none; background: transparent;")
+    lbl_d.setStyleSheet("color: #64748b; font-size: 12px; border: none; background: transparent;")
     lay.addWidget(lbl_d)
     return card
 
@@ -273,13 +274,13 @@ class StressHistoryCard(QFrame):
         lbl_status = QLabel(s_txt)
         lbl_status.setStyleSheet(
             f"background-color: {s_bg}; color: {s_fg}; border: 1px solid {s_bd}; "
-            "border-radius: 9px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 9px; padding: 1px 7px; font-size: 11px; font-weight: 700;"
         )
         row1.addWidget(lbl_status)
 
         lbl_time = QLabel(str(record.get("finished_at") or "-"))
         lbl_time.setStyleSheet(
-            "color: #64748b; font-size: 11px; font-family: 'Consolas', monospace; "
+            "color: #64748b; font-size: 11px; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
             "background: transparent; border: none;"
         )
         row1.addWidget(lbl_time)
@@ -289,7 +290,7 @@ class StressHistoryCard(QFrame):
         lbl_dur = QLabel(f"{dur:.1f}s")
         lbl_dur.setStyleSheet(
             "background-color: #f8fafc; color: #475569; border: 1px solid #e2e8f0; "
-            "border-radius: 5px; padding: 1px 6px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 5px; padding: 1px 6px; font-size: 11px; font-weight: 700;"
         )
         row1.addWidget(lbl_dur)
 
@@ -500,21 +501,21 @@ class ApiPage(QWidget):
         head.addWidget(create_lucide_label("category.svg", "#2563eb", size=14, parent=nav_card))
         lbl_nav = QLabel("工具目录")
         lbl_nav.setStyleSheet(
-            "color: #0f172a; font-size: 12.5px; font-weight: 800; background: transparent; border: none;"
+            "color: #0f172a; font-size: 13px; font-weight: 800; background: transparent; border: none;"
         )
         head.addWidget(lbl_nav)
 
         lbl_cnt = QLabel(str(len(STRESS_TOOL_PANELS)))
         lbl_cnt.setStyleSheet(
             "background-color: #eff6ff; color: #2563eb; border: 1px solid #dbeafe; "
-            "border-radius: 8px; padding: 0 6px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 8px; padding: 0 6px; font-size: 11px; font-weight: 700;"
         )
         head.addWidget(lbl_cnt)
         head.addStretch()
 
         self.btn_collapse_nav = QPushButton("")
         self.btn_collapse_nav.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_collapse_nav.setFixedSize(26, 26)
+        self.btn_collapse_nav.setFixedSize(28, 28)
         self.btn_collapse_nav.setToolTip("收起工具目录")
         self.btn_collapse_nav.setStyleSheet(_ICON_ONLY_BTN_QSS)
         apply_lucide_icon(self.btn_collapse_nav, "collapse.svg", "#475569", 13)
@@ -525,7 +526,7 @@ class ApiPage(QWidget):
         # 与 mobile_page 同款的圆角白底搜索框（search.svg + 输入 + x.svg）
         search_wrap = QFrame()
         search_wrap.setObjectName("stressSearchWrap")
-        search_wrap.setFixedHeight(29)
+        search_wrap.setFixedHeight(30)
         search_wrap.setStyleSheet(
             "QFrame#stressSearchWrap { background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; } "
             "QFrame#stressSearchWrap:focus-within { border-color: #2563eb; }"
@@ -538,7 +539,7 @@ class ApiPage(QWidget):
         self.edit_tool_search = QLineEdit()
         self.edit_tool_search.setPlaceholderText("搜索工具 / 分组...")
         self.edit_tool_search.setStyleSheet(
-            "QLineEdit { background: transparent; border: none; color: #0f172a; font-size: 11.5px; padding: 0; }"
+            "QLineEdit { background: transparent; border: none; color: #0f172a; font-size: 12px; padding: 0; }"
         )
         sw_lay.addWidget(self.edit_tool_search, stretch=1)
 
@@ -590,7 +591,8 @@ class ApiPage(QWidget):
         self.tool_tree.clear()
         self._tool_tree_items.clear()
         cat_nodes: Dict[str, QTreeWidgetItem] = {}
-        cat_font = QFont("Microsoft YaHei", 8)
+        cat_font = QFont(self.font())
+        cat_font.setPixelSize(11)
         cat_font.setBold(True)
         cat_open_icon = get_lucide_icon("chevron_down.svg", "#64748b", size=13)
 
@@ -715,12 +717,12 @@ class ApiPage(QWidget):
         self.btn_save_params = QPushButton("保存配置")
         self.btn_save_params.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_save_params.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_save_params.setFixedHeight(27)
+        self.btn_save_params.setFixedHeight(28)
         self.btn_save_params.setToolTip("立即将当前所有工具的参数配置持久化保存到本地，下次启动自动恢复")
         apply_lucide_icon(self.btn_save_params, "save.svg", "#047857", 13)
         self.btn_save_params.setStyleSheet(
             "QPushButton { background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 0 10px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; } "
             "QPushButton:hover { background-color: #d1fae5; }"
         )
         self.btn_save_params.clicked.connect(self._on_save_params_clicked)
@@ -729,11 +731,11 @@ class ApiPage(QWidget):
         self.btn_discover = QPushButton("探测设备与会话")
         self.btn_discover.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_discover.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_discover.setFixedHeight(27)
+        self.btn_discover.setFixedHeight(28)
         apply_lucide_icon(self.btn_discover, "scan_search.svg", "#1d4ed8", 13)
         self.btn_discover.setStyleSheet(
             "QPushButton { background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 0 10px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; } "
             "QPushButton:hover { background-color: #dbeafe; } "
             "QPushButton:disabled { background-color: #f1f5f9; color: #94a3b8; border-color: #e2e8f0; }"
         )
@@ -798,7 +800,7 @@ class ApiPage(QWidget):
         apply_lucide_icon(self.btn_start, "play.svg", "#ffffff", 14)
         self.btn_start.setStyleSheet(
             "QPushButton { background-color: #2563eb; color: #ffffff; border: none; "
-            "border-radius: 7px; font-size: 12.5px; font-weight: 700; padding: 0 16px; } "
+            "border-radius: 7px; font-size: 12px; font-weight: 700; padding: 0 16px; } "
             "QPushButton:hover { background-color: #1d4ed8; } "
             "QPushButton:disabled { background-color: #93c5fd; }"
         )
@@ -932,19 +934,35 @@ class ApiPage(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.chk_only_warn = QCheckBox("仅看警告/错误")
-        self.chk_only_warn.setStyleSheet("color: #475569; font-size: 11.5px; font-weight: 600;")
+        self.chk_only_warn.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600;")
         self.chk_only_warn.toggled.connect(self._rerender_log_view)
         bar.addWidget(self.chk_only_warn)
 
         self.chk_auto_scroll = QCheckBox("自动滚屏")
         self.chk_auto_scroll.setChecked(True)
-        self.chk_auto_scroll.setStyleSheet("color: #64748b; font-size: 11.5px; font-weight: 600;")
+        self.chk_auto_scroll.setStyleSheet("color: #475569; font-size: 12px; font-weight: 600;")
         bar.addWidget(self.chk_auto_scroll)
+
+        # 紧凑 4 色日志语义图例（与 ConsoleLogHighlighter 配色严格同步）
+        legend_sep = QLabel("|")
+        legend_sep.setStyleSheet("color: #cbd5e1; font-size: 11px; background: transparent; border: none;")
+        bar.addWidget(legend_sep)
+        for text_lbl, col_hex in (
+            ("● 成功", "#059669"),
+            ("● 信息", "#0284c7"),
+            ("● 警告", "#d97706"),
+            ("● 错误", "#dc2626"),
+        ):
+            lbl_leg = QLabel(text_lbl)
+            lbl_leg.setStyleSheet(
+                f"color: {col_hex}; font-size: 11px; font-weight: 600; background: transparent; border: none;"
+            )
+            bar.addWidget(lbl_leg)
         bar.addStretch()
 
         tool_btn_qss = (
             "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
-            "border-radius: 5px; font-size: 11.5px; font-weight: 600; padding: 3px 9px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #f8fafc; color: #0f172a; border-color: #cbd5e1; }"
         )
         btn_copy = QPushButton("复制日志")
@@ -973,7 +991,7 @@ class ApiPage(QWidget):
         self.log_viewer.setStyleSheet(
             "QPlainTextEdit { background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; "
             "border-radius: 8px; padding: 10px; selection-background-color: #dbeafe; selection-color: #1e3a8a; "
-            "font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
             "font-size: 12px; line-height: 1.45; }"
         )
         self._log_highlighter = ConsoleLogHighlighter(self.log_viewer.document())
@@ -1034,7 +1052,7 @@ class ApiPage(QWidget):
             ml.setContentsMargins(8, 5, 8, 5)
             ml.setSpacing(1)
             l_name = QLabel(f"指标 {idx + 1}")
-            l_name.setStyleSheet("color: #64748b; font-size: 10.5px; font-weight: 600; border: none;")
+            l_name.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600; border: none;")
             l_val = QLabel("-")
             l_val.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 800; border: none;")
             ml.addWidget(l_name)
@@ -1072,7 +1090,7 @@ class ApiPage(QWidget):
         exp_row.setSpacing(8)
         exp_btn_qss = (
             "QPushButton { background-color: #ffffff; color: #1e293b; border: 1px solid #cbd5e1; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 5px 10px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #eff6ff; color: #1d4ed8; border-color: #93c5fd; } "
             "QPushButton:disabled { color: #cbd5e1; border-color: #e2e8f0; background-color: #f8fafc; }"
         )
@@ -1083,14 +1101,14 @@ class ApiPage(QWidget):
         self.btn_copy_yaml.setVisible(False)
         self.btn_copy_yaml.setStyleSheet(
             "QPushButton { background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 5px 10px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #d1fae5; }"
         )
         self.btn_open_out_dir = QPushButton("打开导出目录")
         self.btn_open_out_dir.setVisible(False)
         self.btn_open_out_dir.setStyleSheet(
             "QPushButton { background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 5px 10px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #dbeafe; }"
         )
         apply_lucide_icon(self.btn_export_html, "external_link.svg", "#475569", 13)
@@ -1136,13 +1154,13 @@ class ApiPage(QWidget):
         bar.setSpacing(6)
         self._hist_btn_default_qss = (
             "QPushButton { background-color: #ffffff; color: #475569; border: 1px solid #e2e8f0; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; min-height: 26px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 600; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #eff6ff; color: #2563eb; border-color: #bfdbfe; } "
             "QPushButton:disabled { background-color: #f8fafc; color: #cbd5e1; border-color: #f1f5f9; }"
         )
         self._hist_btn_primary_qss = (
             "QPushButton { background-color: #2563eb; color: #ffffff; border: 1px solid #2563eb; "
-            "border-radius: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; min-height: 26px; } "
+            "border-radius: 6px; font-size: 12px; font-weight: 700; padding: 0 10px; min-height: 28px; } "
             "QPushButton:hover { background-color: #1d4ed8; }"
         )
         self.btn_hist_refresh = QPushButton("刷新")
@@ -2053,7 +2071,7 @@ class ApiPage(QWidget):
     # 日志操作与资源清理
     # ------------------------------------------------------------------
     def _is_warn_or_error(self, text: str) -> bool:
-        return any(m in text for m in _WARN_ERROR_MARKERS)
+        return classify_log_level(text) in ("error", "warning")
 
     def _append_log(self, text: str) -> None:
         clean_text = _ANSI_ESCAPE_RE.sub("", text)

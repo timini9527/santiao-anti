@@ -171,7 +171,7 @@ def build_html_report(summary: Dict[str, Any]) -> str:
 <meta charset="utf-8"/>
 <title>{tool_name} - 压测战报</title>
 <style>
-  body {{ margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }}
+  body {{ margin: 0; padding: 24px; background: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; }}
   .wrap {{ max-width: 980px; margin: 0 auto; }}
   .header {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 22px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }}
   .title {{ font-size: 18px; font-weight: 800; }}
@@ -187,7 +187,7 @@ def build_html_report(summary: Dict[str, Any]) -> str:
   table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
   th {{ text-align: left; background: #f8fafc; color: #475569; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }}
   td {{ padding: 8px 10px; border-bottom: 1px solid #f1f5f9; color: #1e293b; }}
-  pre {{ background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }}
+  pre {{ background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; font-size: 12px; }}
 </style>
 </head>
 <body>

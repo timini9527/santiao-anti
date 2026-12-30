@@ -854,9 +854,9 @@ def export_testcases_to_html(md_text: str, output_path: str, title: str = "æµ‹è¯
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{safe_title}</title>
 <style>
-  body {{ margin: 0; padding: 28px 20px; background: #f8fafc; color: #0f172a; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; font-size: 13px; line-height: 1.6; }}
+  body {{ margin: 0; padding: 28px 20px; background: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 13px; line-height: 1.6; }}
   .doc-card {{ max-width: 1120px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px 32px; box-shadow: 0 2px 12px rgba(15,23,42,0.04); }}
-  table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 12.5px; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 12px; }}
   th, td {{ border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; vertical-align: top; }}
   th {{ background: #eff6ff; color: #1d4ed8; font-weight: 700; }}
   @media print {{ body {{ background: #ffffff; padding: 0; }} .doc-card {{ border: none; box-shadow: none; padding: 0; max-width: none; }} }}

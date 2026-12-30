@@ -598,12 +598,16 @@ class AllureDonutWidget(QWidget):
 
         # 中心主数字 + 副标
         painter.setPen(QColor("#0f172a"))
-        f_pct = QFont("Segoe UI", max(14, int(w * 0.145)), QFont.Weight.Bold)
+        f_pct = QFont(self.font())
+        f_pct.setPixelSize(max(18, int(w * 0.18)))
+        f_pct.setWeight(QFont.Weight.Bold)
         painter.setFont(f_pct)
         painter.drawText(QRectF(cx - 46.0, cy - 20.0, 92.0, 26.0), Qt.AlignmentFlag.AlignCenter, f"{self.percent}%")
 
         painter.setPen(QColor("#64748b"))
-        f_sub = QFont("Microsoft YaHei UI", 9, QFont.Weight.Medium)
+        f_sub = QFont(self.font())
+        f_sub.setPixelSize(11)
+        f_sub.setWeight(QFont.Weight.Medium)
         painter.setFont(f_sub)
         sub_txt = f"{self.total} 条用例" if self.total > 0 else "待执行"
         painter.drawText(QRectF(cx - 46.0, cy + 6.0, 92.0, 18.0), Qt.AlignmentFlag.AlignCenter, sub_txt)
@@ -663,8 +667,12 @@ class DurationBarChartWidget(QWidget):
         col_w = chart_w / float(count)
         bar_w = min(44.0, max(20.0, col_w * 0.42))
 
-        f_val = QFont("Segoe UI", 10, QFont.Weight.Bold)
-        f_lbl = QFont("Microsoft YaHei UI", 9, QFont.Weight.Medium)
+        f_val = QFont(self.font())
+        f_val.setPixelSize(12)
+        f_val.setWeight(QFont.Weight.Bold)
+        f_lbl = QFont(self.font())
+        f_lbl.setPixelSize(11)
+        f_lbl.setWeight(QFont.Weight.Medium)
 
         for idx, (label, val, hex_col) in enumerate(self._buckets):
             cx = pad_l + col_w * (idx + 0.5)
@@ -728,7 +736,9 @@ class TopCasesBarChartWidget(QWidget):
 
         if not self._items:
             painter.setPen(QColor("#94a3b8"))
-            painter.setFont(QFont("Microsoft YaHei UI", 10))
+            f_empty = QFont(self.font())
+            f_empty.setPixelSize(12)
+            painter.setFont(f_empty)
             painter.drawText(
                 QRectF(0.0, 0.0, w, h),
                 Qt.AlignmentFlag.AlignCenter,
@@ -750,8 +760,12 @@ class TopCasesBarChartWidget(QWidget):
         bar_x = 18.0 + title_w + gap
         bar_max_w = max(60.0, w - bar_x - dur_w - 14.0)
 
-        f_title = QFont("Microsoft YaHei UI", 9)
-        f_dur = QFont("Consolas", 9, QFont.Weight.Bold)
+        f_title = QFont(self.font())
+        f_title.setPixelSize(12)
+        f_dur = QFont("Consolas")
+        f_dur.setFamilies(["JetBrains Mono", "Consolas", "Microsoft YaHei UI"])
+        f_dur.setPixelSize(11)
+        f_dur.setWeight(QFont.Weight.Bold)
         fm_title = QFontMetrics(f_title)
 
         row_h = 30.0
@@ -871,14 +885,15 @@ class AllureDashboardWidget(QFrame):
 
         self.lbl_task_badge = QLabel("等待执行")
         self.lbl_task_badge.setStyleSheet(
-            "background-color: #ffffff; color: #475569; font-size: 10.5px; font-weight: 600; "
-            "font-family: Consolas, monospace; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+            "background-color: #ffffff; color: #475569; font-size: 11px; font-weight: 600; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
         )
         nav_layout.addWidget(self.lbl_task_badge)
 
         self.lbl_role_badge = QLabel("业务精简视角")
         self.lbl_role_badge.setStyleSheet(
-            "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+            "background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; "
             "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
         )
         nav_layout.addWidget(self.lbl_role_badge)
@@ -921,7 +936,7 @@ class AllureDashboardWidget(QFrame):
                         border: none;
                         border-bottom: 2px solid #2563eb;
                         color: #2563eb;
-                        font-size: 12.5px;
+                        font-size: 12px;
                         font-weight: 700;
                         padding: 0 10px;
                     }
@@ -933,7 +948,7 @@ class AllureDashboardWidget(QFrame):
                         border: none;
                         border-bottom: 2px solid transparent;
                         color: #64748b;
-                        font-size: 12.5px;
+                        font-size: 12px;
                         font-weight: 600;
                         padding: 0 10px;
                     }
@@ -974,9 +989,9 @@ class AllureDashboardWidget(QFrame):
         bot.setContentsMargins(0, 0, 0, 0)
         bot.setSpacing(8)
         lbl_v = QLabel(val)
-        lbl_v.setStyleSheet(f"color: {accent}; font-size: 18px; font-weight: 800; font-family: 'Segoe UI', sans-serif;")
+        lbl_v.setStyleSheet(f"color: {accent}; font-size: 18px; font-weight: 800;")
         lbl_s = QLabel(sub)
-        lbl_s.setStyleSheet("color: #94a3b8; font-size: 10.5px;")
+        lbl_s.setStyleSheet("color: #94a3b8; font-size: 11px;")
         bot.addWidget(lbl_v)
         bot.addWidget(lbl_s, 1, Qt.AlignmentFlag.AlignBottom)
         lay.addLayout(bot)
@@ -998,7 +1013,7 @@ class AllureDashboardWidget(QFrame):
 
         lbl_name = QLabel(name)
         lbl_name.setFixedWidth(32)
-        lbl_name.setStyleSheet("color: #334155; font-size: 11.5px; font-weight: 600;")
+        lbl_name.setStyleSheet("color: #334155; font-size: 12px; font-weight: 600;")
         lay.addWidget(lbl_name)
 
         track = QFrame()
@@ -1020,7 +1035,10 @@ class AllureDashboardWidget(QFrame):
         lbl_val = QLabel("0 (0%)")
         lbl_val.setFixedWidth(68)
         lbl_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        lbl_val.setStyleSheet("color: #475569; font-size: 11px; font-weight: 600; font-family: Consolas, monospace;")
+        lbl_val.setStyleSheet(
+            "color: #475569; font-size: 11px; font-weight: 600; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         lay.addWidget(lbl_val)
         return row_w, fill, lbl_val
 
@@ -1087,7 +1105,7 @@ class AllureDashboardWidget(QFrame):
         l_lay.setSpacing(10)
 
         lbl_l_head = QLabel("结果概览")
-        lbl_l_head.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        lbl_l_head.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 700;")
         l_lay.addWidget(lbl_l_head)
 
         self.donut = AllureDonutWidget(size=132)
@@ -1123,7 +1141,7 @@ class AllureDashboardWidget(QFrame):
         r_head = QHBoxLayout()
         r_head.setContentsMargins(0, 0, 0, 0)
         self.lbl_cases_header = QLabel("用例执行明细")
-        self.lbl_cases_header.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        self.lbl_cases_header.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 700;")
         r_head.addWidget(self.lbl_cases_header)
         r_head.addStretch()
 
@@ -1235,7 +1253,7 @@ class AllureDashboardWidget(QFrame):
         d_lay.setSpacing(10)
 
         lbl_d_title = QLabel("执行状态分布")
-        lbl_d_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        lbl_d_title.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 700;")
         d_lay.addWidget(lbl_d_title)
 
         d_body = QHBoxLayout()
@@ -1273,12 +1291,15 @@ class AllureDashboardWidget(QFrame):
         u_head = QHBoxLayout()
         u_head.setContentsMargins(0, 0, 0, 0)
         lbl_u_title = QLabel("用例耗时区间分布")
-        lbl_u_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        lbl_u_title.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 700;")
         u_head.addWidget(lbl_u_title)
         u_head.addStretch()
 
         self.lbl_dur_metrics = QLabel("均耗 0ms · 最慢 0ms")
-        self.lbl_dur_metrics.setStyleSheet("color: #64748b; font-size: 11px; font-family: Consolas, monospace;")
+        self.lbl_dur_metrics.setStyleSheet(
+            "color: #64748b; font-size: 11px; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         u_head.addWidget(self.lbl_dur_metrics)
         u_lay.addLayout(u_head)
 
@@ -1305,7 +1326,7 @@ class AllureDashboardWidget(QFrame):
         tc_head = QHBoxLayout()
         tc_head.setContentsMargins(0, 0, 0, 0)
         lbl_tc_title = QLabel("用例耗时与异常排行 (Top 6)")
-        lbl_tc_title.setStyleSheet("color: #0f172a; font-size: 12.5px; font-weight: 700;")
+        lbl_tc_title.setStyleSheet("color: #0f172a; font-size: 13px; font-weight: 700;")
         tc_head.addWidget(lbl_tc_title)
         tc_head.addStretch()
 
@@ -1390,7 +1411,7 @@ class AllureDashboardWidget(QFrame):
         """测试执行中状态呈现"""
         self.lbl_task_badge.setText("运行中...")
         self.lbl_task_badge.setStyleSheet(
-            "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+            "background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; "
             "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
         )
         self.lbl_time_range.setText(f"正在执行: {display_name}")
@@ -1421,13 +1442,13 @@ class AllureDashboardWidget(QFrame):
         if role_key == "tech":
             self.lbl_role_badge.setText("开发完整视角")
             self.lbl_role_badge.setStyleSheet(
-                "background-color: #f5f3ff; color: #7c3aed; font-size: 10.5px; font-weight: 700; "
+                "background-color: #f5f3ff; color: #7c3aed; font-size: 11px; font-weight: 700; "
                 "padding: 2px 8px; border-radius: 4px; border: 1px solid #ddd6fe;"
             )
         else:
             self.lbl_role_badge.setText("业务精简视角")
             self.lbl_role_badge.setStyleSheet(
-                "background-color: #eff6ff; color: #2563eb; font-size: 10.5px; font-weight: 700; "
+                "background-color: #eff6ff; color: #2563eb; font-size: 11px; font-weight: 700; "
                 "padding: 2px 8px; border-radius: 4px; border: 1px solid #bfdbfe;"
             )
 
@@ -1461,8 +1482,9 @@ class AllureDashboardWidget(QFrame):
         short_id = task_id if len(task_id) <= 24 else (task_id[:22] + "...")
         self.lbl_task_badge.setText(short_id)
         self.lbl_task_badge.setStyleSheet(
-            "background-color: #ffffff; color: #475569; font-size: 10.5px; font-weight: 600; "
-            "font-family: Consolas, monospace; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
+            "background-color: #ffffff; color: #475569; font-size: 11px; font-weight: 600; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0;"
         )
         self.lbl_time_range.setText(data.get("time_range") or "尚未执行测试")
 
@@ -1477,7 +1499,7 @@ class AllureDashboardWidget(QFrame):
         self.kpi_fail_val.setText(str(bad_cnt))
         self.kpi_fail_sub.setText(f"失败 {failed} · 异常 {broken}")
         fail_col = "#ef4444" if bad_cnt > 0 else "#10b981"
-        self.kpi_fail_val.setStyleSheet(f"color: {fail_col}; font-size: 18px; font-weight: 800; font-family: 'Segoe UI', sans-serif;")
+        self.kpi_fail_val.setStyleSheet(f"color: {fail_col}; font-size: 18px; font-weight: 800;")
 
         avg_ms = int(round(dur_ms / total)) if total > 0 else 0
         self.kpi_dur_val.setText(dur_str)
@@ -1643,23 +1665,26 @@ class AllureDashboardWidget(QFrame):
         title = self._format_case_full_title(c)
         lbl_name = QLabel(title)
         lbl_name.setWordWrap(False)
-        font_fam = "font-family: Consolas, 'Microsoft YaHei UI', monospace;" if is_tech else ""
+        font_fam = "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;" if is_tech else ""
         weight = "700" if st in ("failed", "broken") else "600"
         name_col = badge_fg if st in ("failed", "broken") else "#1e293b"
-        lbl_name.setStyleSheet(f"color: {name_col}; font-size: 11.5px; font-weight: {weight}; {font_fam}")
+        lbl_name.setStyleSheet(f"color: {name_col}; font-size: 12px; font-weight: {weight}; {font_fam}")
         lbl_name.setToolTip(title)
         top.addWidget(lbl_name, stretch=1)
 
         t_str = self._format_case_time(c)
         if t_str:
             lbl_time = QLabel(t_str)
-            lbl_time.setStyleSheet("color: #94a3b8; font-size: 10.5px; font-family: Consolas, monospace;")
+            lbl_time.setStyleSheet(
+                "color: #94a3b8; font-size: 11px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+            )
             top.addWidget(lbl_time)
 
         lbl_badge = QLabel(badge_txt)
         lbl_badge.setStyleSheet(
             f"background-color: {badge_bg}; color: {badge_fg}; border: 1px solid {badge_bd}; "
-            "border-radius: 4px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;"
+            "border-radius: 4px; padding: 1px 7px; font-size: 11px; font-weight: 700;"
         )
         top.addWidget(lbl_badge)
         v_lay.addLayout(top)
@@ -1670,7 +1695,8 @@ class AllureDashboardWidget(QFrame):
             lbl_err.setWordWrap(True)
             lbl_err.setToolTip(err_msg)
             lbl_err.setStyleSheet(
-                f"color: {badge_fg}; font-size: 11px; font-family: Consolas, 'Microsoft YaHei UI', monospace; "
+                f"color: {badge_fg}; font-size: 11px; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
                 "padding-left: 15px;"
             )
             v_lay.addWidget(lbl_err)
@@ -1691,7 +1717,7 @@ class AllureDashboardWidget(QFrame):
             )
             lbl_empty = QLabel("暂无测试执行数据，请在左侧选择测试用例并点击运行，测试完成后结果将实时呈现在此。")
             lbl_empty.setWordWrap(True)
-            lbl_empty.setStyleSheet("color: #94a3b8; font-size: 11.5px; padding: 16px 4px;")
+            lbl_empty.setStyleSheet("color: #94a3b8; font-size: 12px; padding: 16px 4px;")
             self.cases_list_layout.addWidget(lbl_empty)
             self.cases_list_layout.addStretch()
             return

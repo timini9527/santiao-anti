@@ -57,13 +57,19 @@ if sys.platform == "win32":
         pass
 
 def _resolve_writable_root() -> Path:
-    """解析可写工作区目录：macOS DMG 只读卷或 /Applications 只读 .app 内自动回落至 ~/SantiaoAutoTest。"""
+    """解析可写工作区目录：Windows 打包安装态 _internal、macOS .app/Contents 或只读 DMG 卷自动回落至 ~/SantiaoAutoTest。"""
     try:
         resolved = PROJECT_ROOT.resolve()
         resolved_posix = resolved.as_posix()
+        if getattr(sys, "frozen", False) and (
+            resolved.name == "_internal"
+            or ".app/Contents/" in resolved_posix
+            or resolved_posix.startswith("/Volumes/")
+        ):
+            raise PermissionError("打包安装版内部只读目录")
         if sys.platform == "darwin" and (
             resolved_posix.startswith("/Volumes/")
-            or ".app/Contents/Resources" in resolved_posix
+            or ".app/Contents/" in resolved_posix
         ):
             raise PermissionError("macOS 只读应用包目录")
         probe_dir = resolved / "logs"
@@ -651,9 +657,11 @@ def patch_apk_with_gadget(
             raise RuntimeError(f"zipalign 失败: {align_res.stderr or align_res.stdout}")
 
         # 4. apksigner V1/V2/V3/V4 签名
+        #    Windows 下优先直接以 java.exe -jar lib/apksigner.jar 执行（shell=False），
+        #    彻底规避含空格/中文安装路径触发 cmd.exe 剥除首尾引号报错
         output_apk.parent.mkdir(parents=True, exist_ok=True)
-        sign_cmd = [
-            apksigner, "sign",
+        sign_tail = [
+            "sign",
             "--ks", str(ks_path),
             "--ks-key-alias", ks_alias,
             "--ks-pass", f"pass:{ks_pass}",
@@ -661,14 +669,30 @@ def patch_apk_with_gadget(
             "--out", str(output_apk),
             str(aligned_apk),
         ]
+        sign_env = _build_java_env()
+        use_shell = False
+        sign_cmd = [apksigner, *sign_tail]
+        if sys.platform == "win32" and apksigner.lower().endswith(".bat"):
+            apksigner_jar = Path(apksigner).resolve().parent / "lib" / "apksigner.jar"
+            java_home = _find_java_home()
+            java_exe = (
+                os.path.join(java_home, "bin", "java.exe")
+                if java_home
+                else (shutil.which("java.exe") or shutil.which("java"))
+            )
+            if apksigner_jar.is_file() and java_exe and os.path.isfile(java_exe):
+                sign_cmd = [java_exe, "-jar", str(apksigner_jar), *sign_tail]
+            else:
+                use_shell = True
+
         sign_res = subprocess.run(
             sign_cmd,
             capture_output=True,
             text=True,
             errors="replace",
             timeout=120,
-            env=_build_java_env(),
-            shell=(sys.platform == "win32" and apksigner.lower().endswith(".bat")),
+            env=sign_env,
+            shell=use_shell,
         )
         if sign_res.returncode != 0 or not output_apk.is_file():
             err_detail = (sign_res.stderr or sign_res.stdout or "").strip()

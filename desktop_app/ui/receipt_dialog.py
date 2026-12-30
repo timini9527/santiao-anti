@@ -65,7 +65,7 @@ class WebReceiptDialog(QDialog):
                 border-radius: 12px;
             }
             QLabel {
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
             }
         """)
         shadow = QGraphicsDropShadowEffect(self.card)
@@ -255,7 +255,7 @@ class WebReceiptDialog(QDialog):
                 color: #475569;
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
@@ -279,7 +279,7 @@ class WebReceiptDialog(QDialog):
                 color: #ffffff;
                 border: none;
                 border-radius: 6px;
-                font-size: 12.5px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #1d4ed8; }

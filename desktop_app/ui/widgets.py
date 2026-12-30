@@ -1172,7 +1172,7 @@ def apply_translucent_menu_style(
             border: 1px solid rgba(203, 213, 225, 220);
             border-radius: 8px;
             padding: 5px;
-            font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
             font-size: {font_size}px;
         }}
         QMenu::item {{
@@ -1286,7 +1286,7 @@ class ModernToolTip(QFrame):
                 background: transparent;
                 border: none;
                 color: #1e293b;
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
                 font-size: 12px;
                 font-weight: 500;
             }
@@ -1413,26 +1413,75 @@ def install_modern_tooltips(app: Optional[QApplication]) -> None:
     app.setProperty("_modern_tooltip_filter", flt)
 
 
-class ConsoleLogHighlighter(QSyntaxHighlighter):
-    """纯白终端日志增量语义着色器（成功绿 / 失败红 / 警告橙 / 标签蓝 / 平台紫 / 时间浅灰）"""
+_RE_LOG_DIVIDER = re.compile(r"^\s*[-=─━]{6,}\s*$")
+_RE_LOG_ZERO_METRIC = re.compile(
+    r"(?:❌\s*)?(?:累计|发送|总)?(?:失败|受阻|异常|报错|错误|崩溃)(?:数|量|条数)?\s*[:：=]?\s*(?<![\d.])0(?![\d.])(?:\s*[条个例次])?"
+    r"|(?:⚠️?\s*)?(?:拒收)?(?:重发|重试|警告|超时|跳过)(?:数|量|次数)?\s*[:：=]?\s*(?<![\d.])0(?![\d.])(?:\s*[条个例次])?"
+    r"|\b0\s+(?:failed|errors?|warnings?|skipped)\b",
+    re.IGNORECASE,
+)
+_RE_LOG_NONZERO_ERROR = re.compile(
+    r"(?:发送)?(?:失败|受阻|异常|错误)(?:数|量|条数)?\s*[:：=]?\s*(?<![\d.])[1-9]\d*(?!\d)"
+    r"|\b[1-9]\d*\s+(?:failed|errors?)\b",
+    re.IGNORECASE,
+)
+_RE_LOG_NONZERO_WARN = re.compile(
+    r"(?:拒收)?(?:重发|重试|跳过|超时)(?:数|量|次数)?\s*[:：=]?\s*(?<![\d.])[1-9]\d*(?!\d)"
+    r"|\b[1-9]\d*\s+(?:warnings?|skipped)\b",
+    re.IGNORECASE,
+)
+_RE_LOG_ERROR = re.compile(
+    r"(❌|🔴|🛑|\b(?:FAILED|ERROR|CRITICAL|FATAL|Traceback|AssertionError|[A-Za-z]*Exception)\b"
+    r"|^\s*E\s{3,}|失败|报错|异常|崩溃|受阻)",
+    re.IGNORECASE,
+)
+_RE_LOG_WARNING = re.compile(
+    r"(⚠️?|🟠|\b(?:WARNING|WARN|SKIPPED|TIMEOUT)\b|警告|跳过|超时|未检测到|已断开|降级)",
+    re.IGNORECASE,
+)
+_RE_LOG_SUCCESS = re.compile(
+    r"(✅|🟢|🏁|\b(?:PASSED|SUCCESS|OK)\b|扫描完成|执行完毕|执行完成|已激活|已就绪|已初始化|已保存|已自动归档|成功|通过)",
+    re.IGNORECASE,
+)
+_RE_LOG_INFO_ACTION = re.compile(r"(🚀|⚡|🔍|▶|📱|🌐|🧪|💾|⏳|⚙️|📦|🔄|\[Bridge\]|进度\s*[:：])")
+_RE_LOG_DEBUG = re.compile(r"\bDEBUG\b|\[DEBUG\]", re.IGNORECASE)
 
-    _RE_DIVIDER = re.compile(r"^\s*[-=─━]{6,}\s*$")
-    _RE_ERROR = re.compile(
-        r"(❌|🔴|\b(?:FAILED|ERROR|CRITICAL|FATAL|Traceback|AssertionError|Exception)\b|失败|报错|异常|崩溃)",
-        re.IGNORECASE,
-    )
-    _RE_WARNING = re.compile(
-        r"(⚠️?|🟠|\b(?:WARNING|WARN|SKIPPED|TIMEOUT)\b|警告|跳过|超时|未检测到)",
-        re.IGNORECASE,
-    )
-    _RE_SUCCESS = re.compile(
-        r"(✅|🟢|🏁|\b(?:PASSED|SUCCESS|OK)\b|扫描完成|执行完毕|已就绪|已初始化|已保存|成功|通过)",
-        re.IGNORECASE,
-    )
-    _RE_INFO_ACTION = re.compile(r"(🚀|🔍|▶|📱|🌐|🧪|💾|⏳|⚙️)")
+
+def classify_log_level(text: str) -> str:
+    """
+    统一判定单行控制台日志语义级别（供全站着色器与「仅看警告/错误」过滤共用）：
+    返回值：'divider' | 'error' | 'warning' | 'success' | 'info' | 'debug' | 'normal'。
+    判定前自动剔除「失败: 0」「重发: 0」等零值统计片段，彻底避免正常进度/汇总日志被误判为错误。
+    """
+    if not text or not text.strip():
+        return "normal"
+    if _RE_LOG_DIVIDER.match(text):
+        return "divider"
+
+    if _RE_LOG_NONZERO_ERROR.search(text):
+        return "error"
+
+    sanitized = _RE_LOG_ZERO_METRIC.sub(" ", text)
+
+    if _RE_LOG_ERROR.search(sanitized):
+        return "error"
+    if _RE_LOG_NONZERO_WARN.search(text) or _RE_LOG_WARNING.search(sanitized):
+        return "warning"
+    if _RE_LOG_DEBUG.search(sanitized):
+        return "debug"
+    if _RE_LOG_SUCCESS.search(sanitized):
+        return "success"
+    if _RE_LOG_INFO_ACTION.search(sanitized):
+        return "info"
+    return "normal"
+
+
+class ConsoleLogHighlighter(QSyntaxHighlighter):
+    """纯白终端日志增量语义着色器（错误红 / 警告橙 / 成功绿 / 动作蓝 / 调试灰 / 标签蓝 / 平台紫）"""
+
     _RE_TIMESTAMP = re.compile(r"\b(?:\d{4}[-/]\d{2}[-/]\d{2}\s+)?\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?\b")
     _RE_PLATFORM_TAG = re.compile(r"\[(iOS|Android|HarmonyOS|USB真机|模拟器|Web)\]", re.IGNORECASE)
-    _RE_BRACKET_TAG = re.compile(r"\[[^\]\r\n]{1,28}\]")
+    _RE_BRACKET_TAG = re.compile(r"\[[^\]\r\n]{1,36}\]")
     _RE_STATUS_WORD = re.compile(r"\b(PASSED|FAILED|ERROR|WARNING|SKIPPED|INFO|DEBUG)\b")
 
     def __init__(self, document) -> None:
@@ -1442,6 +1491,7 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
         self._fmt_warning = self._make_fmt("#d97706")
         self._fmt_success = self._make_fmt("#059669")
         self._fmt_info = self._make_fmt("#0284c7")
+        self._fmt_debug = self._make_fmt("#64748b")
         self._fmt_timestamp = self._make_fmt("#94a3b8")
         self._fmt_bracket = self._make_fmt("#2563eb", bold=True)
         self._fmt_platform = self._make_fmt("#7c3aed", bold=True)
@@ -1449,6 +1499,7 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
         self._fmt_word_fail = self._make_fmt("#dc2626", bold=True)
         self._fmt_word_warn = self._make_fmt("#d97706", bold=True)
         self._fmt_word_info = self._make_fmt("#2563eb", bold=True)
+        self._fmt_word_debug = self._make_fmt("#64748b", bold=True)
 
     @staticmethod
     def _make_fmt(hex_color: str, bold: bool = False) -> QTextCharFormat:
@@ -1463,7 +1514,7 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
             return
 
         # Qt QString 内部使用 UTF-16 码元计位，非 BMP Emoji (ord > 0xFFFF) 占 2 个码元；
-        # 必须将 Python 字符下标映射到 UTF-16 偏移，防止 setFormat 劈裂代理对产生乱码 
+        # 必须将 Python 字符下标映射到 UTF-16 偏移，防止 setFormat 劈裂代理对产生乱码
         if any(ord(ch) > 0xFFFF for ch in text):
             utf16_pos = [0] * (len(text) + 1)
             acc = 0
@@ -1481,19 +1532,22 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
             def _apply_fmt(start: int, end: int, fmt: QTextCharFormat) -> None:
                 self.setFormat(start, end - start, fmt)
 
-        if self._RE_DIVIDER.match(text):
+        level = classify_log_level(text)
+        if level == "divider":
             self.setFormat(0, total_len, self._fmt_divider)
             return
 
         # 1. 整行基础语义色
-        if self._RE_ERROR.search(text):
-            self.setFormat(0, total_len, self._fmt_error)
-        elif self._RE_WARNING.search(text):
-            self.setFormat(0, total_len, self._fmt_warning)
-        elif self._RE_SUCCESS.search(text):
-            self.setFormat(0, total_len, self._fmt_success)
-        elif self._RE_INFO_ACTION.search(text):
-            self.setFormat(0, total_len, self._fmt_info)
+        level_fmt_map = {
+            "error": self._fmt_error,
+            "warning": self._fmt_warning,
+            "success": self._fmt_success,
+            "info": self._fmt_info,
+            "debug": self._fmt_debug,
+        }
+        base_fmt = level_fmt_map.get(level)
+        if base_fmt is not None:
+            self.setFormat(0, total_len, base_fmt)
 
         # 2. 行内关键字段增强着色（方括号标签、平台标识、时间戳、级别词）
         for m in self._RE_BRACKET_TAG.finditer(text):
@@ -1513,6 +1567,8 @@ class ConsoleLogHighlighter(QSyntaxHighlighter):
                 _apply_fmt(m.start(), m.end(), self._fmt_word_fail)
             elif w in ("WARNING", "SKIPPED"):
                 _apply_fmt(m.start(), m.end(), self._fmt_word_warn)
+            elif w == "DEBUG":
+                _apply_fmt(m.start(), m.end(), self._fmt_word_debug)
             else:
                 _apply_fmt(m.start(), m.end(), self._fmt_word_info)
 

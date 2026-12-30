@@ -24,7 +24,8 @@ def _escape_and_inline(text: str) -> str:
     def _replace_code(match: re.Match[str]) -> str:
         code_tokens.append(
             f'<code style="background:#f1f5f9; color:#0f172a; padding:1px 4px; '
-            f'border-radius:3px; font-family:Consolas,monospace; font-size:12px;">{match.group(1)}</code>'
+            f'border-radius:3px; font-family:\'JetBrains Mono\',\'Consolas\',\'Microsoft YaHei UI\',monospace; '
+            f'font-size:12px;">{match.group(1)}</code>'
         )
         return f"__CODE_TOK_{len(code_tokens) - 1}__"
 
@@ -168,7 +169,8 @@ def render_markdown_to_html_fragment(md_text: str) -> str:
             code_escaped = html.escape("\n".join(code_lines))
             blocks.append(
                 '<pre style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; '
-                'padding:10px; font-family:Consolas,monospace; font-size:12px; color:#1e293b; '
+                'padding:10px; font-family:\'JetBrains Mono\',\'Consolas\',\'Microsoft YaHei UI\',monospace; '
+                'font-size:12px; color:#1e293b; '
                 f'white-space:pre-wrap; margin:8px 0 12px 0;">{code_escaped}</pre>'
             )
             continue
@@ -195,7 +197,7 @@ def render_markdown_to_html_fragment(md_text: str) -> str:
         if heading_m:
             level = len(heading_m.group(1))
             text = _escape_and_inline(heading_m.group(2).strip())
-            size_map = {1: 18, 2: 15, 3: 13.5, 4: 12.5, 5: 12, 6: 12}
+            size_map = {1: 16, 2: 14, 3: 13, 4: 12, 5: 12, 6: 12}
             margin_map = {
                 1: "6px 0 10px 0",
                 2: "14px 0 8px 0",
@@ -274,8 +276,8 @@ def render_markdown_to_html(md_text: str) -> str:
     """将完整 Markdown 文本转换为适合 PyQt6 QTextBrowser 稳定展示的完整 HTML 文档。"""
     body_html = render_markdown_to_html_fragment(md_text)
     return (
-        "<html><body style=\"font-family:'Microsoft YaHei','Segoe UI',sans-serif; "
-        "font-size:13px; color:#0f172a; line-height:160%; margin:0; padding:2px;\">"
+        "<html><body style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif; "
+        "font-size:12px; color:#0f172a; line-height:160%; margin:0; padding:2px;\">"
         f"{body_html}"
         "</body></html>"
     )

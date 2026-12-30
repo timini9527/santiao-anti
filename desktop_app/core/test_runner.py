@@ -187,28 +187,9 @@ class TestExecutionWorker(QThread):
 
         use_internal_pytest = False
         if getattr(sys, 'frozen', False):
-            # macOS 打包版 (.app) 不带独立 python_runtime，完整依赖栈全部封装在内置自举引擎中，
-            # 直接锁定 --internal-pytest，避免被宿主机仅装了裸 pytest 的 Homebrew Python 劫持导致缺包崩溃
-            if sys.platform == "darwin":
-                use_internal_pytest = True
-            else:
-                # 其他平台打包态：校验外部 Python 是否具备完整核心测试依赖，不全则无缝切换内置自举引擎
-                ext_ready = False
-                if py_bin and os.path.isfile(py_bin):
-                    try:
-                        no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-                        probe = subprocess.run(
-                            [py_bin, "-c", "import pytest, allure_pytest, pytest_check, appium, selenium, yaml, PIL"],
-                            capture_output=True,
-                            timeout=4,
-                            env=env,
-                            creationflags=no_win if sys.platform == "win32" else 0,
-                        )
-                        ext_ready = (probe.returncode == 0)
-                    except Exception:
-                        ext_ready = False
-                if not ext_ready:
-                    use_internal_pytest = True
+            # 打包运行态（Windows 安装包 / macOS .app）统一锁定内置自举测试引擎 --internal-pytest，
+            # 彻底摆脱外部 python_runtime 依赖，杜绝宿主机不同版本 Python 劫持导致缺包崩溃
+            use_internal_pytest = True
 
         if use_internal_pytest:
             cmd = [

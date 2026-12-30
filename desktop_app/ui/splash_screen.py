@@ -186,7 +186,8 @@ class AppSplashScreen(QSplashScreen):
                 self._logo_pixmap
             )
         else:
-            font_logo = QFont("-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif", int(logo_size * 0.35))
+            font_logo = QFont(self.font())
+            font_logo.setPointSize(int(logo_size * 0.35))
             font_logo.setWeight(QFont.Weight.Black)
             font_logo.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.6)
             painter.setFont(font_logo)
@@ -203,7 +204,8 @@ class AppSplashScreen(QSplashScreen):
         # 3. 动态响应式绘制主标题与副标题
         title_y = logo_y + logo_size + h * 0.04
         title_font_size = max(12, min(16, int(h * 0.048)))
-        title_font = QFont("Segoe UI", title_font_size)
+        title_font = QFont(self.font())
+        title_font.setPointSize(title_font_size)
         title_font.setBold(True)
         painter.setFont(title_font)
         painter.setPen(QColor("#0f172a"))
@@ -212,7 +214,8 @@ class AppSplashScreen(QSplashScreen):
 
         sub_y = title_y + title_h + 2.0
         sub_font_size = max(9, min(11, int(h * 0.032)))
-        sub_font = QFont("Segoe UI", sub_font_size)
+        sub_font = QFont(self.font())
+        sub_font.setPointSize(sub_font_size)
         painter.setFont(sub_font)
         painter.setPen(QColor("#64748b"))
         sub_h = float(sub_font_size + 8)
@@ -242,14 +245,16 @@ class AppSplashScreen(QSplashScreen):
         # 5. 绘制当前状态阶段提示文本
         msg_y = bar_y + bar_h + 10.0
         msg_font_size = max(8, min(10, int(h * 0.030)))
-        msg_font = QFont("Segoe UI", msg_font_size)
+        msg_font = QFont(self.font())
+        msg_font.setPointSize(msg_font_size)
         painter.setFont(msg_font)
         painter.setPen(QColor("#94a3b8"))
         painter.drawText(QRectF(0, msg_y, w, float(msg_font_size + 8)), Qt.AlignmentFlag.AlignCenter, self._message)
 
         # 6. 底部品牌标语
         footer_y = h - 26.0
-        footer_font = QFont("Segoe UI", max(7, min(9, int(h * 0.026))))
+        footer_font = QFont(self.font())
+        footer_font.setPointSize(max(8, min(9, int(h * 0.026))))
         painter.setFont(footer_font)
         painter.setPen(QColor("#cbd5e1"))
         painter.drawText(QRectF(0, footer_y, w, 18.0), Qt.AlignmentFlag.AlignCenter, "Santiao IM Quality Engineering · Powered by PyQt6")

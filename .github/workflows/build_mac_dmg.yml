@@ -270,6 +270,7 @@ jobs:
           .venv/bin/python -c "import pypdf; print('pypdf ready:', pypdf.__version__)"
           test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/docs"
           test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/outputs"
+          test ! -e "dist/三条IM自动化测试控制台.app/Contents/Resources/tools/drivers"
           echo "执行内置 build-tools (zipalign/apksigner) 原生可执行自检..."
           ("dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/zipalign" 2>&1 || true) | grep -qi "Zip alignment"
           "dist/三条IM自动化测试控制台.app/Contents/Resources/bin/build-tools/apksigner" --version
@@ -278,6 +279,7 @@ jobs:
           echo "执行打包产物内置自举 tools 自检 (验证 --internal-tool / frida / pycryptodome 零异常)..."
           "${APP_BIN}" --internal-tool tools/export_im_database.py --help >/dev/null
           "${APP_BIN}" --internal-tool tools/im_client.py --help >/dev/null
+          "${APP_BIN}" --internal-tool tools/im_group_client.py --help >/dev/null
           "${APP_BIN}" --internal-tool tools/patch_apk_frida_gadget.py --help >/dev/null
 
       - name: 上传最终生成的 macOS DMG 安装包至 GitHub 页面 (${{ matrix.arch }})

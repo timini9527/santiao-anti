@@ -431,22 +431,6 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     print(f" [架构模式] 是否生成 DMG 安装镜像 (BUILD_DMG): {build_dmg_flag}")
     print("==================================================")
 
-    # 0. 自动预提取最新全量用例元数据并同步刷新 tests_catalog.json 静态索引
-    try:
-        import json
-        if PROJECT_ROOT not in sys.path:
-            sys.path.insert(0, PROJECT_ROOT)
-        from desktop_app.core.collector import collect_all_tests
-        src_tests = os.path.join(PROJECT_ROOT, "tests")
-        if os.path.exists(src_tests):
-            catalog = collect_all_tests(src_tests)
-            catalog_file = os.path.join(src_tests, "tests_catalog.json")
-            with open(catalog_file, "w", encoding="utf-8") as f:
-                json.dump(catalog, f, ensure_ascii=False, indent=2)
-            print(f" [用例索引] 已同步刷新测试用例索引: {catalog_file} (收录 {len(catalog)} 个测试文件)")
-    except Exception as e:
-        print(f" [用例警告] 自动刷新 tests_catalog.json 提示: {e}")
-
     main_entry = os.path.join(CURRENT_DIR, "main.py")
     dist_dir = os.path.join(PROJECT_ROOT, "dist")
     build_dir = os.path.join(PROJECT_ROOT, "build_mac")
@@ -549,6 +533,7 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
         "--hidden-import=hmnextauto",
         "--hidden-import=lxml",
         "--hidden-import=lxml.etree",
+        "--hidden-import=requests",
         "--hidden-import=pypinyin",
         "--hidden-import=dateutil",
         "--hidden-import=psutil",
@@ -696,26 +681,34 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     if os.path.isdir(test_docs_dir):
         cmd.append(f"--add-data={test_docs_dir}:test_docs")
 
-    # 注入全量测试用例与业务资产 (tests, pages, locators, config, data, core, conftest.py 等)
+    # 注入全量脱敏加密后的测试用例、工具脚本与核心业务资产 (tests, pages, locators, core, tools, config, data, conftest.py 等)
+    encrypted_stage_dir = os.path.join(dist_dir, "encrypted_release_mac")
     try:
         if PROJECT_ROOT not in sys.path:
             sys.path.insert(0, PROJECT_ROOT)
         from desktop_app.core.path_resolver import SmartPathResolver
-        project_assets = SmartPathResolver.discover_project_assets(PROJECT_ROOT)
+        from desktop_app.encrypt_engine import stage_encrypted_assets
+
+        stage_encrypted_assets(
+            encrypted_stage_dir,
+            skip_dirs=("bin", "performance"),
+            exclude_script_files=("start_ios_wda.bat", "stop_ios_wda.bat", "drivers"),
+        )
+        project_assets = SmartPathResolver.discover_project_assets(encrypted_stage_dir)
         for d_name in project_assets.get("business_dirs", []):
             if d_name in ("bin", "performance"):
-                # 跳过 Windows 专属工具目录与未被引用的压测草稿目录，减小 macOS 包体积
                 continue
-            src_d = os.path.join(PROJECT_ROOT, d_name)
+            src_d = os.path.join(encrypted_stage_dir, d_name)
             if os.path.isdir(src_d):
                 cmd.append(f"--add-data={src_d}:{d_name}")
         for f_name in project_assets.get("core_files", []):
-            src_f = os.path.join(PROJECT_ROOT, f_name)
+            src_f = os.path.join(encrypted_stage_dir, f_name)
             if os.path.isfile(src_f):
                 cmd.append(f"--add-data={src_f}:.")
-        print(f" [资产打包] 已注入业务目录: {project_assets.get('business_dirs', [])}")
+        print(f" [资产打包] 已注入脱敏业务目录: {project_assets.get('business_dirs', [])}")
     except Exception as e:
-        print(f" [资产警告] 注入测试业务目录异常: {e}")
+        print(f" [资产警告] 注入脱敏测试业务目录异常: {e}")
+        raise
 
     if icns_icon:
         cmd.append(f"--icon={icns_icon}")
@@ -723,7 +716,12 @@ def build_mac(build_dmg_flag: bool = BUILD_DMG):
     cmd.append(main_entry)
 
     print("执行命令: " + " ".join(cmd))
-    subprocess.run(cmd, cwd=PROJECT_ROOT, check=True)
+    try:
+        subprocess.run(cmd, cwd=PROJECT_ROOT, check=True)
+    finally:
+        if os.path.exists(encrypted_stage_dir):
+            shutil.rmtree(encrypted_stage_dir, ignore_errors=True)
+            print(" [环境净化] 已自动清理 macOS 脱敏暂存目录: encrypted_release_mac")
 
     app_path = os.path.join(dist_dir, f"{APP_NAME}.app")
 

@@ -356,8 +356,8 @@ class DeviceComboBox(QComboBox):
                 border: 1px solid rgba(203, 213, 225, 220);
                 border-radius: 8px;
                 padding: 5px;
-                font-family: 'Segoe UI', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-                font-size: 13px;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+                font-size: 12px;
             }
             QMenu::item {
                 padding: 6px 12px;

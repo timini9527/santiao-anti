@@ -113,18 +113,30 @@ class SmartPathResolver:
         # 2. 打包运行态
         if getattr(sys, "frozen", False):
             exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-            # 2.1 若位于最终安装目录 (同级已被安装包释放了 tests 或 config 资源)
-            if os.path.isdir(os.path.join(exe_dir, "tests")) or os.path.isdir(os.path.join(exe_dir, "config")):
-                cls._cached_project_root = exe_dir
-                return cls._cached_project_root
-            # 2.2 macOS .app Bundle 标准资源目录 (Contents/Resources) 与 PyInstaller _MEIPASS
+            # 2.1 macOS .app 下 PyInstaller 6 的 _MEIPASS 指向 Contents/Frameworks（仅含软链），
+            # 后处理内置的 bin / allure-cli 均位于 Contents/Resources，故 macOS 优先锁定 Contents/Resources
+            if sys.platform == "darwin":
+                mac_resources = os.path.abspath(os.path.join(exe_dir, "..", "Resources"))
+                if os.path.isdir(os.path.join(mac_resources, "tests")) or os.path.isdir(os.path.join(mac_resources, "config")):
+                    cls._cached_project_root = mac_resources
+                    return cls._cached_project_root
+            # 2.2 Windows 精简安装目录（全部业务资产收拢于 _MEIPASS / exe_dir/_internal）
             meipass = getattr(sys, "_MEIPASS", "")
             if meipass and (os.path.isdir(os.path.join(meipass, "tests")) or os.path.isdir(os.path.join(meipass, "config"))):
                 cls._cached_project_root = os.path.abspath(meipass)
                 return cls._cached_project_root
-            mac_resources = os.path.abspath(os.path.join(exe_dir, "..", "Resources"))
-            if os.path.isdir(os.path.join(mac_resources, "tests")) or os.path.isdir(os.path.join(mac_resources, "config")):
-                cls._cached_project_root = mac_resources
+            win_internal = os.path.join(exe_dir, "_internal")
+            if os.path.isdir(os.path.join(win_internal, "tests")) or os.path.isdir(os.path.join(win_internal, "config")):
+                cls._cached_project_root = os.path.abspath(win_internal)
+                return cls._cached_project_root
+            if sys.platform != "darwin":
+                mac_resources = os.path.abspath(os.path.join(exe_dir, "..", "Resources"))
+                if os.path.isdir(os.path.join(mac_resources, "tests")) or os.path.isdir(os.path.join(mac_resources, "config")):
+                    cls._cached_project_root = mac_resources
+                    return cls._cached_project_root
+            # 2.3 兼容历史安装目录（与 exe 同级平铺了 tests 或 config）
+            if os.path.isdir(os.path.join(exe_dir, "tests")) or os.path.isdir(os.path.join(exe_dir, "config")):
+                cls._cached_project_root = exe_dir
                 return cls._cached_project_root
             # 2.3 若位于本地工程编译产物目录 (dist/三条IM自动化测试控制台)，向上回溯定位工程根目录
             parent = os.path.dirname(exe_dir)
@@ -150,6 +162,23 @@ class SmartPathResolver:
         # 4. 兜底当前目录
         cls._cached_project_root = os.path.abspath(os.getcwd())
         return cls._cached_project_root
+
+    @staticmethod
+    def is_packaged_internal_root(root_path: str) -> bool:
+        """
+        判断给定根目录是否属于打包安装版的内部只读资产目录（Windows _internal 或 macOS .app/Contents/Resources）。
+        用于将动态写入产物（reports/logs/screenshots/desktop_settings.json）自动隔离至用户主目录 ~/SantiaoAutoTest，
+        保持安装目录纯净只读且升级卸载不丢失历史数据；本地源码开发态始终返回 False。
+        """
+        if not getattr(sys, "frozen", False):
+            return False
+        norm = os.path.abspath(root_path).replace("\\", "/")
+        return (
+            norm.endswith("/_internal")
+            or "/_internal/" in norm
+            or ".app/Contents/" in norm
+            or norm.startswith("/Volumes/")
+        )
 
     @classmethod
     def _find_cmd(cls, cmd_name: str) -> Optional[str]:

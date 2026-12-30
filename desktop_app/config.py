@@ -24,20 +24,40 @@ def resolve_project_root() -> str:
         return os.path.dirname(current_dir)
 
 PROJECT_ROOT = resolve_project_root()
-try:
-    if sys.platform == "darwin" and os.path.abspath(PROJECT_ROOT).startswith("/Volumes/"):
-        raise PermissionError("DMG 只读卷")
-    _cfg_dir = os.path.join(PROJECT_ROOT, "config")
-    os.makedirs(_cfg_dir, exist_ok=True)
-    _probe = os.path.join(_cfg_dir, ".cfg_probe")
-    with open(_probe, "w", encoding="utf-8") as _f:
-        _f.write("ok")
-    os.remove(_probe)
-    CONFIG_FILE = os.path.join(_cfg_dir, "desktop_settings.json")
-except Exception:
-    _user_cfg_dir = os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "config")
-    os.makedirs(_user_cfg_dir, exist_ok=True)
-    CONFIG_FILE = os.path.join(_user_cfg_dir, "desktop_settings.json")
+
+
+def _resolve_desktop_config_file() -> str:
+    """
+    解析桌面端记忆配置文件路径：
+    - 打包安装态（资产收拢于 _internal 或 macOS .app/Contents/Resources）：落盘至 ~/SantiaoAutoTest/config/desktop_settings.json；
+    - 源码开发态：沿用工程目录下 config/desktop_settings.json。
+    """
+    try:
+        from desktop_app.core.path_resolver import SmartPathResolver
+
+        if SmartPathResolver.is_packaged_internal_root(PROJECT_ROOT):
+            user_cfg_dir = os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "config")
+            os.makedirs(user_cfg_dir, exist_ok=True)
+            return os.path.join(user_cfg_dir, "desktop_settings.json")
+    except Exception:
+        pass
+    try:
+        if sys.platform == "darwin" and os.path.abspath(PROJECT_ROOT).startswith("/Volumes/"):
+            raise PermissionError("DMG 只读卷")
+        cfg_dir = os.path.join(PROJECT_ROOT, "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        probe = os.path.join(cfg_dir, ".cfg_probe")
+        with open(probe, "w", encoding="utf-8") as _f:
+            _f.write("ok")
+        os.remove(probe)
+        return os.path.join(cfg_dir, "desktop_settings.json")
+    except Exception:
+        user_cfg_dir = os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "config")
+        os.makedirs(user_cfg_dir, exist_ok=True)
+        return os.path.join(user_cfg_dir, "desktop_settings.json")
+
+
+CONFIG_FILE = _resolve_desktop_config_file()
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
     # 移动端测试默认状态

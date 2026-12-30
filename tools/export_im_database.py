@@ -41,10 +41,17 @@ if sys.platform == "win32":
 # 目标设备序列号 (设为 None 则运行时自动智能探测并匹配当前在线且安装了目标应用的设备)
 DEFAULT_DEVICE_ID: Optional[str] = None
 
-# 数据库存储根目录基准路径 (即 ./local_databases/)
-BASE_DATABASES_DIR: Path = (
-    Path(__file__).resolve().parent.parent / "local_databases"
-).resolve()
+def _resolve_default_databases_dir() -> Path:
+    """解析默认数据库导出目录：打包安装态自动回落至 config.WRITABLE_ROOT/local_databases，源码态沿用仓库根目录。"""
+    try:
+        from config import WRITABLE_ROOT
+        return (Path(WRITABLE_ROOT) / "local_databases").resolve()
+    except Exception:
+        return (Path(__file__).resolve().parent.parent / "local_databases").resolve()
+
+
+# 数据库存储根目录基准路径 (源码态 ./local_databases/，打包安装态 ~/SantiaoAutoTest/local_databases/)
+BASE_DATABASES_DIR: Path = _resolve_default_databases_dir()
 
 
 def format_device_dir_name(device_id: str) -> str:

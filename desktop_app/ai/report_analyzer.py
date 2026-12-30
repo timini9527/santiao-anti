@@ -237,6 +237,110 @@ def load_failed_cases_from_report(task_data: Dict[str, Any]) -> List[FailedCaseR
     return records
 
 
+def _is_within_reports_dir(path: str) -> bool:
+    """校验待删文件严格位于 REPORTS_DIR 内部，防止路径越界。"""
+    try:
+        abs_root = os.path.abspath(REPORTS_DIR)
+        abs_path = os.path.abspath(path)
+        return abs_path != abs_root and os.path.commonpath([abs_root, abs_path]) == abs_root
+    except Exception:
+        return False
+
+
+def _json_matches_case(json_path: str, case: FailedCaseRecord) -> bool:
+    """判断指定 Allure 用例 JSON 是否对应目标失败用例。"""
+    try:
+        with open(json_path, "r", encoding="utf-8", errors="ignore") as f:
+            data = json.load(f)
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    cid = str(data.get("uid") or data.get("uuid") or data.get("historyId") or "")
+    if cid and cid == case.case_id:
+        return True
+    name = str(data.get("name") or "").strip()
+    full_name = str(data.get("fullName") or name).strip()
+    status = str(data.get("status") or "").strip().lower()
+    return full_name == case.full_name and name == case.name and status == case.status
+
+
+def delete_failed_case_record(task_data: Dict[str, Any], case: FailedCaseRecord) -> bool:
+    """
+    从指定测试报告批次中删除单条失败/异常用例记录及其未被引用的专属截图附件。
+    若同批次同时存在原始 results 与编译 test-cases 目录，则同步清理两侧对应 JSON，防止刷新回弹。
+    """
+    deleted_any = False
+    removed_files = set()
+
+    # 1. 删除主记录 JSON 文件
+    if case.source_file and os.path.isfile(case.source_file) and _is_within_reports_dir(case.source_file):
+        try:
+            os.remove(case.source_file)
+            removed_files.add(os.path.abspath(case.source_file))
+            deleted_any = True
+        except OSError:
+            pass
+
+    # 2. 若同批次存在另一侧目录（原始 results / 编译 test-cases），同步清理匹配 JSON
+    report_dir, results_dir = _resolve_report_and_results_dirs(task_data)
+    sibling_scans: List[Tuple[str, str]] = []
+    if results_dir and os.path.isdir(results_dir):
+        sibling_scans.append((results_dir, "-result.json"))
+    if report_dir and os.path.isdir(os.path.join(report_dir, "data", "test-cases")):
+        sibling_scans.append((os.path.join(report_dir, "data", "test-cases"), ".json"))
+
+    for json_dir, suffix in sibling_scans:
+        try:
+            entries = os.listdir(json_dir)
+        except OSError:
+            continue
+        for fname in entries:
+            if not fname.endswith(suffix):
+                continue
+            fpath = os.path.abspath(os.path.join(json_dir, fname))
+            if fpath in removed_files or not os.path.isfile(fpath) or not _is_within_reports_dir(fpath):
+                continue
+            if _json_matches_case(fpath, case):
+                try:
+                    os.remove(fpath)
+                    removed_files.add(fpath)
+                    deleted_any = True
+                except OSError:
+                    pass
+
+    # 3. 清理仅属于该用例且不再被同目录其他 JSON 引用的截图附件
+    for img_path in case.screenshot_paths:
+        if not img_path or not os.path.isfile(img_path) or not _is_within_reports_dir(img_path):
+            continue
+        img_dir = os.path.dirname(os.path.abspath(img_path))
+        img_name = os.path.basename(img_path)
+        still_referenced = False
+        try:
+            for fname in os.listdir(img_dir):
+                if not fname.endswith(".json"):
+                    continue
+                jf = os.path.join(img_dir, fname)
+                if not os.path.isfile(jf):
+                    continue
+                try:
+                    with open(jf, "r", encoding="utf-8", errors="ignore") as f:
+                        if img_name in f.read():
+                            still_referenced = True
+                            break
+                except OSError:
+                    continue
+        except OSError:
+            still_referenced = True
+        if not still_referenced:
+            try:
+                os.remove(img_path)
+            except OSError:
+                pass
+
+    return deleted_any
+
+
 def build_single_case_prompt(
     task_data: Dict[str, Any],
     case: FailedCaseRecord,

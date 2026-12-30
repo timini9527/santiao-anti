@@ -103,7 +103,11 @@ class DeviceCard(QFrame):
         lbl_name = QLabel(f"({dev_type})")
         lbl_name.setStyleSheet("font-weight: 700; color: #0f172a; font-size: 12px; background: transparent; border: none;")
         lbl_udid = QLabel(f"UDID: {udid}")
-        lbl_udid.setStyleSheet("color: #64748b; font-size: 10px; font-family: monospace; background: transparent; border: none;")
+        lbl_udid.setStyleSheet(
+            "color: #64748b; font-size: 11px; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+            "background: transparent; border: none;"
+        )
         name_box.addWidget(lbl_name)
         name_box.addWidget(lbl_udid)
         top_row.addLayout(name_box)
@@ -121,7 +125,7 @@ class DeviceCard(QFrame):
                 border-radius: 4px;
                 padding: 2px 8px;
                 font-weight: 700;
-                font-size: 10px;
+                font-size: 11px;
             }
             QPushButton:hover {
                 background-color: #d1fae5;
@@ -144,9 +148,13 @@ class DeviceCard(QFrame):
             s_row = QHBoxLayout()
             s_row.setSpacing(4)
             lbl_k = QLabel(k)
-            lbl_k.setStyleSheet("color: #64748b; font-size: 10px; background: transparent; border: none;")
+            lbl_k.setStyleSheet("color: #64748b; font-size: 11px; background: transparent; border: none;")
             lbl_v = QLabel(v)
-            lbl_v.setStyleSheet("color: #0f172a; font-size: 10px; font-weight: 600; font-family: monospace; background: transparent; border: none;")
+            lbl_v.setStyleSheet(
+                "color: #0f172a; font-size: 11px; font-weight: 600; "
+                "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace; "
+                "background: transparent; border: none;"
+            )
             s_row.addWidget(lbl_k)
             s_row.addStretch()
             s_row.addWidget(lbl_v)
@@ -254,7 +262,7 @@ class DevicesPage(QWidget):
         top_row.addStretch()
 
         lbl_active = QLabel("检测中...")
-        lbl_active.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
+        lbl_active.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 11px;")
         self.appium_status_labels[port] = lbl_active
         top_row.addWidget(lbl_active)
         layout.addLayout(top_row)
@@ -264,7 +272,10 @@ class DevicesPage(QWidget):
         layout.addWidget(lbl_role)
 
         lbl_listen = QLabel(f"在线监听: {self.lan_ip}:{port}")
-        lbl_listen.setStyleSheet("color: #60a5fa; font-size: 11px; font-family: monospace;")
+        lbl_listen.setStyleSheet(
+            "color: #60a5fa; font-size: 11px; "
+            "font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei UI', monospace;"
+        )
         layout.addWidget(lbl_listen)
 
         btn_row = QHBoxLayout()
@@ -342,10 +353,10 @@ class DevicesPage(QWidget):
             return
         if is_alive:
             lbl.setText("运行中 (Active)")
-            lbl.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
+            lbl.setStyleSheet("background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 11px;")
         else:
             lbl.setText("未启动 (Inactive)")
-            lbl.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 10px;")
+            lbl.setStyleSheet("background-color: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-weight: 700; font-size: 11px;")
 
     def _detect_all_appium_status(self):
         """批量静默刷新所有 Appium 卡片状态"""

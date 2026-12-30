@@ -57,6 +57,8 @@ def _resolve_local_icon_dir() -> str:
     fallback_dir = os.path.normpath(os.path.join(WRITABLE_ROOT, "logs", "inspector_icons"))
 
     if builtin_dir and os.path.isdir(builtin_dir):
+        if SmartPathResolver.is_packaged_internal_root(builtin_dir):
+            return builtin_dir
         try:
             probe = os.path.join(builtin_dir, ".icon_probe")
             with open(probe, "w", encoding="utf-8") as _f:
@@ -106,26 +108,33 @@ _OFFICIAL_SVG_TEMPLATES: Dict[str, str] = {
     "x": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 6L6 18M6 6l12 12"/></svg>""",
 }
 
-# 仅在本地图标缺失时补齐落盘，避免每次导入重复覆写磁盘或触发只读目录写入异常
-for _icon_name, _raw_svg in _OFFICIAL_SVG_TEMPLATES.items():
-    _svg_file = os.path.join(LOCAL_ICON_DIR, f"{_icon_name}.svg")
-    if not os.path.exists(_svg_file):
-        try:
-            with open(_svg_file, "w", encoding="utf-8") as _f:
-                _f.write(_raw_svg.replace("{color}", "currentColor"))
-        except Exception:
-            pass
+# 仅在源码开发态/可写目录缺失本地图标时补齐落盘，绝不向只读打包安装目录写入文件
+if not SmartPathResolver.is_packaged_internal_root(LOCAL_ICON_DIR):
+    for _icon_name, _raw_svg in _OFFICIAL_SVG_TEMPLATES.items():
+        _svg_file = os.path.join(LOCAL_ICON_DIR, f"{_icon_name}.svg")
+        if not os.path.exists(_svg_file):
+            try:
+                with open(_svg_file, "w", encoding="utf-8") as _f:
+                    _f.write(_raw_svg.replace("{color}", "currentColor"))
+            except Exception:
+                pass
 
 
 def import_network_icon(url: str, save_name: str = "") -> Optional[str]:
-    """从网络 URL 下载图标并缓存到本地图标目录"""
+    """从网络 URL 下载图标并缓存到本地可写图标目录"""
     try:
         if not save_name:
             parsed = urllib.parse.urlparse(url)
             save_name = os.path.basename(parsed.path) or f"icon_{int(time.time())}.svg"
         if not save_name.endswith((".svg", ".png", ".jpg", ".webp")):
             save_name += ".svg"
-        dest_path = os.path.join(LOCAL_ICON_DIR, save_name)
+        save_dir = (
+            os.path.normpath(os.path.join(WRITABLE_ROOT, "logs", "inspector_icons"))
+            if SmartPathResolver.is_packaged_internal_root(LOCAL_ICON_DIR)
+            else LOCAL_ICON_DIR
+        )
+        os.makedirs(save_dir, exist_ok=True)
+        dest_path = os.path.join(save_dir, save_name)
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=4.0) as resp:
             data = resp.read()
