@@ -4166,26 +4166,8 @@ class MobilePage(QWidget):
                         appium_bin = c
                         break
 
-            # 统一构造跨平台子进程环境变量，前置注入内置 adb / hdc 所在目录（不覆盖用户 ANDROID_HOME）
-            appium_env = os.environ.copy()
-            extra_bins: List[str] = []
-            if appium_bin and os.path.isabs(appium_bin):
-                extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
-            for tk in ("adb", "hdc"):
-                tp = toolchain.get(tk)
-                if tp and os.path.isfile(tp):
-                    extra_bins.append(os.path.dirname(os.path.abspath(tp)))
-            if sys.platform != "win32":
-                extra_bins.extend([
-                    os.path.expanduser("~/.local/node/bin"),
-                    "/opt/homebrew/bin",
-                    "/usr/local/bin",
-                ])
-            cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
-            for b in reversed(extra_bins):
-                if b and os.path.isdir(b) and b not in cur_parts:
-                    cur_parts.insert(0, b)
-            appium_env["PATH"] = os.pathsep.join(cur_parts)
+            # 统一构造跨平台 Appium 子进程环境（自动注入 ANDROID_HOME / ANDROID_SDK_ROOT / JAVA_HOME 与完整 PATH）
+            appium_env = SmartPathResolver.build_appium_env(appium_bin=appium_bin)
 
             dispatched = False
             mode_str = ""
@@ -4196,6 +4178,8 @@ class MobilePage(QWidget):
                 emit_log(f"  • 执行命令: {appium_bin}")
                 emit_log(f"  • 运行模式: {mode_str}")
                 emit_log(f"  • 目标端口: {', '.join(map(str, ports_to_start))}")
+                if appium_env.get("ANDROID_HOME"):
+                    emit_log(f"  • Android SDK: {appium_env['ANDROID_HOME']}")
                 emit_log(f"  • 日志目录: {logs_dir.resolve()}")
 
                 try:

@@ -574,6 +574,168 @@ class SmartPathResolver:
         return tools
 
     @classmethod
+    def ensure_android_sdk_root(cls) -> Optional[str]:
+        """
+        解析或自愈可用的 Android SDK 根目录（专供 Appium UiAutomator2 / appium-adb 使用）：
+        1. 优先复用本机已存在的合法 Android SDK（含 platform-tools/adb(.exe)），绝不覆盖用户配置；
+        2. 若干净新机未安装 Android Studio / SDK，但软件已内置 bin/adb（及可选 bin/build-tools），
+           则在可写用户目录 ~/SantiaoAutoTest/android_sdk 下自动构建标准 SDK 目录布局
+           （platform-tools/adb 与 build-tools/35.0.0），彻底解决 Appium 报
+           'Neither ANDROID_HOME nor ANDROID_SDK_ROOT environment variable was exported'。
+        """
+        adb_name = "adb.exe" if sys.platform == "win32" else "adb"
+
+        def _is_valid_sdk(sdk_dir: str) -> bool:
+            return bool(sdk_dir) and os.path.isfile(os.path.join(sdk_dir, "platform-tools", adb_name))
+
+        # 1. 优先校验现有环境变量与标准 SDK 安装路径
+        candidates: List[str] = [
+            os.environ.get("ANDROID_HOME", "").strip(),
+            os.environ.get("ANDROID_SDK_ROOT", "").strip(),
+        ]
+        if sys.platform == "darwin":
+            candidates.extend([
+                os.path.expanduser("~/Library/Android/sdk"),
+                "/opt/homebrew/share/android-sdk",
+                "/usr/local/share/android-sdk",
+            ])
+        elif sys.platform == "win32":
+            candidates.extend([
+                os.path.expanduser(r"~\AppData\Local\Android\Sdk"),
+                r"D:\data\Android\android-sdk",
+            ])
+
+        tc = cls.discover_mobile_toolchain()
+        adb_bin = tc.get("adb") or cls._find_cmd("adb")
+        if adb_bin and os.path.isfile(adb_bin):
+            adb_parent = os.path.dirname(os.path.abspath(adb_bin))
+            if os.path.basename(adb_parent).lower() == "platform-tools":
+                candidates.append(os.path.dirname(adb_parent))
+
+        for cand in candidates:
+            if _is_valid_sdk(cand):
+                return os.path.abspath(cand)
+
+        # 2. 无外部 Android SDK 时，基于软件内置/可用 adb 自动在可写用户目录构造标准 SDK 兼容布局
+        if not (adb_bin and os.path.isfile(adb_bin)):
+            return None
+
+        adb_abs = os.path.abspath(adb_bin)
+        adb_dir = os.path.dirname(adb_abs)
+        shim_root = os.path.join(os.path.expanduser("~"), "SantiaoAutoTest", "android_sdk")
+        pt_dir = os.path.join(shim_root, "platform-tools")
+        bt_parent = os.path.join(shim_root, "build-tools")
+        bt_ver_dir = os.path.join(bt_parent, "35.0.0")
+
+        def _sync_file(src_f: str, dst_f: str) -> None:
+            if not os.path.isfile(src_f):
+                return
+            if sys.platform != "win32":
+                try:
+                    if os.path.islink(dst_f):
+                        if os.path.realpath(dst_f) == os.path.realpath(src_f):
+                            return
+                        os.unlink(dst_f)
+                    elif os.path.exists(dst_f):
+                        os.remove(dst_f)
+                    os.symlink(src_f, dst_f)
+                    return
+                except Exception:
+                    pass
+            try:
+                src_st = os.stat(src_f)
+                if os.path.isfile(dst_f):
+                    dst_st = os.stat(dst_f)
+                    if dst_st.st_size == src_st.st_size and int(dst_st.st_mtime) == int(src_st.st_mtime):
+                        return
+                shutil.copy2(src_f, dst_f)
+                if sys.platform != "win32":
+                    os.chmod(dst_f, 0o755)
+            except Exception:
+                pass
+
+        try:
+            os.makedirs(pt_dir, exist_ok=True)
+            _sync_file(adb_abs, os.path.join(pt_dir, adb_name))
+            if sys.platform == "win32":
+                for dll_name in ("AdbWinApi.dll", "AdbWinUsbApi.dll"):
+                    _sync_file(os.path.join(adb_dir, dll_name), os.path.join(pt_dir, dll_name))
+
+            bundled_bt = os.path.join(adb_dir, "build-tools")
+            if os.path.isdir(bundled_bt):
+                os.makedirs(bt_parent, exist_ok=True)
+                if sys.platform != "win32":
+                    try:
+                        if os.path.islink(bt_ver_dir):
+                            if os.path.realpath(bt_ver_dir) != os.path.realpath(bundled_bt):
+                                os.unlink(bt_ver_dir)
+                                os.symlink(bundled_bt, bt_ver_dir)
+                        elif not os.path.exists(bt_ver_dir):
+                            os.symlink(bundled_bt, bt_ver_dir)
+                    except Exception:
+                        shutil.copytree(bundled_bt, bt_ver_dir, dirs_exist_ok=True)
+                else:
+                    shutil.copytree(bundled_bt, bt_ver_dir, dirs_exist_ok=True)
+
+            if _is_valid_sdk(shim_root):
+                return os.path.abspath(shim_root)
+        except Exception:
+            pass
+        return None
+
+    @classmethod
+    def build_appium_env(cls, appium_bin: Optional[str] = None) -> Dict[str, str]:
+        """
+        构造拉起 Appium Server 的跨平台完整子进程环境：
+        1. 自动注入 ANDROID_HOME / ANDROID_SDK_ROOT（优先已有 SDK，缺失时回退至内置 adb 构建的兼容 SDK）；
+        2. 自动注入 JAVA_HOME（兼顾 macOS/Win 便携 JDK，保障 UiAutomator2 签名不报缺 Java）；
+        3. 前置注入 appium、adb、hdc、java 与 Node/Homebrew 常用 bin 目录至 PATH。
+        """
+        if sys.platform == "darwin":
+            ensure_cross_platform_path()
+
+        env = os.environ.copy()
+        extra_bins: List[str] = []
+
+        if appium_bin and os.path.isabs(appium_bin):
+            extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
+
+        sdk_root = cls.ensure_android_sdk_root()
+        if sdk_root:
+            env["ANDROID_HOME"] = sdk_root
+            env["ANDROID_SDK_ROOT"] = sdk_root
+            pt_dir = os.path.join(sdk_root, "platform-tools")
+            if os.path.isdir(pt_dir):
+                extra_bins.append(pt_dir)
+
+        java_home = cls.discover_java_home()
+        if java_home:
+            env["JAVA_HOME"] = java_home
+            jdk_bin = os.path.join(java_home, "bin")
+            if os.path.isdir(jdk_bin):
+                extra_bins.append(jdk_bin)
+
+        tc = cls.discover_mobile_toolchain()
+        for tk in ("adb", "hdc"):
+            tp = tc.get(tk)
+            if tp and os.path.isfile(tp):
+                extra_bins.append(os.path.dirname(os.path.abspath(tp)))
+
+        if sys.platform != "win32":
+            extra_bins.extend([
+                os.path.expanduser("~/.local/node/bin"),
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+            ])
+
+        cur_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        for b in reversed(extra_bins):
+            if b and os.path.isdir(b) and b not in cur_parts:
+                cur_parts.insert(0, b)
+        env["PATH"] = os.pathsep.join(cur_parts)
+        return env
+
+    @classmethod
     def discover_project_assets(cls, source_root: str) -> Dict[str, List[str]]:
         """
         精确收敛纯测试业务模块与核心配置文件（供构建与独立运行使用）。

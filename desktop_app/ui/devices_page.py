@@ -390,10 +390,15 @@ class DevicesPage(QWidget):
 
         try:
             if bat_file and sys.platform == "win32":
+                appium_env = SmartPathResolver.build_appium_env()
+                for _k in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME"):
+                    if appium_env.get(_k) and not os.environ.get(_k):
+                        os.environ[_k] = appium_env[_k]
                 os.startfile(str(bat_file))
                 msg = f"已在独立控制台窗口拉起 Appium 批量服务脚本: {bat_file.name}\n• 目标端口: {port}"
             elif sys.platform == "win32":
-                subprocess.Popen(["appium", "server", "-p", str(port)], shell=True)
+                appium_env = SmartPathResolver.build_appium_env()
+                subprocess.Popen(["appium", "server", "-p", str(port)], env=appium_env, shell=True)
                 msg = f"已向系统发起拉起 Appium Server (端口 {port}) 的指令！"
             else:
                 from desktop_app.core.path_resolver import ensure_cross_platform_path
@@ -404,25 +409,7 @@ class DevicesPage(QWidget):
                     or shutil.which("appium")
                     or "appium"
                 )
-                appium_env = os.environ.copy()
-                extra_bins: List[str] = []
-                if os.path.isabs(appium_bin):
-                    extra_bins.append(os.path.dirname(os.path.abspath(appium_bin)))
-                tc = SmartPathResolver.discover_mobile_toolchain()
-                for tk in ("adb", "hdc"):
-                    tp = tc.get(tk)
-                    if tp and os.path.isfile(tp):
-                        extra_bins.append(os.path.dirname(os.path.abspath(tp)))
-                extra_bins.extend([
-                    os.path.expanduser("~/.local/node/bin"),
-                    "/opt/homebrew/bin",
-                    "/usr/local/bin",
-                ])
-                cur_parts = [p for p in appium_env.get("PATH", "").split(os.pathsep) if p]
-                for b in reversed(extra_bins):
-                    if b and os.path.isdir(b) and b not in cur_parts:
-                        cur_parts.insert(0, b)
-                appium_env["PATH"] = os.pathsep.join(cur_parts)
+                appium_env = SmartPathResolver.build_appium_env(appium_bin=appium_bin)
                 subprocess.Popen(
                     [appium_bin, "server", "-p", str(port)],
                     env=appium_env,
