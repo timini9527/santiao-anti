@@ -37,8 +37,6 @@ prod:
       GROUP_STRATEGY3: { name: "测试群ccccc", is_admin: true }
       GROUP_STRATEGY4: { name: "测试群ddddd", is_admin: true }
       GROUP_STRATEGY5: { name: "测试群eeeee", is_admin: true }
-    slide_targets:
-      SLIDE_STRATEGY:  { name: "侧滑" }
     batch_private_users:
       - { name: "测试130", phone: "19200000130" }
       - { name: "测试131", phone: "19200000131" }
@@ -76,8 +74,6 @@ gray:
       GROUP_STRATEGY3: { name: "测试群ccccc", is_admin: true }
       GROUP_STRATEGY4: { name: "测试群ddddd", is_admin: true }
       GROUP_STRATEGY5: { name: "测试群eeeee", is_admin: true }
-    slide_targets:
-      SLIDE_STRATEGY:  { name: "" }
     batch_private_users: []
     batch_groups: []
   # 可选：若灰度下 harmonyos / ios / android 登录发送人不同导致目标好友/群不同，仅覆写差异项即可
@@ -89,7 +85,7 @@ gray:
 test:
   # 测试环境与正式环境复用同一套默认目标配置（单端差异可在下方 overrides 按平台覆写）。
   # 后续如需局部覆盖或彻底拆分（strategy/chat/chat_strategy.py 无需改动）：
-  # 1. 仅某个分组不同（如 groups / slide_targets），可用 YAML 合并语法增量覆盖：
+  # 1. 仅某个分组不同（如 groups / private_users），可用 YAML 合并语法增量覆盖：
   #    default:
   #      <<: *prod_default
   #      groups:

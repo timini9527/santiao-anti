@@ -235,9 +235,10 @@ class _AiModelFetchWorker(QThread):
 
 
 class _AiStreamWorker(QThread):
-    """后台流式调用大模型，支持随时通过 cancel() 中断 HTTP 流。"""
+    """后台流式调用大模型，支持随时通过 cancel() 即时断开底层 HTTP 流。"""
 
     chunk_sig = pyqtSignal(str)
+    status_sig = pyqtSignal(str)
     done_sig = pyqtSignal(str, bool)
     error_sig = pyqtSignal(str)
 
@@ -257,9 +258,51 @@ class _AiStreamWorker(QThread):
         self._image_paths = list(image_paths or [])
         self._max_tokens = max_tokens
         self._cancel_event = threading.Event()
+        self._resp_lock = threading.Lock()
+        self._active_resp: Any = None
+
+    def _set_active_response(self, resp: Any) -> None:
+        with self._resp_lock:
+            self._active_resp = resp
+        if resp is not None and self._cancel_event.is_set():
+            self._close_response_safely(resp)
+
+    @staticmethod
+    def _close_response_safely(resp: Any) -> None:
+        import socket as _socket
+
+        try:
+            raw = getattr(resp, "raw", None)
+            fp = getattr(raw, "_fp", None)
+            buf = getattr(fp, "fp", None)
+            sock_io = getattr(buf, "raw", None)
+            raw_sock = getattr(sock_io, "_sock", None)
+            if raw_sock is not None:
+                # SocketIO 会持有 _io_refs=1 导致普通 sock.close() 延迟生效，
+                # 需先 shutdown 再调用 _real_close() 立刻唤醒阻塞在 recv() 的内核套接字
+                try:
+                    raw_sock.shutdown(_socket.SHUT_RDWR)
+                except Exception:
+                    pass
+                try:
+                    if hasattr(raw_sock, "_real_close"):
+                        raw_sock._real_close()
+                    else:
+                        raw_sock.close()
+                except Exception:
+                    pass
+            if raw is not None and hasattr(raw, "close"):
+                raw.close()
+            resp.close()
+        except Exception:
+            pass
 
     def cancel(self) -> None:
         self._cancel_event.set()
+        with self._resp_lock:
+            resp = self._active_resp
+        if resp is not None:
+            self._close_response_safely(resp)
 
     def is_cancelled(self) -> bool:
         return self._cancel_event.is_set()
@@ -274,6 +317,8 @@ class _AiStreamWorker(QThread):
                 on_chunk=self.chunk_sig.emit,
                 cancel_event=self._cancel_event,
                 max_tokens=self._max_tokens,
+                on_status=self.status_sig.emit,
+                on_response=self._set_active_response,
             )
             self.done_sig.emit(full_text, self._cancel_event.is_set())
         except AiClientError as exc:
@@ -475,6 +520,17 @@ class AiPage(QWidget):
         self._pending_report_task_id: str = ""
         self._pending_auto_analyze: bool = False
         self._suppress_provider_change: bool = False
+
+        # 测试用例生成实时耗时与阶段状态跟踪
+        self._tc_gen_start_ts: float = 0.0
+        self._tc_gen_stage: str = ""
+        self._tc_gen_tpl_name: str = ""
+        self._tc_gen_model_label: str = ""
+        self._tc_gen_img_tip: str = ""
+        self._tc_gen_preview_live: bool = False
+        self._tc_elapsed_timer = QTimer(self)
+        self._tc_elapsed_timer.setInterval(1000)
+        self._tc_elapsed_timer.timeout.connect(self._update_tc_running_status)
 
         self._init_ui()
         self._load_settings_into_ui()
@@ -1361,6 +1417,15 @@ class AiPage(QWidget):
         self.lbl_tc_status.setStyleSheet("color: #475569; font-weight: 700; font-size: 12px;")
         out_bar.addWidget(self.lbl_tc_status)
         out_bar.addStretch()
+
+        self.btn_refresh_tc = QPushButton("刷新")
+        self.btn_refresh_tc.setFixedHeight(28)
+        self.btn_refresh_tc.setToolTip("生成中点击立即同步刷新进度并预览已接收内容；空闲时刷新历史记录与当前用例视图")
+        self.btn_refresh_tc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_refresh_tc.setStyleSheet(self._neutral_btn_qss())
+        apply_lucide_icon(self.btn_refresh_tc, "refresh.svg", "#2563eb", 13)
+        self.btn_refresh_tc.clicked.connect(self._on_refresh_tc_status)
+        out_bar.addWidget(self.btn_refresh_tc)
 
         self.btn_toggle_tc_view = QPushButton("查看原文")
         self.btn_toggle_tc_view.setFixedHeight(28)
@@ -2283,6 +2348,15 @@ class AiPage(QWidget):
 
     def _render_tc_output(self) -> None:
         if self._tc_ai_worker is not None and self._tc_ai_worker.isRunning():
+            if not self._tc_gen_preview_live:
+                return
+            live_md = unwrap_outer_markdown_fence("".join(self._tc_stream_buf))
+            if not live_md.strip():
+                return
+            if self._tc_raw_mode:
+                self.browser_tc_output.setPlainText(live_md)
+            else:
+                self.browser_tc_output.setHtml(render_markdown_to_html(live_md))
             return
         if not self._tc_raw_md:
             self.browser_tc_output.clear()
@@ -2757,6 +2831,80 @@ class AiPage(QWidget):
         else:
             self.lbl_req_attach.setText("  ·  ".join(parts))
 
+    def _render_tc_waiting_card(self, elapsed_sec: int = 0) -> None:
+        """渲染生成等待页并动态展示已耗时、当前网关阶段与已收字数。"""
+        safe_tpl = html.escape(self._tc_gen_tpl_name)
+        safe_model = html.escape(self._tc_gen_model_label)
+        safe_img_tip = html.escape(self._tc_gen_img_tip)
+        rec_chars = sum(len(x) for x in self._tc_stream_buf)
+        if rec_chars > 0:
+            stage_text = f"正在接收测试用例正文（已接收 {rec_chars:,} 字）· 点击右上角「刷新」可立即预览已收内容"
+        else:
+            stage_text = self._tc_gen_stage or "正在连接模型网关并等待首包响应..."
+        safe_stage = html.escape(stage_text)
+        self.browser_tc_output.setHtml(
+            "<div style='padding: 48px 24px; text-align: center; color: #475569;'>"
+            "<div style='font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 10px;'>"
+            f"正在生成标准化测试用例，请稍候...（已耗时 {elapsed_sec}s）</div>"
+            f"<div style='font-size: 12px; color: #2563eb; font-weight: 600; margin-bottom: 8px;'>{safe_stage}</div>"
+            f"<div style='font-size: 12px; color: #64748b; line-height: 1.8;'>"
+            f"当前模板：{safe_tpl} · 使用模型：{safe_model}{safe_img_tip}<br>"
+            "生成完成后将自动展示完整排版结果，可随时点击右上角「刷新」同步进度或左下角「停止」中止任务。</div>"
+            "</div>"
+        )
+
+    def _update_tc_running_status(self) -> None:
+        """每秒刷新运行中任务的耗时与阶段文案，避免界面长时间静态卡顿感。"""
+        worker = self._tc_ai_worker
+        if worker is None or not worker.isRunning():
+            if self._tc_elapsed_timer.isActive():
+                self._tc_elapsed_timer.stop()
+            return
+        if worker.is_cancelled():
+            return
+        elapsed = max(0, int(time.monotonic() - self._tc_gen_start_ts))
+        rec_chars = sum(len(x) for x in self._tc_stream_buf)
+        if rec_chars > 0:
+            self.lbl_tc_status.setText(
+                f"生成中 ({elapsed}s) · 已接收 {rec_chars:,} 字（{self._tc_gen_model_label}）"
+            )
+        else:
+            stage_short = self._tc_gen_stage or "等待网关响应..."
+            self.lbl_tc_status.setText(f"生成中 ({elapsed}s) · {stage_short}")
+        if not self._tc_gen_preview_live:
+            self._render_tc_waiting_card(elapsed)
+
+    def _on_refresh_tc_status(self) -> None:
+        """刷新按钮：生成中立即同步后台进度并预览已收内容；空闲时刷新历史记录与当前用例视图。"""
+        worker = self._tc_ai_worker
+        if worker is not None and worker.isRunning():
+            self._switch_tc_right_page(0)
+            elapsed = max(0, int(time.monotonic() - self._tc_gen_start_ts))
+            partial = unwrap_outer_markdown_fence("".join(self._tc_stream_buf))
+            if partial.strip():
+                self._tc_gen_preview_live = True
+                if self._tc_raw_mode:
+                    self.browser_tc_output.setPlainText(partial)
+                else:
+                    self.browser_tc_output.setHtml(render_markdown_to_html(partial))
+                parsed_cnt = len(parse_markdown_testcase_tables(partial))
+                self.lbl_tc_status.setText(
+                    f"生成中 ({elapsed}s) · 已同步预览 {len(partial):,} 字（已识别 {parsed_cnt} 条用例）"
+                )
+            else:
+                self._tc_gen_preview_live = False
+                self._update_tc_running_status()
+            return
+
+        # 空闲态：刷新历史记录并重新校验当前展示内容
+        self._refresh_tc_history_cards(active_record_id=self._active_tc_history_id)
+        if self._tc_raw_md.strip():
+            self._render_tc_output()
+            parsed_cnt = len(parse_markdown_testcase_tables(self._tc_raw_md))
+            self.lbl_tc_status.setText(f"已刷新 · 已识别 {parsed_cnt} 条用例")
+        else:
+            self.lbl_tc_status.setText(f"已刷新 · 暂无待生成任务（历史记录 {len(self._tc_history)} 条）")
+
     def _on_generate_testcases(self) -> None:
         if self._tc_ai_worker is not None and self._tc_ai_worker.isRunning():
             return
@@ -2787,21 +2935,15 @@ class AiPage(QWidget):
         self._tc_stream_buf = []
         self._switch_tc_right_page(0)
         used_model = settings.resolve_model(need_vision=bool(self._req_images))
-        img_part = f"（附 {len(self._req_images)} 张图 · {used_model}）" if self._req_images else f"（{used_model}）"
-        self.lbl_tc_status.setText(f"正在按「{tpl.name}」分析并生成用例{img_part}...")
-        # 生成期间仅展示静态等待提示，不在正文区逐块重绘，避免页面频繁刷新闪烁
-        safe_tpl = html.escape(tpl.name)
-        safe_model = html.escape(used_model)
-        safe_img_tip = f"（附 {len(self._req_images)} 张原型图）" if self._req_images else ""
-        self.browser_tc_output.setHtml(
-            "<div style='padding: 48px 24px; text-align: center; color: #475569;'>"
-            "<div style='font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 10px;'>"
-            "正在生成标准化测试用例，请稍候...</div>"
-            f"<div style='font-size: 12px; color: #64748b; line-height: 1.8;'>"
-            f"当前模板：{safe_tpl} · 使用模型：{safe_model}{safe_img_tip}<br>"
-            "生成完成后将直接展示完整排版结果，可随时点击左下角「停止」中止任务。</div>"
-            "</div>"
-        )
+        self._tc_gen_start_ts = time.monotonic()
+        self._tc_gen_stage = "正在连接模型网关并等待首包响应..."
+        self._tc_gen_tpl_name = tpl.name
+        self._tc_gen_model_label = used_model
+        self._tc_gen_img_tip = f"（附 {len(self._req_images)} 张原型图）" if self._req_images else ""
+        self._tc_gen_preview_live = False
+        self.lbl_tc_status.setText(f"生成中 (0s) · {self._tc_gen_stage}")
+        self._render_tc_waiting_card(0)
+        self._tc_elapsed_timer.start()
         self.btn_gen_tc.setEnabled(False)
         self.btn_stop_tc.setEnabled(True)
 
@@ -2814,31 +2956,36 @@ class AiPage(QWidget):
             parent=self,
         )
         self._tc_ai_worker = worker
-        received_chars = 0
         last_status_ts = 0.0
 
+        def _on_status(stage_msg: str) -> None:
+            if worker.is_cancelled():
+                return
+            self._tc_gen_stage = stage_msg
+            self._update_tc_running_status()
+
         def _on_chunk(chunk: str) -> None:
-            nonlocal received_chars, last_status_ts
+            nonlocal last_status_ts
             self._tc_stream_buf.append(chunk)
-            received_chars += len(chunk)
             now = time.monotonic()
             if not worker.is_cancelled() and now - last_status_ts >= 0.4:
                 last_status_ts = now
-                self.lbl_tc_status.setText(
-                    f"正在按「{tpl.name}」生成用例{img_part} · 已接收 {received_chars:,} 字..."
-                )
+                self._update_tc_running_status()
 
         def _on_done(full_text: str, cancelled: bool) -> None:
+            self._tc_elapsed_timer.stop()
+            self._tc_gen_preview_live = False
             if self._tc_ai_worker is worker:
                 self._tc_ai_worker = None
             self._tc_raw_md = unwrap_outer_markdown_fence(full_text or "".join(self._tc_stream_buf))
             self._render_tc_output()
             parsed_count = len(parse_markdown_testcase_tables(self._tc_raw_md))
+            elapsed = max(0, int(time.monotonic() - self._tc_gen_start_ts))
             if not cancelled and not self._tc_raw_md.strip():
-                self.lbl_tc_status.setText("生成失败 · 模型未返回有效内容")
+                self.lbl_tc_status.setText(f"生成失败 ({elapsed}s) · 模型未返回有效内容")
             else:
                 state_txt = "已停止" if cancelled else "生成完成"
-                self.lbl_tc_status.setText(f"{state_txt} · 已识别 {parsed_count} 条用例")
+                self.lbl_tc_status.setText(f"{state_txt} ({elapsed}s) · 已识别 {parsed_count} 条用例")
             self.btn_gen_tc.setEnabled(True)
             self.btn_stop_tc.setEnabled(False)
 
@@ -2853,14 +3000,20 @@ class AiPage(QWidget):
                 self._refresh_tc_history_cards(active_record_id=saved_item.record_id)
 
         def _on_err(err_msg: str) -> None:
+            self._tc_elapsed_timer.stop()
+            self._tc_gen_preview_live = False
             if self._tc_ai_worker is worker:
                 self._tc_ai_worker = None
+            # 若已收到部分流式内容，保留展示不清空
+            if not self._tc_raw_md.strip() and self._tc_stream_buf:
+                self._tc_raw_md = unwrap_outer_markdown_fence("".join(self._tc_stream_buf))
             self._render_tc_output()
             self.lbl_tc_status.setText("生成失败")
             self.btn_gen_tc.setEnabled(True)
             self.btn_stop_tc.setEnabled(False)
             show_app_message(self, "warning", "生成用例失败", err_msg)
 
+        worker.status_sig.connect(_on_status)
         worker.chunk_sig.connect(_on_chunk)
         worker.done_sig.connect(_on_done)
         worker.error_sig.connect(_on_err)
@@ -3000,6 +3153,8 @@ class AiPage(QWidget):
 
     def shutdown(self) -> None:
         """主窗口退出前安全中止并回收全部 AI 后台线程。"""
+        if self._tc_elapsed_timer.isActive():
+            self._tc_elapsed_timer.stop()
         for w in (self._report_ai_worker, self._tc_ai_worker):
             if w is not None and w.isRunning():
                 try:

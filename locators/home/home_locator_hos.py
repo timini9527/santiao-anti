@@ -372,3 +372,12 @@ class _HomeLocatorHos(_CommonLocatorHos):
     def get_remind_status_by_name(cls, name: str) -> tuple[str, str]:
         """精准获取指定会话的状态强提醒标签 (如 [@所有人], [有人@我], [进群申请]) (公用底层通用状态标签定位)"""
         return cls.get_status_tag_by_name(name)
+
+    @classmethod
+    def get_read_status_by_name(cls, name: str) -> tuple[str, str]:
+        """精确获取某一个会话的消息阅读状态 (三端对称补齐，兼容 '[未读]'/'[已读]' 前缀与独立 '未读'/'已读' 节点)"""
+        return (
+            AppiumBy.XPATH,
+            f"//ListItem//Row[1]//Text[1][@text='{name}']//ancestor::Row[1]/following-sibling::Row"
+            "//Text[starts-with(@text, '[未读]') or starts-with(@text, '[已读]') or @text='未读' or @text='已读']",
+        )

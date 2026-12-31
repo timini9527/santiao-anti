@@ -244,8 +244,8 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
     CONVERSATION_HIDE = (AppiumBy.ID, f"{PACKAGE_ID}/tv_hide_conversation")
     # 会话删除弹窗 清空聊天记录并隐藏
     CONVERSATION_DELETE_DIALOG_CLEAR_CHAT_RECORD = (AppiumBy.ID, f"{PACKAGE_ID}/tv_clear_history_and_hide")
-    # 会话删除弹窗 确认删除
-    CONVERSATION_DELETE_DIALOG_CONFIRM = (AppiumBy.ID, f"{PACKAGE_ID}/tv_delete")
+    # 会话删除弹窗 二次确认确定按钮 (真机为 tv_confirm，与 iOS 对齐直接复用通用弹窗确认按钮)
+    CONVERSATION_DELETE_DIALOG_CONFIRM = _CommonLoactroAndroid.DIALOG_CONFIRM_BTN
     # 会话删除弹窗 取消 (iOS/鸿蒙特化，Android 侧复用通用弹窗取消按钮)
     CONVERSATION_DELETE_DIALOG_CANCEL = _CommonLoactroAndroid.DIALOG_CANCEL_BTN
 
@@ -307,6 +307,17 @@ class _HomeLocatorAndroid(_CommonLoactroAndroid):
             f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
             f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
             f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]',
+        )
+
+    # 精确获取某一个会话的免打扰静音标识图标（iv_mute，兼容普通 tv_name 与 VIP 昵称容器）
+    @classmethod
+    def get_mute_icon_by_name(cls, name: str) -> tuple[str, str]:
+        return (
+            AppiumBy.XPATH,
+            f'//*[@resource-id="{cls.CONVERSATION_ID}" and '
+            f'(.//*[@resource-id="{cls.CONVERSATION_NAME_ID}" and @text="{name}"]'
+            f' or .//*[@resource-id="{cls.CONVERSATION_NAME_ID}"]//*[@text="{name}"])]'
+            f'//*[@resource-id="{cls.PACKAGE_ID}/iv_mute"]',
         )
 
     # 精确获取某一个会话的停用状态

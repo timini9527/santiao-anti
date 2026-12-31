@@ -120,6 +120,7 @@ class _ChatLocatorAndroid(_CommonLoactroAndroid):
     TOP_USER_NAME_ID = f'{PACKAGE_ID}/title'
     TOP_USER_NAME = (AppiumBy.ID, TOP_USER_NAME_ID)                                     # 聊天对象昵称/群名称
     TOP_USER_NAME_XPATH = (AppiumBy.XPATH, f'//*[@resource-id="{TOP_USER_NAME_ID}"]')   # 聊天对象昵称 XPath
+    TOP_MUTE_ICON = (AppiumBy.ID, f'{PACKAGE_ID}/ringtone')                             # 顶部标题栏免打扰静音图标
     TOP_SHORT_NUMBER = (AppiumBy.ID, f'{PACKAGE_ID}/tv_short_no')                       # 群聊ID
     GROUP_NUMBER_COUNT = (AppiumBy.ID, f'{PACKAGE_ID}/tv_group_number_count')           # 群聊人数
     TOP_MORE_BUTTON = (AppiumBy.ID, f'{PACKAGE_ID}/more')                               # 更多按钮

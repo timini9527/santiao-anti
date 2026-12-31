@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Set
@@ -25,6 +26,66 @@ from desktop_app.ui.inspector.platforms.base import fetch_active_appium_source
 logger = logging.getLogger("Inspector")
 
 _EMPTY_WEBVIEW_RE = re.compile(r'<node\b[^>]*class="android\.webkit\.WebView"[^>]*/>')
+
+# 按设备 UDID 复用 uiautomator2 长连接与 Configurator 极速配置，避免每次刷新重跑 _setup_jar MD5 校验与 /ping
+_U2_LOCK = threading.Lock()
+_U2_CLIENTS: Dict[str, Any] = {}
+_U2_TUNED_TS: Dict[str, float] = {}
+_U2_SETTINGS_TTL_SEC = 120.0
+
+
+def _u2_cache_key(udid: str) -> str:
+    return (udid or "").strip() or "__default__"
+
+
+def _get_u2_device(udid: str) -> Any:
+    """获取或建立按 UDID 复用的 uiautomator2 长连接（并发安全，打包态自动绑定内置 adb）。"""
+    import uiautomator2 as u2
+
+    # 打包版在无外部系统 adb 的纯净新机上，显式指向内置 bin/adb 供 adbutils 复用，避免退化回慢速 ADB dump
+    if not os.environ.get("ADBUTILS_ADB_PATH"):
+        adb_bin = resolve_adb_bin()
+        if adb_bin and os.path.isfile(adb_bin):
+            os.environ["ADBUTILS_ADB_PATH"] = os.path.abspath(adb_bin)
+
+    key = _u2_cache_key(udid)
+    with _U2_LOCK:
+        cached = _U2_CLIENTS.get(key)
+        if cached is not None:
+            return cached
+        dev = u2.connect(udid) if udid else u2.connect()
+        _U2_CLIENTS[key] = dev
+        _U2_TUNED_TS.pop(key, None)
+        return dev
+
+
+def _invalidate_u2_device(udid: str) -> None:
+    """在设备掉线或 RPC 异常时清理失效的 u2 缓存，下次抓取自动重建。"""
+    key = _u2_cache_key(udid)
+    with _U2_LOCK:
+        _U2_CLIENTS.pop(key, None)
+        _U2_TUNED_TS.pop(key, None)
+
+
+def _ensure_u2_fast_config(udid: str, dev: Any) -> None:
+    """
+    一次性为 u2 服务端关闭 waitForIdleTimeout / waitForSelectorTimeout（读-改-写保留其余字段），
+    彻底消除 IM 聊天/会话列表等动态页面抓树时等待界面静止的 1~3s 卡顿。
+    """
+    key = _u2_cache_key(udid)
+    now = time.monotonic()
+    if (now - _U2_TUNED_TS.get(key, 0.0)) < _U2_SETTINGS_TTL_SEC:
+        return
+    try:
+        cfg = dev.jsonrpc.getConfigurator(http_timeout=1.5)
+        if isinstance(cfg, dict):
+            if cfg.get("waitForIdleTimeout") != 0 or cfg.get("waitForSelectorTimeout") != 0:
+                cfg["waitForIdleTimeout"] = 0
+                cfg["waitForSelectorTimeout"] = 0
+                dev.jsonrpc.setConfigurator(cfg, http_timeout=1.5)
+        _U2_TUNED_TS[key] = now
+    except Exception as e:
+        logger.debug(f"[安卓DOM抓取] 配置 u2 极速参数跳过: {e}")
 
 
 def resolve_adb_bin() -> str:
@@ -301,12 +362,12 @@ def dump_android_hierarchy(udid: str, layout_file: str) -> bool:
             f_xml.write(xml_str)
         return True
 
-    # 通道 2：uiautomator2 内存直出 + 空壳 WebView 无障碍树自动唤醒重抓
+    # 通道 2：已缓存的 uiautomator2 极速长连接直出 + waitForIdleTimeout=0 + 空壳 WebView 懒加载唤醒
     try:
-        import uiautomator2 as u2
-
-        d = u2.connect(udid) if udid else u2.connect()
-        xml_text = d.dump_hierarchy(compressed=False, max_depth=80)
+        t_u2 = time.monotonic()
+        d = _get_u2_device(udid)
+        _ensure_u2_fast_config(udid, d)
+        xml_text = d.dump_hierarchy(compressed=False, max_depth=50)
         if isinstance(xml_text, str) and "<hierarchy" in xml_text and len(xml_text) > 100:
             if _EMPTY_WEBVIEW_RE.search(xml_text):
                 try:
@@ -317,24 +378,29 @@ def dump_android_hierarchy(udid: str, layout_file: str) -> bool:
                     pass
                 time.sleep(0.15)
                 try:
-                    retry_xml = d.dump_hierarchy(compressed=False, max_depth=80)
+                    retry_xml = d.dump_hierarchy(compressed=False, max_depth=50)
                     if isinstance(retry_xml, str) and "<hierarchy" in retry_xml and len(retry_xml) > len(xml_text):
                         xml_text = retry_xml
                 except Exception:
                     pass
 
             try:
-                toast_msg = (d.jsonrpc.getLastToast() or "").strip()
+                toast_msg = str(d.jsonrpc.getLastToast(http_timeout=0.4) or "").strip()
                 if toast_msg:
                     xml_text = inject_android_toast_xml(xml_text, toast_msg)
-                    d.jsonrpc.clearLastToast()
+                    d.jsonrpc.clearLastToast(http_timeout=0.4)
             except Exception:
                 pass
 
             with open(norm_layout, "w", encoding="utf-8") as f_xml:
                 f_xml.write(xml_text)
+            logger.info(
+                f"[安卓DOM抓取] 成功通过 u2 极速长连接提取组件树 "
+                f"(大小: {len(xml_text.encode('utf-8'))} 字节, 耗时: {time.monotonic() - t_u2:.2f}s)"
+            )
             return True
     except Exception as e:
+        _invalidate_u2_device(udid)
         logger.debug(f"[安卓DOM抓取] uiautomator2 dump_hierarchy 通道未命中，切换 ADB 通道: {e}")
 
     # 通道 3：原生 ADB uiautomator dump 兜底
@@ -366,16 +432,14 @@ def dump_android_hierarchy(udid: str, layout_file: str) -> bool:
 
 
 def capture_android_static_screen(udid: str, local_png: str) -> bool:
-    """安卓离线多通道截屏：u2 显存直出 -> adb exec-out -> adb screencap + pull"""
+    """安卓离线多通道截屏：复用 u2 显存直出 -> adb exec-out -> adb screencap + pull"""
     try:
-        import uiautomator2 as u2
-
-        d = u2.connect(udid) if udid else u2.connect()
+        d = _get_u2_device(udid)
         d.screenshot(local_png)
         if os.path.exists(local_png) and os.path.getsize(local_png) > 1000:
             return True
     except Exception:
-        pass
+        _invalidate_u2_device(udid)
 
     try:
         adb_bin = resolve_adb_bin()

@@ -282,22 +282,105 @@ class HomePage(BasePage):
         logger.info(f"{LogIcon.ACTION} 主页 - 获取会话数量: {count}")
         return count
 
-    # 主页 - 获取第一个会话名称
+    def _extract_ios_conversation_names(self) -> list[str]:
+        """
+        iOS 首页会话名称无 XPath 极速提取：
+        通过单次原生 IOS_CLASS_CHAIN 拉取可见 Cell 内全部 StaticText，复用 WDA 免费附带的缓存坐标与文本
+        （零额外 HTTP 往返），按左侧坐标过滤右侧时间/未读数，并按 Cell 行高(82pt)分组取每行顶行主标题。
+        """
+        elements = self.find_elements(
+            HomeLocator.CONVERSATION_VISIBLE_TEXTS,
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        if not elements:
+            return []
+
+        window_size = self.get_window_size_cached()
+        screen_w = float(window_size.get("width", 390))
+        screen_h = float(window_size.get("height", 844))
+        max_title_x = screen_w * 0.55
+
+        candidates: list[tuple[float, float, str]] = []
+        for el in elements:
+            text = self.read_element_attr(el, "text").strip()
+            if not text:
+                continue
+            rect = self.get_element_rect(el)
+            x = float(rect.get("x", 0))
+            y = float(rect.get("y", 0))
+            # 排除右侧时间戳/未读角标（x 位于右半屏）以及滚出底屏的预加载 Cell（y 超出屏高）
+            if x >= max_title_x or y < 0 or y >= screen_h - 10:
+                continue
+            candidates.append((y, x, text))
+
+        if not candidates:
+            return []
+
+        # 按纵坐标优先、同纵坐标按横坐标从左到右排序（兼容左滑展开行中时间左移但仍在标题右侧）
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        names: list[str] = []
+        row_anchor_y: Optional[float] = None
+        for y, _x, text in candidates:
+            # 单个会话 Cell 高度约 82pt（紧凑折叠条约 44pt），同行标题与预览纵距约 24pt，阈值 35pt 可精准隔离同行副文本
+            if row_anchor_y is None or (y - row_anchor_y) >= 35.0:
+                names.append(text)
+                row_anchor_y = y
+        return names
+
+    # 主页 - 按索引获取单个可见会话名称（单元素直查，避免整屏遍历耗时）
     def get_conversation_name(self, index: int = 0) -> str:
-        """ 主页 - 获取第一个会话名称 """
+        """ 主页 - 按可见行索引获取单个会话名称（0-based） """
         logger.info(f"{LogIcon.FIND} 正在获取会话名称(索引: {index})...")
-        name = self.get_attribute(HomeLocator.CONVERSATION_NAME, 'text')
-        logger.info(f"{LogIcon.ACTION} 主页 - 获取第一个会话名称: {name}")
+        if self._platform_name == "ios":
+            elem = self.find_element(
+                HomeLocator.get_visible_conversation_title_at(index),
+                timeout=1.5,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            name = self.read_element_attr(elem, "text").strip() if elem is not None else ""
+        else:
+            elements = self.find_elements(
+                HomeLocator.CONVERSATION_NAME,
+                timeout=2,
+                raise_exception=False,
+                expect_missing=True,
+            )
+            name = self.read_element_attr(elements[index], "text").strip() if 0 <= index < len(elements) else ""
+        logger.info(f"{LogIcon.ACTION} 主页 - 获取会话名称(索引: {index}): {name}")
         return name
 
     # 主页 - 获取页面所有会话名称
     def get_conversation_names(self) -> list[str]:
         """ 主页 - 获取页面所有会话名称 """
         logger.info(f"{LogIcon.FIND} 正在获取页面所有会话名称列表...")
-        elements = self.find_elements(HomeLocator.CONVERSATION_NAME)
-        names = [self.read_element_attr(element, 'text') for element in elements]
+        if self._platform_name == "ios":
+            names = self._extract_ios_conversation_names()
+        else:
+            elements = self.find_elements(HomeLocator.CONVERSATION_NAME)
+            names = [self.read_element_attr(element, 'text') for element in elements]
         logger.info(f"{LogIcon.ACTION} 主页 - 获取页面所有会话名称: {names}")
         return names
+
+    # 主页 - 获取首屏可稳定精确定位的干净会话名称列表
+    def get_selectable_conversation_names(self, limit: Optional[int] = None) -> list[str]:
+        """主页 - 过滤含不可见控制字符的脏会话名及 '[' 强提醒前缀并去重，返回可稳定精确匹配的会话名列表。"""
+        clean_names: list[str] = []
+        for raw in self.get_conversation_names():
+            if not raw:
+                continue
+            raw_stripped = raw.strip()
+            cleaned = self.clean_ui_text(raw_stripped)
+            # 含不可见控制字符（如 '12\x12345' 或 '\ufffc'）清洗后与原 DOM 文本不一致，精确匹配必然失效，直接跳过
+            if not cleaned or cleaned != raw_stripped or cleaned.startswith("["):
+                continue
+            if cleaned not in clean_names:
+                clean_names.append(cleaned)
+            if limit is not None and len(clean_names) >= limit:
+                break
+        return clean_names
     
     # 主页 - 获取特定名称会话
     def get_conversation_by_name(self, name: str) -> Optional[WebElement]:
@@ -418,11 +501,15 @@ class HomePage(BasePage):
         logger.info(f"{LogIcon.ACTION} 主页 - 点击会话删除")
         self.click(HomeLocator.CONVERSATION_DELETE, force_wait=True)
 
-    # 主页 - 会话删除弹窗 清空聊天记录
-    def click_conversation_delete_dialog_clear_chat_record(self) -> None:
-        """ 主页 - 会话删除弹窗 清空聊天记录 """
-        logger.info(f"{LogIcon.ACTION} 主页 - 在删除会话弹窗勾选 清空聊天记录")
+    # 主页 - 会话删除弹窗 清空记录同时不显示聊天（含二次确认弹窗点击）
+    def click_conversation_delete_dialog_clear_chat_record(self, confirm: bool = True) -> None:
+        """主页 - 在删除会话弹窗点击「清空记录同时不显示聊天」，并处理随后的二次确认弹窗。"""
+        logger.info(f"{LogIcon.ACTION} 主页 - 在删除会话弹窗点击 清空记录同时不显示聊天 (confirm={confirm})")
         self.click(HomeLocator.CONVERSATION_DELETE_DIALOG_CLEAR_CHAT_RECORD, force_wait=True)
+        if confirm:
+            self.click_conversation_delete_dialog_confirm()
+        else:
+            self.click_conversation_delete_dialog_cancel()
     
     # 主页 - 会话删除弹窗 隐藏
     def click_conversation_delete_dialog_hide(self) -> None:
@@ -473,14 +560,25 @@ class HomePage(BasePage):
     # 主页 - 会话获取未读/已读状态
     def get_unread_status(self, name: str) -> str:
         """
-        获取指定会话列表的消息阅读状态
+        获取指定会话列表的消息阅读状态（跨端归一化返回干净业务值 "未读" / "已读"，防止消息正文干扰断言）
         :param name: 会话名称
-        :return: 状态文本，如 "未读" 或 "已读"
+        :return: 状态文本，如 "未读" 或 "已读"，未找到返回空字符串
         """
         logger.info(f"{LogIcon.FIND} 正在获取会话 [{name}] 的阅读状态...")
-        elem = self.find_element(HomeLocator.get_read_status_by_name(name), timeout=2)
-        status = self.read_element_attr(elem, "text") if elem else ""
-        logger.info(f"{LogIcon.ACTION} 获取指定会话 [{name}] 阅读状态: {status}")
+        elem = self.find_element(
+            HomeLocator.get_read_status_by_name(name),
+            timeout=2,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        raw_status = self.read_element_attr(elem, "text").strip() if elem else ""
+        if raw_status.startswith("[未读]") or raw_status == "未读":
+            status = "未读"
+        elif raw_status.startswith("[已读]") or raw_status == "已读":
+            status = "已读"
+        else:
+            status = raw_status
+        logger.info(f"{LogIcon.ACTION} 获取指定会话 [{name}] 阅读状态: {status} (原始: {raw_status})")
         return status
 
     # 主页 - 显式等待指定会话的阅读状态流转
@@ -512,13 +610,13 @@ class HomePage(BasePage):
     ) -> Optional[bool]:
         """
         获取首页指定会话名称右侧免打扰静音标识（铃铛图标）是否显示。
-        当前仅 iOS 已按真机 XML 校准；Android / 鸿蒙返回 None（调用方可安全跳过）。
+        当前 iOS / Android 已按真机 XML 校准；鸿蒙暂返回 None（调用方可安全跳过）。
         :param name: 会话名称
         :param expected: 预期显示状态（True 侧重等待出现，False 侧重等待消失，None 为单次探测）
         :param timeout: 最大等待超时（秒）
         :return: True(显示) / False(不显示) / None(当前平台暂未适配)
         """
-        if self._platform_name != "ios":
+        if self._platform_name not in ("ios", "android"):
             return None
         logger.info(f"{LogIcon.FIND} 正在校验首页会话 [{name}] 免打扰静音标识 (expected={expected})...")
         locator = HomeLocator.get_mute_icon_by_name(name)
@@ -576,7 +674,9 @@ class HomePage(BasePage):
         if isinstance(cached_bounds, tuple) and len(cached_bounds) == 2:
             safe_top_boundary, safe_bottom_boundary = cached_bounds
         else:
-            bottom_item = self.find_element(HomeLocator.EXPAND_MENU, timeout=1, raise_exception=False, expect_missing=True)
+            bottom_item = self.find_element(HomeLocator.BOTTOM, timeout=1, raise_exception=False, expect_missing=True)
+            if bottom_item is None:
+                bottom_item = self.find_element(HomeLocator.EXPAND_MENU, timeout=1, raise_exception=False, expect_missing=True)
             safe_bottom_boundary = self.get_element_rect(bottom_item)['y'] if bottom_item else screen_height
 
             top_item = self.find_element(HomeLocator.MIDDLE_TITLE, timeout=1, raise_exception=False, expect_missing=True)
@@ -660,11 +760,21 @@ class HomePage(BasePage):
 
     # 主页 - 获取折叠入口显示的置顶数量
     def get_fold_count(self) -> int:
-        """ 主页 - 获取折叠入口显示的置顶数量 """
+        """ 主页 - 获取折叠入口显示的置顶数量（仅在发生翻页查找时回滑顶部，首屏命中零额外滑动） """
         logger.info(f"{LogIcon.FIND} 正在获取折叠入口显示的置顶数量...")
-        fold_elem = self.is_fold_count_visible()
+        fold_elem = self.find_element(
+            HomeLocator.CONVERSATION_FOLD_COUNT_TEXT,
+            timeout=1,
+            raise_exception=False,
+            expect_missing=True,
+        )
+        scrolled = False
+        if fold_elem is None:
+            fold_elem = self.is_fold_count_visible()
+            scrolled = True
         text = self.read_element_attr(fold_elem, 'text') if fold_elem else ""
-        self.swipe_page_quickly(slid_type='down', duration=200)
+        if scrolled:
+            self.swipe_page_quickly(slid_type='down', duration=200, item_locator=HomeLocator.CONVERSATION_NAME)
         if not text:
             return 0
         # 提取数字
@@ -708,10 +818,17 @@ class HomePage(BasePage):
         :return: 'expanded' (展开展示) | 'collapsed' (折叠收起) | 'none' (未出现折叠条)
         """
         logger.info(f"{LogIcon.FIND} [Fold State] 正在智能探测置顶折叠条状态 (样本: {sample_pinned_name})...")
-        fold_elem = self.find_element(HomeLocator.CONVERSATION_FOLD_COUNT_TEXT, timeout=2, raise_exception=False)
+        fold_elem = self.find_element(HomeLocator.CONVERSATION_FOLD_COUNT_TEXT, timeout=2, raise_exception=False, expect_missing=True)
         if not fold_elem:
             logger.info(f"{LogIcon.ACTION} ℹ️ [Fold State] 当前消息列表不存在置顶折叠入口条")
             return "none"
+
+        # iOS 零额外往返几何判定：收起态折叠条紧贴顶栏 (y ≈ 103 < 180)，展开态位于 5+ 置顶行下方 (y >= 513)
+        if self._platform_name == "ios":
+            fold_y = float(self.get_element_rect(fold_elem).get("y", 0))
+            state = "collapsed" if fold_y < 180.0 else "expanded"
+            logger.info(f"{LogIcon.ACTION} 🍏 [Fold State] [iOS] 折叠条纵坐标 y={fold_y} -> 状态: 【{state}】")
+            return state
 
         # 维度 1：原生属性极速嗅探 (0ms)
         try:
@@ -734,38 +851,29 @@ class HomePage(BasePage):
             logger.debug(f"{LogIcon.WARN} 属性嗅探异常 (忽略): {e}")
 
         # 维度 2：业务列表拓扑感知判定 (100% 稳定可靠)
-        visible_names = self.clean_ui_text(self.get_conversation_names())
-
-        # 方式 A：如果调用方指定了样本置顶好友名称
         if sample_pinned_name:
+            visible_names = self.clean_ui_text(self.get_conversation_names())
             is_expanded = sample_pinned_name in visible_names
             state = "expanded" if is_expanded else "collapsed"
             logger.info(f"{LogIcon.STEP} [Fold State] 业务样本拓扑命中 (好友={sample_pinned_name}, 可见={is_expanded}) -> 状态: 【{state}】")
             return state
 
-        # 方式 B：自适应通用判定（零数据依赖）
-        # 解析折叠条文本中的数字 (例如 "5个置顶聊天" -> 5)
-        fold_text = self.read_element_attr(fold_elem, 'text')
-        nums = re.findall(r'\d+', fold_text)
-        fold_count = int(nums[0]) if nums else 0
-
-        # 获取折叠条自身在屏幕中的位置（Y 轴）
+        # 维度 3：相对纵坐标判定（折叠条位于首条会话上方即为收起态，位于下方即为展开态）
         try:
             fold_rect = self.get_element_rect(fold_elem)
-            fold_bottom = fold_rect.get('y', 0) + fold_rect.get('height', 0)
-            # 获取第一个会话项的位置
-            first_conver = self.find_element(HomeLocator.CONVERSATION_ITEM, timeout=1, raise_exception=False)
-            if first_conver:
-                first_y = self.get_element_rect(first_conver).get('y', 0)
-                logger.debug(f"{LogIcon.FIND} 折叠条 bottom: {fold_bottom}, 首个会话 y: {first_y}, 置顶数: {fold_count}")
+            fold_bottom = float(fold_rect.get('y', 0)) + float(fold_rect.get('height', 0))
+            first_conver = self.find_element(HomeLocator.CONVERSATION_ITEM, timeout=1, raise_exception=False, expect_missing=True)
+            if first_conver is not None:
+                first_y = float(self.get_element_rect(first_conver).get('y', 0))
+                state = "collapsed" if fold_bottom <= first_y + 5.0 else "expanded"
+                logger.info(f"{LogIcon.STEP} [Fold State] 相对纵坐标判定 (fold_bottom={fold_bottom}, first_y={first_y}) -> 状态: 【{state}】")
+                return state
         except FATAL_DRIVER_EXCEPTIONS:
             raise
         except Exception:
             pass
 
-        # 兜底：如果列表可见会话总数大于 0 且包含较多会话，通常认为处于展开态；否则为收起态
-        logger.info(f"{LogIcon.STEP} [Fold State] 通用模式判定完成 (可见会话数: {len(visible_names)}, 折叠数量: {fold_count})")
-        return "collapsed" if len(visible_names) <= 1 else "expanded"
+        return "expanded"
 
     # 主页 - 检查置顶折叠条是否处于展开状态
     def is_top_fold_expanded(self, sample_pinned_name: Optional[str] = None) -> bool:

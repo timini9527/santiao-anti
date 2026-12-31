@@ -65,10 +65,11 @@ class _ChatSettingLocatorIos(_CommonLocatorIos):
     # 聊天密码
     SETTING_CHAT_PWD = (AppiumBy.ACCESSIBILITY_ID, "聊天密码")                          # 聊天密码条目
     SETTING_CHAT_PWD_TEXT = SETTING_CHAT_PWD                                            # 聊天密码文本
-    SETTING_CHAT_PWD_BTN = (                                                            # 聊天密码开关
+    SETTING_CHAT_PWD_BTN = (                                                            # 聊天密码开关（兼容单聊 Button 'ic switch c/o' 与群详情原生 Switch）
         AppiumBy.IOS_CLASS_CHAIN,
-        f"{_TABLE_PREFIX}/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '聊天密码'$]"
-        "/XCUIElementTypeButton[`name == 'ic switch c'`]",
+        "**/XCUIElementTypeCell[$type == 'XCUIElementTypeStaticText' AND name == '聊天密码' AND visible == 1$]"
+        "/*[`visible == 1 AND ((type == 'XCUIElementTypeSwitch' AND name BEGINSWITH '聊天密码') "
+        "OR (type == 'XCUIElementTypeButton' AND name BEGINSWITH 'ic switch'))`]",
     )
 
     # 截屏通知

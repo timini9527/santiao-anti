@@ -58,9 +58,10 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.ANDROID_UIAUTOMATOR,
         'new UiSelector().text("消息免打扰")',
     )
-    SETTING_CHAT_REMIND_BTN = (                                                         # 消息免打扰开关
+    SETTING_CHAT_REMIND_BTN = (                                                         # 消息免打扰开关（兼容群详情独立 ID group_dnd_switch_btn 与单聊 CheckBox）
         AppiumBy.XPATH,
-        "//*[@text='消息免打扰']/following-sibling::android.widget.CheckBox",
+        f'//*[@resource-id="{PACKAGE_ID}/group_dnd_switch_btn"]'
+        ' | //*[@text="消息免打扰"]/following-sibling::android.widget.CheckBox',
     )
 
     # 聊天密码
@@ -69,9 +70,10 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
         AppiumBy.ANDROID_UIAUTOMATOR,
         'new UiSelector().text("聊天密码")',
     )
-    SETTING_CHAT_PWD_BTN = (                                                            # 聊天密码开关
+    SETTING_CHAT_PWD_BTN = (                                                            # 聊天密码开关（兼容群详情独立 ID group_pwd_switch_btn 与单聊 CheckBox）
         AppiumBy.XPATH,
-        "//*[@text='聊天密码']/following-sibling::android.widget.CheckBox",
+        f'//*[@resource-id="{PACKAGE_ID}/group_pwd_switch_btn"]'
+        ' | //*[@text="聊天密码"]/following-sibling::android.widget.CheckBox',
     )
 
     # 截屏通知
@@ -91,7 +93,7 @@ class _ChatSettingLocatorAndroid(_CommonLoactroAndroid):
     # 撤回通知
     SETTING_CHAT_REVOKE = (                                                             # 撤回通知条目
         AppiumBy.ID,
-        f"{PACKAGE_ID}/setting_chat_revoke_notification",
+        f"{PACKAGE_ID}/setting_chat_unSend",
     )
     SETTING_CHAT_REVOKE_TEXT = (                                                        # 撤回通知文本
         AppiumBy.ANDROID_UIAUTOMATOR,

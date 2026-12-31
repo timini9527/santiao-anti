@@ -54,11 +54,14 @@ def fetch_active_appium_source(
             base_url = f"http://127.0.0.1:{port}{base_prefix}"
             try:
                 req = urllib.request.Request(f"{base_url}{list_ep}")
-                with urllib.request.urlopen(req, timeout=0.4) as resp:
+                with urllib.request.urlopen(req, timeout=0.35) as resp:
                     data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                sessions = data.get("value") or []
+                sessions = data.get("value")
                 if not isinstance(sessions, list):
                     continue
+                # 该端口已返回有效会话列表（含空列表），本轮扫描完后直接跳过该端口其余兼容路径，避免无谓串行探测
+                if not sessions:
+                    break
 
                 for sess in sessions:
                     if not isinstance(sess, dict):
@@ -75,9 +78,9 @@ def fetch_active_appium_source(
                         or ""
                     )
 
-                    if want_plat and sess_plat and sess_plat != want_plat and len(sessions) > 1:
+                    if want_plat and sess_plat and sess_plat != want_plat:
                         continue
-                    if udid and sess_udid and (udid not in sess_udid) and len(sessions) > 1:
+                    if udid and sess_udid and (udid not in sess_udid) and (sess_udid not in udid):
                         continue
 
                     src_req = urllib.request.Request(f"{base_url}/session/{sid}/source")
@@ -88,6 +91,7 @@ def fetch_active_appium_source(
                         continue
                     if source_validator is None or source_validator(xml_str):
                         return xml_str, port, sid
+                break
             except Exception:
                 continue
 

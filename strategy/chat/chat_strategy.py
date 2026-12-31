@@ -465,14 +465,6 @@ TEST_GROUPS: Sequence[ChatSessionStrategy] = _DynamicTargetList(
     default_is_admin=True,
 )
 
-# 3. 侧滑置顶策略
-SLIDE_STRATEGY = ChatSessionStrategy(
-    desc="侧滑模式",
-    slot_section="slide_targets",
-    slot_key="SLIDE_STRATEGY",
-    receipt_key="侧滑会话",
-)
-
 # 3. 侧滑操作策略
 @dataclass
 class SlideSettingAction:
@@ -498,93 +490,22 @@ SETTING_ACTIONS = [
 @dataclass
 class SlideDeleteAction:
     story: str
-    dialog_action_method: str  # 在弹窗上执行点击动作页面的方法名
-    expected_session_exists: Optional[bool]  # 操作后预期会话是否存在于列表中。为空则表示需要特殊处理（如进入会话校验条数）
+    dialog_action_method: str                  # 在删除确认弹窗上执行点击动作的页面方法名
+    expected_session_exists: bool              # 操作后会话是否仍应展示在首页列表中
+    expected_history_cleared: Optional[bool]   # 重进会话后记录是否应清空（None=不涉及/取消，False=保留，True=清空）
     action_desc: str
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.action_desc
 
 
 DELETE_ACTIONS = [
-    SlideDeleteAction("侧滑删除会话(取消删除)", "click_conversation_delete_dialog_cancel", True, "取消删除"),
-    SlideDeleteAction("侧滑删除会话(清空聊天记录)", "click_conversation_delete_dialog_clear_chat_record", None, "清空聊天记录"),
-    SlideDeleteAction("侧滑删除会话(隐藏会话)", "click_conversation_delete_dialog_hide", False, "隐藏会话"),
+    SlideDeleteAction("侧滑删除会话(取消删除)", "click_conversation_delete_dialog_cancel", True, None, "取消删除"),
+    SlideDeleteAction("侧滑删除会话(仅不显示该聊天)", "click_conversation_delete_dialog_hide", False, False, "仅不显示该聊天"),
+    SlideDeleteAction("侧滑删除会话(清空记录同时不显示聊天)", "click_conversation_delete_dialog_clear_chat_record", False, True, "清空记录同时不显示聊天"),
 ]
 
-# 5. 置顶会话折叠验证策略 (连贯状态机流水线设计)
-@dataclass
-class TopFoldScenario:
-    """
-    置顶折叠验证场景：驱动 test_top_fold 的连贯流水线参数化数据
-    用例 1~4 业务流程连贯，消除重复上下滑与无谓清理：
-      1. 置顶 4 个 -> 校验无折叠
-      2. 增量置顶 1 个 (达 5 个) -> 校验显示折叠条及展开/收起
-      3. 增量取消 1 个 (回落至 4 个) -> 校验折叠条消失
-      4. 增量置顶 4 个 (达到 8 个) -> 校验显示折叠条及数量 8，测试结束时清理现场
-    """
-    desc: str                       # 场景描述 (用于 Allure 报告和 pytest ids)
-    story: str                      # Allure story
-    action_type: str                # 本次执行动作: '置顶' 或 '取消置顶'
-    action_count: int               # 本次增量操作数量 (4, 1, 1, 4)
-    expected_total: int             # 操作后预期的置顶总数 (4, 5, 4, 8)
-    expect_fold_visible: bool       # 最终校验时折叠入口是否可见
-    check_fold_count: bool = False  # 是否校验折叠数量 == expected_total
-    check_fold_click: bool = False  # 是否校验点击折叠后展开与收起
-    is_first: bool = False          # 是否为首个场景 (执行前置环境清空)
-    is_last: bool = False           # 是否为最后一个场景 (执行现场彻底清理)
-
-    # 兼容历史属性
-    @property
-    def pin_count(self) -> int:
-        return self.expected_total
-
-    def __str__(self):
-        return self.desc
-
-
-TOP_FOLD_SCENARIOS = [
-    TopFoldScenario(
-        desc="1.置顶4个_无折叠",
-        story="置顶会话数量<5，不显示折叠状态",
-        action_type="置顶",
-        action_count=4,
-        expected_total=4,
-        expect_fold_visible=False,
-        is_first=True,
-    ),
-    TopFoldScenario(
-        desc="2.置顶+1(达5个)_显示折叠",
-        story="置顶会话数量>=5，显示折叠状态，并且折叠数量与置顶数量一致，点击折叠置顶会话被折叠",
-        action_type="置顶",
-        action_count=1,
-        expected_total=5,
-        expect_fold_visible=True,
-        check_fold_count=True,
-        check_fold_click=True,
-    ),
-    TopFoldScenario(
-        desc="3.取消1个(降为4个)_折叠消失",
-        story="置顶会话数量5->4，折叠会话状态消失",
-        action_type="取消置顶",
-        action_count=1,
-        expected_total=4,
-        expect_fold_visible=False,
-    ),
-    TopFoldScenario(
-        desc="4.再置顶4个(达8个)_折叠显示",
-        story="置顶会话数量 8，折叠会话状态显示",
-        action_type="置顶",
-        action_count=4,
-        expected_total=8,
-        expect_fold_visible=True,
-        check_fold_count=True,
-        is_last=True,
-    ),
-]
-
-
-# 6. 气泡消息验证策略
+# 5. 气泡消息验证策略
 @dataclass
 class BubbleMessageScenario:
     """

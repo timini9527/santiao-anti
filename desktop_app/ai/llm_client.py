@@ -9,25 +9,53 @@ from __future__ import annotations
 
 import base64
 import io
+import ipaddress
 import json
+import logging
 import os
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import requests
 from PIL import Image
 
 from desktop_app.ai.config_store import AiSettings
 
+logger = logging.getLogger("AiClient")
+
 
 class AiClientError(RuntimeError):
     """AI 接口调用可预期异常，携带面向用户的清晰中文诊断文案。"""
 
 
-# 对话请求连接超时（秒）与隐式防死链读超时兜底（秒）：
-# 日常等待时长完全交由上游模型/网关决定，仅保留 30 分钟工程兜底避免 TCP 半开死链永久挂起
-CHAT_CONNECT_TIMEOUT_SEC = 15
+# 对话请求建连/发送请求体超时（秒）与隐式防死链读超时兜底（秒）：
+# 注意 urllib3 在发送大体积多图 POST 请求体期间沿用 connect_timeout，设为 60s 避免虚拟机跨网传多图触发写超时；
+# 读等待完全交由上游模型/网关决定，仅保留 30 分钟工程兜底避免 TCP 半开死链永久挂起
+CHAT_CONNECT_TIMEOUT_SEC = 60
 CHAT_READ_GUARD_TIMEOUT_SEC = 1800
+
+
+def _proxies_for_url(url: str) -> Optional[Dict[str, Any]]:
+    """
+    本地/局域网网关（localhost / 127.0.0.1 / 192.168.x.x / 10.x.x.x / 172.16~31.x.x 等）
+    自动绕过系统代理强制直连，防止虚拟机或宿主机开启 Clash/Surge 等系统代理劫持内网网关导致超时断连。
+    """
+    try:
+        host = (urlparse(url).hostname or "").strip().lower()
+        if not host:
+            return None
+        if host == "localhost" or host.endswith(".local"):
+            return {"http": None, "https": None}
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_loopback or ip_obj.is_private or ip_obj.is_link_local:
+            return {"http": None, "https": None}
+    except ValueError:
+        return None
+    except Exception:
+        return None
+    return None
 
 
 def build_chat_completions_url(base_url: str) -> str:
@@ -107,6 +135,8 @@ def _build_headers(settings: AiSettings) -> Dict[str, str]:
     headers = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream, application/json",
+        "Cache-Control": "no-cache",
+        "Connection": "close",
     }
     api_key = (settings.api_key or "").strip()
     if api_key:
@@ -175,7 +205,7 @@ def _extract_content_field(val: Any) -> str:
 
 
 def _extract_delta_text(chunk_obj: Dict[str, Any]) -> str:
-    """兼容标准 OpenAI delta.content、delta.text、非流式 message.content 与 Responses output_text。"""
+    """兼容标准 OpenAI delta.content、delta.text、非流式 message.content、Responses delta 与 Anthropic text_delta。"""
     if not isinstance(chunk_obj, dict):
         return ""
     choices = chunk_obj.get("choices")
@@ -198,6 +228,42 @@ def _extract_delta_text(chunk_obj: Dict[str, Any]) -> str:
                 return first["text"]
     if isinstance(chunk_obj.get("output_text"), str) and chunk_obj["output_text"]:
         return chunk_obj["output_text"]
+    # OpenAI Responses API 流式事件：{"type": "response.output_text.delta", "delta": "..."}
+    ev_type = str(chunk_obj.get("type") or "").strip().lower()
+    if ev_type == "response.output_text.delta" and isinstance(chunk_obj.get("delta"), str) and chunk_obj["delta"]:
+        return chunk_obj["delta"]
+    # Anthropic / 部分代理桥接格式：{"type": "content_block_delta", "delta": {"type": "text_delta", "text": "..."}}
+    top_delta = chunk_obj.get("delta")
+    if isinstance(top_delta, dict):
+        txt = _extract_content_field(top_delta.get("text") or top_delta.get("content"))
+        if txt:
+            return txt
+    # Ollama / 自定义网关直接返回 message.content 或顶层 content
+    top_msg = chunk_obj.get("message")
+    if isinstance(top_msg, dict):
+        txt = _extract_content_field(top_msg.get("content"))
+        if txt:
+            return txt
+    top_content = _extract_content_field(chunk_obj.get("content"))
+    if top_content:
+        return top_content
+    return ""
+
+
+def _extract_finish_reason(chunk_obj: Dict[str, Any]) -> str:
+    """提取流式 chunk 中的结束标志（兼容 OpenAI finish_reason / Responses completed / Anthropic message_stop）。"""
+    if not isinstance(chunk_obj, dict):
+        return ""
+    choices = chunk_obj.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        fr = choices[0].get("finish_reason")
+        if isinstance(fr, str) and fr.strip().lower() not in ("", "null", "none"):
+            return fr.strip()
+    ev_type = str(chunk_obj.get("type") or "").strip().lower()
+    if ev_type in ("response.completed", "response.done", "message_stop"):
+        return ev_type
+    if chunk_obj.get("done") is True:
+        return "done"
     return ""
 
 
@@ -206,15 +272,17 @@ def _extract_reasoning_text(chunk_obj: Dict[str, Any]) -> str:
     if not isinstance(chunk_obj, dict):
         return ""
     choices = chunk_obj.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        return ""
-    first = choices[0]
-    for container_key in ("delta", "message"):
-        box = first.get(container_key)
-        if isinstance(box, dict):
-            rc = box.get("reasoning_content") or box.get("reasoning")
-            if isinstance(rc, str) and rc:
-                return rc
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        first = choices[0]
+        for container_key in ("delta", "message"):
+            box = first.get(container_key)
+            if isinstance(box, dict):
+                rc = box.get("reasoning_content") or box.get("reasoning")
+                if isinstance(rc, str) and rc:
+                    return rc
+    ev_type = str(chunk_obj.get("type") or "").strip().lower()
+    if "reasoning" in ev_type and isinstance(chunk_obj.get("delta"), str) and chunk_obj["delta"]:
+        return chunk_obj["delta"]
     return ""
 
 
@@ -225,6 +293,8 @@ def _execute_chat_request(
     timeout_tuple: Tuple[int, int],
     on_chunk: Optional[Callable[[str], None]],
     cancel_event: Optional[threading.Event],
+    on_status: Optional[Callable[[str], None]] = None,
+    on_response: Optional[Callable[[Any], None]] = None,
 ) -> Tuple[str, str, str, int, str]:
     """
     执行单次对话请求（流式或非流式），返回:
@@ -232,15 +302,25 @@ def _execute_chat_request(
     """
     chunks: List[str] = []
     reasoning_chunks: List[str] = []
-    raw_preview_lines: List[str] = []
+    raw_non_sse_lines: List[str] = []
+    raw_non_sse_chars = 0
+    _MAX_NON_SSE_CHARS = 4 * 1024 * 1024
+    t_start = time.monotonic()
+    end_reason = "eof"
+    reasoning_chars = 0
+    last_reasoning_emit = 0.0
 
-    with requests.post(
+    resp = requests.post(
         url,
         headers=headers,
         json=payload,
         stream=bool(payload.get("stream", True)),
         timeout=timeout_tuple,
-    ) as resp:
+        proxies=_proxies_for_url(url),
+    )
+    if on_response:
+        on_response(resp)
+    try:
         status_code = resp.status_code
         content_type = (resp.headers.get("Content-Type") or "").lower()
         if status_code != 200:
@@ -265,47 +345,74 @@ def _execute_chat_request(
                     on_chunk(text)
             if rc:
                 reasoning_chunks.append(rc)
+            logger.info(
+                "[AI] 非流式响应完成 url=%s status=%s ctype=%s content=%d reasoning=%d elapsed=%.2fs",
+                url, status_code, content_type, len("".join(chunks)), len("".join(reasoning_chunks)),
+                time.monotonic() - t_start,
+            )
             return "".join(chunks), "".join(reasoning_chunks), content_type, status_code, raw_body[:240].strip()
 
         resp.encoding = "utf-8"
         saw_sse = False
-        for raw_line in resp.iter_lines(decode_unicode=True):
-            if cancel_event is not None and cancel_event.is_set():
-                break
-            if not raw_line:
-                continue
-            line = raw_line.strip()
-            if len(raw_preview_lines) < 8:
-                raw_preview_lines.append(line)
-            if not line.startswith("data:"):
-                continue
-            saw_sse = True
-            data_str = line[5:].strip()
-            if not data_str or data_str == "[DONE]":
-                if data_str == "[DONE]":
+        try:
+            for raw_line in resp.iter_lines(chunk_size=64, decode_unicode=True):
+                if cancel_event is not None and cancel_event.is_set():
+                    end_reason = "cancelled"
                     break
-                continue
-            try:
-                chunk_obj = json.loads(data_str)
-            except json.JSONDecodeError:
-                continue
-            inline_err = _extract_inline_error(chunk_obj)
-            if inline_err:
-                raise AiClientError(f"模型流式响应返回错误：{inline_err}")
-            delta_text = _extract_delta_text(chunk_obj)
-            if delta_text:
-                chunks.append(delta_text)
-                if on_chunk:
-                    on_chunk(delta_text)
-            rc = _extract_reasoning_text(chunk_obj)
-            if rc:
-                reasoning_chunks.append(rc)
+                if not raw_line:
+                    continue
+                line = raw_line.strip()
+                if not saw_sse and raw_non_sse_chars < _MAX_NON_SSE_CHARS:
+                    raw_non_sse_lines.append(line)
+                    raw_non_sse_chars += len(line) + 1
+                if not line.startswith("data:"):
+                    continue
+                saw_sse = True
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    if data_str == "[DONE]":
+                        end_reason = "[DONE]"
+                        break
+                    continue
+                try:
+                    chunk_obj = json.loads(data_str)
+                except json.JSONDecodeError:
+                    continue
+                inline_err = _extract_inline_error(chunk_obj)
+                if inline_err:
+                    raise AiClientError(f"模型流式响应返回错误：{inline_err}")
+                delta_text = _extract_delta_text(chunk_obj)
+                if delta_text:
+                    chunks.append(delta_text)
+                    if on_chunk:
+                        on_chunk(delta_text)
+                rc = _extract_reasoning_text(chunk_obj)
+                if rc:
+                    reasoning_chunks.append(rc)
+                    reasoning_chars += len(rc)
+                    if on_status and not chunks:
+                        now_t = time.monotonic()
+                        if now_t - last_reasoning_emit >= 0.5:
+                            last_reasoning_emit = now_t
+                            on_status(f"模型正在深度思考（已思考 {reasoning_chars:,} 字）...")
+                finish_reason = _extract_finish_reason(chunk_obj)
+                if finish_reason and (chunks or reasoning_chunks):
+                    # 部分代理网关在 finish_reason 后不发送 [DONE] 或维持 Keep-Alive，收到结束标志即刻收口避免死等
+                    end_reason = f"finish_reason:{finish_reason}"
+                    break
+        except (requests.exceptions.RequestException, OSError, ValueError):
+            if cancel_event is not None and cancel_event.is_set():
+                end_reason = "cancelled"
+            elif chunks:
+                end_reason = "stream_closed_after_content"
+            else:
+                raise
 
-        raw_preview = "\n".join(raw_preview_lines).strip()
-        # 兼容部分代理网关虽然带 stream=True，但实际直接返回一整段 JSON 且未设 application/json 头
-        if not saw_sse and raw_preview.startswith("{"):
+        raw_body_full = "\n".join(raw_non_sse_lines).strip()
+        # 兼容代理网关虽然带 stream=True，但实际直接返回一整段（可能多行缩进）JSON 且未设 application/json 头
+        if not saw_sse and raw_body_full.startswith("{"):
             try:
-                data = json.loads(raw_preview)
+                data = json.loads(raw_body_full)
                 inline_err = _extract_inline_error(data)
                 if inline_err:
                     raise AiClientError(f"模型接口返回错误：{inline_err}")
@@ -317,12 +424,25 @@ def _execute_chat_request(
                 rc = _extract_reasoning_text(data)
                 if rc:
                     reasoning_chunks.append(rc)
+                end_reason = "non_sse_json"
             except AiClientError:
                 raise
             except Exception:
                 pass
 
-        return "".join(chunks), "".join(reasoning_chunks), content_type, status_code, raw_preview[:240]
+        logger.info(
+            "[AI] 流式响应结束 url=%s status=%s ctype=%s reason=%s content=%d reasoning=%d elapsed=%.2fs",
+            url, status_code, content_type, end_reason,
+            len("".join(chunks)), len("".join(reasoning_chunks)), time.monotonic() - t_start,
+        )
+        return "".join(chunks), "".join(reasoning_chunks), content_type, status_code, raw_body_full[:240]
+    finally:
+        if on_response:
+            on_response(None)
+        try:
+            resp.close()
+        except Exception:
+            pass
 
 
 def stream_chat_completion(
@@ -333,6 +453,8 @@ def stream_chat_completion(
     on_chunk: Optional[Callable[[str], None]] = None,
     cancel_event: Optional[threading.Event] = None,
     max_tokens: int = 4096,
+    on_status: Optional[Callable[[str], None]] = None,
+    on_response: Optional[Callable[[Any], None]] = None,
 ) -> str:
     """
     发起流式对话请求并实时回调输出片段，返回完整合并后的回复文本。
@@ -365,6 +487,8 @@ def stream_chat_completion(
     for idx, url in enumerate(url_candidates):
         if cancel_event is not None and cancel_event.is_set():
             return ""
+        if on_status:
+            on_status("正在连接模型网关并等待首包响应...")
         try:
             text, reasoning, ctype, status_code, preview = _execute_chat_request(
                 url=url,
@@ -373,6 +497,8 @@ def stream_chat_completion(
                 timeout_tuple=timeout_tuple,
                 on_chunk=on_chunk,
                 cancel_event=cancel_event,
+                on_status=on_status,
+                on_response=on_response,
             )
             if text.strip():
                 return text
@@ -389,6 +515,8 @@ def stream_chat_completion(
 
             # 部分本地代理对 stream=True 支持不完整，非 HTML 空响应时自动降级重试一次非流式请求
             if not is_html:
+                if on_status:
+                    on_status("流式响应为空，正在自动切换非流式接口重试...")
                 non_stream_headers = dict(headers)
                 non_stream_headers["Accept"] = "application/json"
                 text2, reasoning2, ctype2, status2, preview2 = _execute_chat_request(
@@ -398,6 +526,8 @@ def stream_chat_completion(
                     timeout_tuple=timeout_tuple,
                     on_chunk=on_chunk,
                     cancel_event=cancel_event,
+                    on_status=on_status,
+                    on_response=on_response,
                 )
                 if text2.strip():
                     return text2
@@ -421,8 +551,19 @@ def stream_chat_completion(
                 f"请求模型超时（模型：{model}），上游长时间未返回响应：{exc}{img_tip}"
             ) from exc
         except requests.exceptions.ConnectionError as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                return ""
+            err_str = str(exc)
+            if "timed out" in err_str.lower():
+                img_note = f"（当前附带 {len(valid_images)} 张原型图）" if valid_images else ""
+                raise AiClientError(
+                    f"向模型网关发送请求或等待响应头超时（{url}）{img_note}：\n{exc}\n"
+                    "💡 请检查宿主机网关是否正常接收多图大包、虚拟机网络是否稳定，或适当减少单次附带截图后重试。"
+                ) from exc
             raise AiClientError(f"无法连接到模型接口（{url}），请检查 Base URL、本地服务状态或网络代理：{exc}") from exc
         except requests.exceptions.RequestException as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                return ""
             raise AiClientError(f"调用模型接口发生网络异常：{exc}") from exc
 
     if cancel_event is not None and cancel_event.is_set():
@@ -490,7 +631,7 @@ def fetch_available_models(settings: AiSettings) -> Tuple[bool, List[str], str, 
 
     for models_url, norm_base in candidates:
         try:
-            resp = requests.get(models_url, headers=headers, timeout=(8, 15))
+            resp = requests.get(models_url, headers=headers, timeout=(8, 15), proxies=_proxies_for_url(models_url))
             if resp.status_code == 200:
                 try:
                     data = resp.json()
@@ -541,7 +682,7 @@ def test_ai_connection(settings: AiSettings) -> Tuple[bool, str]:
     last_err = ""
     for idx, url in enumerate(candidates):
         try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=(10, 20))
+            resp = requests.post(url, headers=headers, json=payload, timeout=(10, 20), proxies=_proxies_for_url(url))
             if resp.status_code != 200:
                 last_err = _format_http_error(resp)
                 if resp.status_code == 404 and idx + 1 < len(candidates):

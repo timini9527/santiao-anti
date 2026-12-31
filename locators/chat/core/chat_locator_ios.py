@@ -30,9 +30,9 @@ class _ChatLocatorIos(_CommonLocatorIos):
         AppiumBy.IOS_CLASS_CHAIN,
         "XCUIElementTypeImage",
     )
-    READ_STATUS_ITEM = (                                                                # 已读未读状态控件
+    READ_STATUS_ITEM = (                                                                # 已读未读状态控件 (真机私聊气泡下方独立 StaticText name='未读'/'已读')
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name IN {'未读', '已读'}",
+        "type == 'XCUIElementTypeStaticText' AND name IN {'未读', '已读'} AND visible == 1",
     )
     FAIL_MSG_ID = "ic chat failed to send"                                              # 失败红点标识 (供语音子定位器复用)
     FAIL_MSG = (                                                                        # 消息发送失败红点

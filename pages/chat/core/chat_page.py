@@ -145,12 +145,12 @@ class ChatPage(BasePage):
     ) -> Optional[bool]:
         """
         获取聊天页顶部标题栏名称右侧免打扰静音标识（铃铛图标）是否显示。
-        当前仅 iOS 已按真机 XML 校准；Android / 鸿蒙返回 None（调用方可安全跳过）。
+        当前 iOS / Android 已按真机 XML 校准；鸿蒙暂返回 None（调用方可安全跳过）。
         :param expected: 预期显示状态（True 侧重等待出现，False 侧重等待消失，None 为单次探测）
         :param timeout: 最大等待超时（秒）
         :return: True(显示) / False(不显示) / None(当前平台暂未适配)
         """
-        if self._platform_name != "ios":
+        if self._platform_name not in ("ios", "android"):
             return None
         logger.info(f"{LogIcon.FIND} 正在校验聊天页顶栏免打扰静音标识 (expected={expected})...")
         if expected is False:

@@ -120,9 +120,9 @@ class _GroupSettingLocatorIos(_ChatSettingLocatorIos):
         "type == 'XCUIElementTypeSwitch' AND name BEGINSWITH '消息免打扰' AND visible == 1",
     )
     GROUP_PWD_TITLE_TV = _ChatSettingLocatorIos.SETTING_CHAT_PWD                        # 聊天密码标题
-    GROUP_PWD_SWITCH_BTN = (                                                            # 聊天密码开关
+    GROUP_PWD_SWITCH_BTN = (                                                            # 聊天密码开关（用 BEGINSWITH 兼容文案扩展）
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeSwitch' AND name == '聊天密码' AND visible == 1",
+        "type == 'XCUIElementTypeSwitch' AND name BEGINSWITH '聊天密码' AND visible == 1",
     )
     GROUP_CHAT_BG = (AppiumBy.ACCESSIBILITY_ID, "设置当前聊天背景")                     # 设置当前聊天背景
     GROUP_AUTO_CLEAR_TITLE = (AppiumBy.ACCESSIBILITY_ID, "定时清空聊天记录")            # 定时清空聊天记录标题

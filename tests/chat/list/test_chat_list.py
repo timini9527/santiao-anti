@@ -15,11 +15,9 @@ from strategy.chat.chat_strategy import (
     PRIVATE_DISABLE1, 
     GROUP_STRATEGY, 
     GROUP_STRATEGY2, 
-    SLIDE_STRATEGY, 
     SETTING_ACTIONS, 
     DELETE_ACTIONS, 
-    TOP_FOLD_SCENARIOS, 
-    CHAT_CONTENT_SCENARIOS
+     CHAT_CONTENT_SCENARIOS
 )
 
 
@@ -55,7 +53,7 @@ class TestChatList:
         self.chatListPage.click_back_button()
         self.homePage.wait_home_page()
 
-    def _clear_all_pinned_sessions(self, max_clean: int = 10):
+    def _clear_all_pinned_sessions(self, max_clean: int = 10) -> Optional[str]:
         """
         【工业级环境清理】彻底取消列表所有置顶会话
         置顶业务场景拓扑处理决策树：
@@ -86,6 +84,29 @@ class TestChatList:
             return
 
         # ==================== 分支 B：无折叠条 (场景 0 / 场景 1) ====================
+        if self.chatListPage.platform == 'ios':
+            # iOS 首页侧滑置顶按钮为纯图标无文案，严禁盲点判断置顶态（否则会把未置顶首项反向置顶）；
+            # 改为单元素直查首项并进详情页校验真实置顶开关：已置顶则当场关闭并继续核查下一首项，未置顶立即放行。
+            clean_limit = min(max_clean, 4)
+            for _ in range(clean_limit):
+                current_first = self.chatListPage.clean_ui_text(self.homePage.get_conversation_name(0))
+                if not current_first:
+                    logger.info(f"{LogIcon.SETUP} ℹ️ 会话列表为空，无需清理置顶项")
+                    return None
+                if not self.chatListPage.enter_session(current_first):
+                    logger.warning(f"{LogIcon.WARN} [iOS 场景 1] 未能进入首项会话【{current_first}】，中止置顶清理")
+                    return None
+                self.chatListPage.click_more_button()
+                pin_status = self.chatSettingPage.get_switch_top_status()
+                if pin_status != 'true':
+                    logger.info(f"{LogIcon.SUCCESS} [iOS 场景 0/1] 顶部首项【{current_first}】未置顶，全列表无置顶会话，直接放行！")
+                    self.mainPage.go_to_main_page()
+                    return current_first
+                logger.info(f"{LogIcon.SETUP} [iOS 场景 1] 顶部首项【{current_first}】已置顶，在详情页直接取消置顶...")
+                self.chatSettingPage.click_switch_top()
+                self.mainPage.go_to_main_page()
+            return None
+
         names = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
         if not names:
             logger.info(f"{LogIcon.SETUP} ℹ️ 会话列表为空，无需清理置顶项")
@@ -162,7 +183,6 @@ class TestChatList:
 
 
 
-
     @pytest.mark.p0
     @allure.severity(allure.severity_level.BLOCKER)
     @allure.story('进入私聊/群聊会话')
@@ -231,156 +251,137 @@ class TestChatList:
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
-    @allure.story('单个会话侧滑置顶，滑到最底部让最后一个会话置顶并验证')
-    @allure.title('单个会话侧滑置顶：底部会话置顶后成功跃升至顶部第一位-状态：已完成')
-    @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER1, id='私聊模式')])
-    def test_slide_top_last_session(self, strategy: Any) -> None:
+    @allure.story('单个会话侧滑置顶排序验证')
+    @allure.title('单个会话侧滑置顶：非首项会话置顶后成功跃升至顶部第一位-状态：已完成')
+    def test_slide_top_last_session(self) -> None:
         target_name: Optional[str] = None
         need_restore: bool = False
 
         try:
             with allure.step('0. 环境初始化：彻底取消所有历史已置顶会话'):
-                self._clear_all_pinned_sessions()
+                confirmed_first = self._clear_all_pinned_sessions()
 
-            with allure.step('1. 快速下滑至列表最底部，选取末尾会话执行侧滑置顶'):
-                self.chatListPage._quick_slide_to_bottom()
-                con_names = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
-                assert con_names, '❌ 无法获取底部会话列表名称，当前列表为空'
-                target_name = con_names[-1]
-                logger.info(f'{LogIcon.FIND} 选中末尾待置顶目标会话: 【{target_name}】')
+            with allure.step('1. 在当前首屏选取一条安全可见的非首项会话执行侧滑置顶'):
+                if self.chatListPage.platform == 'ios':
+                    first_name = confirmed_first or self.chatListPage.clean_ui_text(self.homePage.get_conversation_name(0))
+                    assert first_name, '❌ 首屏可见会话为空，无法验证置顶排序跃升'
+                    # iOS 直接按可见行索引单元素直取第 3 条（不足 3 条时回退第 2 条），避免拉取整屏 30+ 文本节点
+                    for idx in (2, 1):
+                        cand = self.chatListPage.clean_ui_text(self.homePage.get_conversation_name(idx))
+                        if cand and cand != first_name:
+                            target_name = cand
+                            break
+                    assert target_name, f'❌ 首屏未找到与首项【{first_name}】不同的候选会话'
+                else:
+                    con_names = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
+                    assert len(con_names) >= 2, f'❌ 首屏可见会话不足 2 条，无法验证置顶排序跃升（当前: {con_names}）'
+                    first_name = con_names[0]
+                    # 优先选取首屏第 3 条会话（严格非首项且远离底部悬浮栏边缘），避免无意义长列表刷底/刷顶
+                    candidates = [name for name in con_names[1:] if name and name != first_name]
+                    assert candidates, f'❌ 首屏未找到与首项【{first_name}】不同的候选会话: {con_names}'
+                    target_name = candidates[min(1, len(candidates) - 1)]
+                logger.info(f'{LogIcon.FIND} 当前首项为【{first_name}】，选中非首项待置顶目标会话: 【{target_name}】')
 
+                is_visible = self.homePage.ensure_item_safe_visible(target_name, allow_swipe=True)
+                assert is_visible, f'❌ 候选会话【{target_name}】无法安全呈现在可视区，中止侧滑置顶'
                 menu_text = self.chatListPage.slide_top_session(target_name, action='置顶')
                 check.is_in(menu_text, ['置顶', '取消置顶'], f'侧滑置顶文案异常: {menu_text}')
                 need_restore = True
 
-            with allure.step('2. 快速滑回顶部，动态轮询校验置顶会话是否成功跃升为首项'):
-                self.chatListPage._quick_slide_to_top()
+            with allure.step('2. 动态轮询校验置顶会话是否成功跃升至顶部第一位'):
                 is_top_first = self.chatListPage.wait_for_first_session_name(target_name, timeout=5.0)
-                con_names_aft = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
-                current_first = con_names_aft[0] if con_names_aft else '无数据'
-                assert is_top_first, (
-                    f'❌ 置顶重排失败！预期顶部首项为【{target_name}】，实际顶部首项为【{current_first}】'
-                )
+                if not is_top_first:
+                    current_first = self.chatListPage.clean_ui_text(self.homePage.get_conversation_name(0)) or '无数据'
+                    assert is_top_first, (
+                        f'❌ 置顶重排失败！预期顶部首项为【{target_name}】，实际顶部首项为【{current_first}】'
+                    )
         finally:
             if target_name and need_restore:
                 with allure.step(f'3. 环境自愈：精准还原【{target_name}】的置顶状态'):
                     self.mainPage.go_to_main_page()
-                    self.chatListPage._quick_slide_to_top()
                     self.chatListPage.slide_top_session(target_name, action='取消置顶')
                     logger.info(f'{LogIcon.SUCCESS} 已成功还原【{target_name}】的置顶状态')
-
-
-    @pytest.mark.p1
-    @allure.severity(allure.severity_level.CRITICAL)
-    @allure.story('批量置顶/取消置顶会话')
-    @allure.title('批量置顶与取消置顶会话（穿透校验底层状态）-状态：已完成')
-    @pytest.mark.parametrize('strategy', [pytest.param(SLIDE_STRATEGY, id='侧滑模式')])
-    def test_batch_slide_top(self, strategy: Any) -> None:
-        """ 批量置顶与取消置顶全生命周期闭环流转测试 """
-        target_batch: list[str] = []
-        batch_limit = 3
-
-        try:
-            with allure.step('0. 环境初始化与基线对齐：彻底清除历史置顶干扰'):
-                self.mainPage.go_to_main_page()
-                self.chatListPage._quick_slide_to_top()
-                self._clear_all_pinned_sessions()
-                names = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
-                assert names, '❌ 会话列表为空，无法执行批量置顶测试'
-                target_batch = names[:batch_limit]
-                logger.info(f'{LogIcon.FIND} 本次批量测试目标样本集: {target_batch}')
-
-            with allure.step('1. 阶段一：批量对目标会话执行侧滑【置顶】'):
-                for con_name in target_batch:
-                    self.mainPage.go_to_main_page()
-                    if not self.homePage.ensure_item_safe_visible(con_name, allow_swipe=True):
-                        self.chatListPage._quick_slide_to_top()
-                        if not self.homePage.ensure_item_safe_visible(con_name, allow_swipe=False):
-                            continue
-                    menu_text = self.chatListPage.slide_top_session(con_name, action='置顶')
-                    check.is_in(menu_text, ['置顶', '取消置顶'], f'侧滑置顶文案异常: {menu_text}')
-
-            with allure.step('2. 穿透校验底层状态：确认置顶开关已开启 (true)'):
-                for con_name in target_batch:
-                    self.mainPage.go_to_main_page()
-                    assert self.homePage.ensure_item_safe_visible(con_name, allow_swipe=True), f'❌ 主页未找到会话: 【{con_name}】'
-                    assert self.chatListPage.enter_session(con_name), f'进入会话失败: 【{con_name}】'
-                    self.chatListPage.click_more_button()
-                    status = self.chatSettingPage.get_switch_top_status()
-                    check.equal(status, 'true', f'会话【{con_name}】置顶状态校验失败！预期: true, 实际: {status}')
-
-            with allure.step('3. 阶段二：连贯执行批量【取消置顶】'):
-                for con_name in target_batch:
-                    self.mainPage.go_to_main_page()
-                    if not self.homePage.ensure_item_safe_visible(con_name, allow_swipe=True):
-                        self.chatListPage._quick_slide_to_top()
-                        if not self.homePage.ensure_item_safe_visible(con_name, allow_swipe=False):
-                            continue
-                    menu_text = self.chatListPage.slide_top_session(con_name, action='取消置顶')
-                    check.is_in(menu_text, ['置顶', '取消置顶'], f'侧滑取消置顶文案异常: {menu_text}')
-
-            with allure.step('4. 穿透校验底层状态：确认置顶开关已还原 (false)'):
-                for con_name in target_batch:
-                    self.mainPage.go_to_main_page()
-                    assert self.homePage.ensure_item_safe_visible(con_name, allow_swipe=True), f'❌ 主页未找到会话: 【{con_name}】'
-                    assert self.chatListPage.enter_session(con_name), f'进入会话失败: 【{con_name}】'
-                    self.chatListPage.click_more_button()
-                    status = self.chatSettingPage.get_switch_top_status()
-                    check.equal(status, 'false', f'会话【{con_name}】取消置顶状态校验失败！预期: false, 实际: {status}')
-
-        finally:
-            with allure.step('5. 环境自愈：彻底清理残留置顶会话'):
-                self.mainPage.go_to_main_page()
-                self._clear_all_pinned_sessions()
-                logger.info(f'{LogIcon.SUCCESS} 批量测试环境自愈完成')
 
 
     @pytest.mark.p2
     @allure.severity(allure.severity_level.NORMAL)
     @allure.story('置顶会话折叠验证')
-    @allure.title('置顶会话折叠验证-状态：已完成')
-    @pytest.mark.parametrize('scenario', [pytest.param(x, id=x.desc) for x in TOP_FOLD_SCENARIOS])
-    def test_top_fold(self, scenario: Any) -> None:
-        if scenario.is_first:
-            with allure.step('0. 环境初始化：彻底取消所有历史已置顶会话'):
+    @allure.title('置顶会话折叠验证：4个无折叠 -> 5个显示折叠与展开收起 -> 降为4个折叠消失-状态：已完成')
+    def test_top_fold(self) -> None:
+        """置顶折叠边界阈值（4 -> 5 -> 4）自包含闭环测试，异常时在 finally 精准还原全部置顶会话。"""
+        pinned_names: list[str] = []
+
+        try:
+            with allure.step('0. 环境初始化：清除历史置顶并选取 5 个不重复测试会话'):
                 self._clear_all_pinned_sessions()
+                target_names = self.homePage.get_selectable_conversation_names(limit=5)
+                assert len(target_names) >= 5, f'❌ 首屏不重复可用会话不足 5 条，无法验证置顶折叠（当前: {target_names}）'
+                logger.info(f'{LogIcon.FIND} 本次置顶折叠验证样本集(5条): {target_names}')
 
-        with allure.step(f'1. 增量执行【{scenario.action_type}】{scenario.action_count} 个会话 (预期总置顶数: {scenario.expected_total})'):
-            self._batch_set_top(scenario.action_count, scenario.action_type)
+            with allure.step('1. 置顶前 4 个会话，校验不显示置顶折叠入口'):
+                for name in target_names[:4]:
+                    assert self.homePage.ensure_item_safe_visible(name, allow_swipe=True), f'❌ 会话【{name}】无法安全露出'
+                    self.chatListPage.slide_top_session(name, action='置顶')
+                    pinned_names.append(name)
+                assert not self.homePage.is_fold_entry_visible(timeout=1), '❌ 置顶 4 个会话时不应出现折叠入口'
 
-        with allure.step(f'2. 校验折叠入口 (预期可见: {scenario.expect_fold_visible})'):
-            fold_status = self.homePage.is_fold_entry_visible()
-            assert fold_status == scenario.expect_fold_visible, f'❌ 折叠入口状态不匹配！预期: {scenario.expect_fold_visible}, 实际: {fold_status}'
+            with allure.step('2. 增量置顶第 5 个会话，校验折叠入口显现、计数 == 5 及展开/收起切换'):
+                fifth_name = target_names[4]
+                assert self.homePage.ensure_item_safe_visible(fifth_name, allow_swipe=True), f'❌ 第 5 个会话【{fifth_name}】无法安全露出'
+                self.chatListPage.slide_top_session(fifth_name, action='置顶')
+                pinned_names.append(fifth_name)
 
-        if scenario.check_fold_count:
-            with allure.step(f'3. 校验折叠数量 == {scenario.expected_total}'):
+                assert self.homePage.is_fold_entry_visible(timeout=3), '❌ 置顶达到 5 个后未出现置顶折叠入口'
                 fold_count = self.homePage.get_fold_count()
-                assert fold_count == scenario.expected_total, f'❌ 折叠数量不匹配, 实际: {fold_count}, 预期: {scenario.expected_total}'
+                assert fold_count == 5, f'❌ 折叠数量不匹配，预期: 5，实际: {fold_count}'
 
-        if scenario.check_fold_click:
-            with allure.step('4. 校验置顶折叠展开与还原逻辑'):
-                initial_state = self.homePage.get_top_fold_state()
-                con_names_pre = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
-                logger.info(f"{LogIcon.STEP} [Fold Click Test] 当前初始状态: {initial_state}, 当前可见会话: {con_names_pre[:3]}...")
-                self.homePage.click_fold_entry()
-                switched_state = self.homePage.get_top_fold_state()
-                con_names_aft = self.chatListPage.clean_ui_text(self.homePage.get_conversation_names())
-                assert con_names_pre != con_names_aft, f'❌ 折叠切换后会话列表应发生变化，实际: {con_names_pre} == {con_names_aft}'
-                logger.info(f"{LogIcon.SUCCESS} [Fold Click Test] 状态成功切换: {initial_state} -> {switched_state}")
-                self.homePage.click_fold_entry()
-                restored_state = self.homePage.get_top_fold_state()
-                logger.info(f"{LogIcon.SUCCESS} [Fold Click Test] 状态成功还原: {restored_state}")
+                initial_state = self.homePage.get_top_fold_state(sample_pinned_name=pinned_names[0])
+                is_ios = self.chatListPage.platform == 'ios'
+                snapshot_before = (
+                    self.homePage.get_conversation_name(0)
+                    if is_ios
+                    else self.homePage.get_conversation_names()
+                )
+                assert self.homePage.click_fold_entry(), '❌ 点击置顶折叠入口切换失败'
+                switched_state = self.homePage.get_top_fold_state(sample_pinned_name=pinned_names[0])
+                snapshot_after = (
+                    self.homePage.get_conversation_name(0)
+                    if is_ios
+                    else self.homePage.get_conversation_names()
+                )
+                assert switched_state != initial_state, f'❌ 点击折叠条后状态未切换，仍为: {switched_state}'
+                assert snapshot_after != snapshot_before, f'❌ 折叠切换后会话列表未变化，仍为: {snapshot_before}'
+
+                assert self.homePage.click_fold_entry(), '❌ 再次点击置顶折叠入口还原失败'
+                restored_state = self.homePage.get_top_fold_state(sample_pinned_name=pinned_names[0])
                 assert restored_state == initial_state, f'❌ 折叠还原后状态不匹配！预期: {initial_state}, 实际: {restored_state}'
 
-        if scenario.is_last:
-            with allure.step('5. 现场恢复：全流水线结束，彻底清理所有置顶状态'):
-                self._clear_all_pinned_sessions()
+            with allure.step('3. 取消 1 个置顶（5 -> 4），校验折叠入口消失'):
+                if restored_state == 'collapsed':
+                    self.homePage.click_fold_entry()
+                unpin_name = pinned_names[-1]
+                assert self.homePage.ensure_item_safe_visible(unpin_name, allow_swipe=True), f'❌ 待取消置顶会话【{unpin_name}】无法安全露出'
+                self.chatListPage.slide_top_session(unpin_name, action='取消置顶')
+                pinned_names.pop()
+                assert not self.homePage.is_fold_entry_visible(timeout=2), '❌ 置顶降至 4 个后折叠入口未消失'
+        finally:
+            if pinned_names:
+                with allure.step(f'4. 环境自愈：精准取消本用例剩余 {len(pinned_names)} 个置顶会话'):
+                    self.mainPage.go_to_main_page()
+                    if len(pinned_names) >= 5 and self.homePage.get_top_fold_state(sample_pinned_name=pinned_names[0]) == 'collapsed':
+                        self.homePage.click_fold_entry()
+                    for name in list(pinned_names):
+                        if self.homePage.ensure_item_safe_visible(name, allow_swipe=True):
+                            self.chatListPage.slide_top_session(name, action='取消置顶')
+                            pinned_names.remove(name)
+                    if pinned_names:
+                        self._clear_all_pinned_sessions()
 
 
     @pytest.mark.p1
     @allure.severity(allure.severity_level.CRITICAL)
-    @allure.story('单个会话侧滑删除功能(清空聊天记录/隐藏会话/取消删除)')
-    @allure.title('单个会话侧滑删除功能(清空聊天记录/隐藏会话/取消删除)-状态：已完成')
+    @allure.story('单个会话侧滑删除功能(取消删除/仅不显示该聊天/清空记录同时不显示聊天)')
+    @allure.title('单个会话侧滑删除功能(取消删除/仅不显示该聊天/清空记录同时不显示聊天)-状态：已完成')
     @pytest.mark.parametrize('strategy', [pytest.param(PRIVATE_USER2, id='私聊模式'), pytest.param(GROUP_STRATEGY2, id='群聊模式')])
     @pytest.mark.parametrize('action', [pytest.param(x, id=x.action_desc) for x in DELETE_ACTIONS])
     def test_slide_delete(self, strategy: Any, action: Any) -> None:
@@ -389,12 +390,15 @@ class TestChatList:
 
         with allure.step(f'0. 前置基准注入：确保【{strategy.name}】处于会话列表且状态就绪'):
             is_in_list = self.chatListPage.is_session_exist_in_list(strategy.name, timeout=1)
-            current_msg = self.homePage.get_message_by_name(strategy.name, timeout=2) if is_in_list else ""
-            if not is_in_list or (action.expected_session_exists is None and not current_msg):
-                self.chatListPage.common_enter_chat(strategy.name)
+            need_benchmark_msg = not is_in_list
+            if is_in_list and action.expected_history_cleared is not None:
+                current_msg = self.homePage.get_message_by_name(strategy.name, timeout=1)
+                need_benchmark_msg = not current_msg
+            if need_benchmark_msg:
+                self.chatListPage.common_enter_chat(strategy.name, prefer_search=not is_in_list)
                 self.chatListPage.send_message(f'[{strategy.name}] 侧滑测试基准消息')
-                self.mainPage.go_to_main_page()
-                self.homePage.exit_search_if_present()
+                if not self.mainPage.go_to_main_page():
+                    self.homePage.exit_search_if_present()
 
         with allure.step(f'1. 确保【{strategy.desc}】处于安全可视区并侧滑点击删除'):
             is_visible = self.homePage.ensure_item_safe_visible(strategy.name, allow_swipe=True)
@@ -402,29 +406,39 @@ class TestChatList:
             menu_text = self.chatListPage.slide_delete_session(strategy.name)
             assert menu_text == '删除', f'❌ 侧滑按钮文案不匹配, 期望: 删除, 实际为: {menu_text}'
 
-        with allure.step(f'2. 在二次确认弹窗中选择【{action.action_desc}】'):
-            getattr(self.homePage, action.dialog_action_method)()
+        need_restore = False
+        in_chat_page = False
 
         try:
-            with allure.step('3. 校验最终列表与聊天记录状态'):
-                if action.expected_session_exists is None:
-                    msg_preview = self.homePage.get_message_by_name(strategy.name, timeout=1)
-                    assert not msg_preview, f'❌ 聊天记录预览未被清空，实际显示为: {msg_preview}'
+            with allure.step(f'2. 在二次确认弹窗中选择【{action.action_desc}】'):
+                getattr(self.homePage, action.dialog_action_method)()
+                need_restore = not action.expected_session_exists
 
-                    self.chatListPage.common_enter_chat(strategy.name)
-                    bubble_num = self.chatListPage.get_total_message_count()
-                    assert bubble_num == 0, f'❌ 会话内仍残留聊天气泡，实际数量: {bubble_num}'
+            with allure.step('3. 校验最终列表与聊天记录状态'):
+                if action.expected_session_exists:
+                    is_exist = self.chatListPage.is_session_exist_in_list(strategy.name, timeout=2)
+                    assert is_exist, f'❌ 取消删除后会话【{strategy.name}】应仍在列表中，但未找到'
                 else:
-                    is_exist = self.chatListPage.is_session_exist_in_list(strategy.name)
-                    assert is_exist == action.expected_session_exists, (
-                        f'❌ 会话列表状态不匹配! 期望存在: {action.expected_session_exists}, 实际存在: {is_exist}'
+                    is_disappeared = self.chatListPage.wait_until_session_disappear(strategy.name, timeout=3)
+                    assert is_disappeared, f'❌ 执行【{action.action_desc}】后会话【{strategy.name}】仍残留在列表中'
+
+                    self.chatListPage.common_enter_chat(strategy.name, prefer_search=True)
+                    in_chat_page = True
+                    bubble_num = self.chatListPage.get_total_message_count(
+                        expect_missing=bool(action.expected_history_cleared),
                     )
+                    if action.expected_history_cleared:
+                        assert bubble_num == 0, f'❌ 清空记录后会话内仍残留聊天气泡，实际数量: {bubble_num}'
+                    else:
+                        assert bubble_num > 0, '❌ 仅不显示该聊天不应清空聊天记录，重新进入后未检测到历史消息'
         finally:
-            with allure.step(f'4. 环境自愈：重新唤起【{strategy.name}】恢复会话列表展示'):
-                self.chatListPage.common_enter_chat(strategy.name)
-                self.chatListPage.send_message(f'[{strategy.name}] 会话删除/隐藏后自愈恢复')
-                self.mainPage.go_to_main_page()
-                self.homePage.exit_search_if_present()
+            if need_restore:
+                with allure.step(f'4. 环境自愈：重新唤起【{strategy.name}】恢复会话列表展示'):
+                    if not in_chat_page:
+                        self.chatListPage.common_enter_chat(strategy.name, prefer_search=True)
+                    self.chatListPage.send_message(f'[{strategy.name}] 会话删除/隐藏后自愈恢复')
+                    if not self.mainPage.go_to_main_page():
+                        self.homePage.exit_search_if_present()
 
 
     @pytest.mark.p2

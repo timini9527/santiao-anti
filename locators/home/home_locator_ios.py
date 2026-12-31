@@ -317,16 +317,16 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "**/XCUIElementTypeTable[`visible == 1`][1]",
     )
 
-    # 会话列表首条可见条目文本（用于 iOS 快速刷顶轻量指纹，直属子节点避免 /**/ 深度遍历拖慢）
+    # 会话列表首条可见条目文本（原生 ClassChain 直达，去掉内层冗余 visible 校验提速）
     CONVERSATION_FIRST_VISIBLE_ITEM = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][1]/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][1]/XCUIElementTypeStaticText[1]",
     )
 
-    # 会话列表末条可见条目文本（用于 iOS 快速刷底轻量指纹，直属子节点避免 /**/ 深度遍历拖慢）
+    # 会话列表末条可见条目文本（原生 ClassChain 直达，去掉内层冗余 visible 校验提速）
     CONVERSATION_LAST_VISIBLE_ITEM = (
         AppiumBy.IOS_CLASS_CHAIN,
-        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/XCUIElementTypeStaticText[`visible == 1`][1]",
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][-1]/XCUIElementTypeStaticText[1]",
     )
 
     # 单个会话卡片条目根容器 (仅匹配当前可见会话，过滤屏外缓存 Cell)
@@ -335,10 +335,11 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeCell' AND visible == 1",
     )
 
-    # 会话头像图标 (可见 Cell 内无 name 的直属 Image 节点)
+    # 会话头像图标 (可见 Cell 内无 name 的直属 Image 节点，原生 ClassChain 替代 XPath)
     CONVERSATION_AVATAR = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeImage[@visible='true' and (not(@name) or @name='')]",
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`]"
+        "/XCUIElementTypeImage[`visible == 1 AND (name == nil OR name == '')`]",
     )
 
     # 群聊标识图标
@@ -347,25 +348,31 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "type == 'XCUIElementTypeImage' AND name == 'ic_group_chat' AND visible == 1",
     )
 
-    # 会话标题/联系人或群聊名称 (使用 descendant 轴兼容被 Other 包裹的嵌套标题节点)
+    # 会话列表所有可见文本节点（原生 ClassChain 一次拉取，无全局切片、无 XPath，由页面层按缓存坐标零往返分组提取标题）
+    CONVERSATION_VISIBLE_TEXTS = (
+        AppiumBy.IOS_CLASS_CHAIN,
+        "**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`]/XCUIElementTypeStaticText[`visible == 1`]",
+    )
+
+    # 会话标题/联系人或群聊名称 (XPath 兜底保留供其他单次引用；HomePage.get_conversation_names 在 iOS 走 CONVERSATION_VISIBLE_TEXTS 极速路径)
     CONVERSATION_NAME = (
         AppiumBy.XPATH,
         "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[1]",
     )
 
-    # 会话最后更新时间标签 (每条 Cell 固定第 3 个文本节点，规避正文含冒号/日期时误命中)
+    # 会话最后更新时间标签 (WDA ClassChain 不支持按 Cell 分组切片 [3]，保留 XPath 避免多元素查询被全局截断为 1 条)
     CONVERSATION_TIME = (
         AppiumBy.XPATH,
         "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[3]",
     )
 
-    # 会话最新消息预览内容 (使用 descendant 轴与名称保持一致，避免嵌套场景错位成时间)
+    # 会话最新消息预览内容 (WDA ClassChain 不支持按 Cell 分组切片 [2]，保留 XPath 避免多元素查询被全局截断为 1 条)
     CONVERSATION_CONTENT = (
         AppiumBy.XPATH,
         "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[2]",
     )
 
-    # 会话未读消息数量气泡/红点 (有未读时为 Cell 第 4 个文本节点，规避纯数字消息或纯数字群名误命中)
+    # 会话未读消息数量气泡/红点 (WDA ClassChain 不支持按 Cell 分组切片 [4]，保留 XPath 避免多元素查询被全局截断为 1 条)
     CONVERSATION_UNREAD_COUNT = (
         AppiumBy.XPATH,
         "//XCUIElementTypeCell[@visible='true']/descendant::XCUIElementTypeStaticText[4]",
@@ -396,16 +403,16 @@ class _HomeLocatorIos(_CommonLocatorIos):
     CONVERSATION_DELETE_ICON = CONVERSATION_DELETE
     CONVERSATION_DELETE_TEXT = CONVERSATION_DELETE
 
-    # 会话隐藏
+    # 会话删除确认弹窗 - 仅不显示该聊天（对照真机 XML 校准：Table/Cell 内 StaticText，非 Button）
     CONVERSATION_HIDE = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND name CONTAINS '隐藏'",
+        "type == 'XCUIElementTypeStaticText' AND name == '仅不显示该聊天' AND visible == 1",
     )
 
-    # 会话删除确认弹窗 - 清空聊天记录并隐藏
+    # 会话删除确认弹窗 - 清空记录同时不显示聊天（对照真机 XML 校准：Table/Cell 内 StaticText，非 Button）
     CONVERSATION_DELETE_DIALOG_CLEAR_CHAT_RECORD = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeButton' AND (name CONTAINS '清空' OR name CONTAINS '记录')",
+        "type == 'XCUIElementTypeStaticText' AND (name == '清空记录同时不显示聊天' OR name BEGINSWITH '清空记录') AND visible == 1",
     )
 
     # 会话删除确认弹窗 - 确认删除 (复用通用弹窗确认按钮，自带最顶层 [-1] 防误点)
@@ -414,14 +421,14 @@ class _HomeLocatorIos(_CommonLocatorIos):
     # 会话删除确认弹窗 - 取消 (复用通用弹窗取消按钮，自带 visible == 1 防误点)
     CONVERSATION_DELETE_DIALOG_CANCEL = _CommonLocatorIos.DIALOG_CANCEL_BTN
 
-    # 置顶折叠入口与折叠数量
-    CONVERSATION_FOLD_ENTRY = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell[.//XCUIElementTypeStaticText[contains(@name, '折叠')]]",
-    )
+    # 置顶折叠入口与折叠数量（对照真机 XML 校准：Table 内直属 XCUIElementTypeOther[name="5个置顶聊天"] 含 StaticText，原生 Predicate 无 XPath）
     CONVERSATION_FOLD_COUNT_TEXT = (
-        AppiumBy.XPATH,
-        "//XCUIElementTypeCell//XCUIElementTypeStaticText[contains(@name, '折叠')]",
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeStaticText' AND (name CONTAINS '个置顶聊天') AND visible == 1",
+    )
+    CONVERSATION_FOLD_ENTRY = (
+        AppiumBy.IOS_PREDICATE,
+        "type == 'XCUIElementTypeOther' AND (name CONTAINS '个置顶聊天') AND visible == 1",
     )
     CONVERSATION_FOLD_VIEWGROUP = CONVERSATION_FOLD_ENTRY
 
@@ -443,10 +450,10 @@ class _HomeLocatorIos(_CommonLocatorIos):
         "//XCUIElementTypeCell[@visible='true']/XCUIElementTypeOther[number(@width) > 1 and number(@height) > 1]/XCUIElementTypeImage[@name='ic_message_group_meeting_call_in_progress']",
     )
 
-    # 会话未读/已读状态
+    # 会话未读/已读状态（真机实证 iOS 首页列表为 '[未读]...'/'[已读]...' 前缀拼接在消息预览中，同时兼容独立 '未读'/'已读' 节点）
     CONVERSATION_UNREAD = (
         AppiumBy.IOS_PREDICATE,
-        "type == 'XCUIElementTypeStaticText' AND name IN {'未读', '已读'}",
+        "type == 'XCUIElementTypeStaticText' AND (name BEGINSWITH '[未读]' OR name BEGINSWITH '[已读]' OR name IN {'未读', '已读'}) AND visible == 1",
     )
 
     # 会话强提醒前缀标签 (@人的消息、进群验证消息，规避 [密信]/[动态表情] 等普通消息误命中)
@@ -502,6 +509,15 @@ class _HomeLocatorIos(_CommonLocatorIos):
     def get_conver_by_name(cls, name: str) -> Tuple[str, str]:
         """按会话或联系人名称定位首页会话标题 (iOS Cell 自身 name 为空，需匹配子级可见 StaticText)"""
         return cls.get_session_title_by_name(name, match_type="exact")
+
+    @classmethod
+    def get_visible_conversation_title_at(cls, index: int = 0) -> Tuple[str, str]:
+        """按 0-based 可见行索引单元素直达首页会话标题（避免拉取整屏 30+ 文本节点导致 ~10s 序列化耗时）"""
+        pos = max(0, int(index)) + 1
+        return (
+            AppiumBy.IOS_CLASS_CHAIN,
+            f"**/XCUIElementTypeTable[`visible == 1`][1]/XCUIElementTypeCell[`visible == 1`][{pos}]/XCUIElementTypeStaticText[1]",
+        )
 
     @classmethod
     def get_session_title_by_name(cls, name: str, match_type: str = "exact") -> Tuple[str, str]:
@@ -600,11 +616,12 @@ class _HomeLocatorIos(_CommonLocatorIos):
 
     @classmethod
     def get_read_status_by_name(cls, name: str) -> Tuple[str, str]:
-        """精确获取某一个会话的消息阅读状态 (未读/已读)"""
+        """精确获取某一个会话的消息阅读状态（真机实证 iOS 首页列表为 '[未读]...'/'[已读]...' 前缀拼接在预览文本中，兼容独立节点）"""
         safe_name = name.replace("'", "\\'")
         return (
             AppiumBy.XPATH,
-            f"//XCUIElementTypeCell[descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]//XCUIElementTypeStaticText[@name='未读' or @name='已读']",
+            f"//XCUIElementTypeCell[@visible='true' and descendant::XCUIElementTypeStaticText[1][@name='{safe_name}']]"
+            "//XCUIElementTypeStaticText[starts-with(@name, '[未读]') or starts-with(@name, '[已读]') or @name='未读' or @name='已读']",
         )
 
     @classmethod

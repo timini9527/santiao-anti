@@ -142,6 +142,27 @@ class ChatListPage(ChatPage):
         """
         return self._find_session_element_in_list(target_name, match_type=match_type, timeout=timeout) is not None
 
+    # 显式等待指定会话从当前列表消失（规避删除/隐藏退场动画造成的偶发误判）
+    def wait_until_session_disappear(
+        self,
+        target_name: str,
+        match_type: str = "exact",
+        timeout: float = 3.0,
+    ) -> bool:
+        """等待指定会话从当前首页列表中彻底消失，消失返回 True，超时仍存在返回 False。"""
+        logger.info(f"{LogIcon.WAIT} 等待会话【{target_name}】从列表中消失(超时: {timeout}s)...")
+        if self._platform_name == "ios":
+            return self.wait_until_element_disappear(
+                HL.get_session_title_by_name(target_name, match_type=match_type),
+                timeout=timeout,
+            )
+        deadline = time.time() + max(float(timeout), 0.5)
+        while time.time() <= deadline:
+            if self._find_session_element_in_list(target_name, match_type=match_type, timeout=0.3) is None:
+                return True
+            time.sleep(0.25)
+        return False
+
     # 会话左滑设置
     def _get_row_element_by_name(self, target_name: str, match_type: str = "exact") -> Optional[WebElement]:
         """
@@ -199,27 +220,38 @@ class ChatListPage(ChatPage):
         return False
 
     # 进入私聊或群聊通用 方法
-    def common_enter_chat(self, chat_name: str, result_locator: Optional[tuple] = None, match_type: str = "exact", timeout: int = 2) -> None:
+    def common_enter_chat(
+        self,
+        chat_name: str,
+        result_locator: Optional[tuple] = None,
+        match_type: str = "exact",
+        timeout: int = 2,
+        prefer_search: bool = False,
+    ) -> None:
         """
-        [通用逻辑] 进入会话：优先列表查找 -> 失败则走搜索栏搜索
+        [通用逻辑] 进入会话：默认优先列表查找 -> 失败则走搜索栏搜索；已知会话已隐藏/不在列表时可传 prefer_search=True 直走搜索提速。
         :param chat_name: 目标名称 (私聊名 或 群聊名)
         :param result_locator: 搜索结果的点击定位符 (如果不传，默认尝试点击包含名字的元素)
         :param match_type: "exact" (精确匹配) 或 "partial" (部分匹配)
         :param timeout: 超时时间
+        :param prefer_search: True 时跳过首页列表遍历，直接通过顶部/底部搜索入口检索进入
         """
-        logger.info(f"{LogIcon.ACTION} 准备进入会话: 【{chat_name}】")
-        # 1. 尝试在列表直接点击
-        if self.enter_session(chat_name, match_type=match_type, timeout=timeout):
-            logger.info(f"{LogIcon.SUCCESS} 在首页列表中找到并成功进入: {chat_name}")
-            return
+        logger.info(f"{LogIcon.ACTION} 准备进入会话: 【{chat_name}】(prefer_search={prefer_search})")
+        # 1. 尝试在列表直接点击（已知会话已隐藏时直接跳过，避免无意义等待 timeout）
+        if not prefer_search:
+            if self.enter_session(chat_name, match_type=match_type, timeout=timeout):
+                logger.info(f"{LogIcon.SUCCESS} 在首页列表中找到并成功进入: {chat_name}")
+                return
+            logger.info(f"{LogIcon.FAIL} 列表未找到 {chat_name}，检查并执行搜索...")
+        else:
+            logger.info(f"{LogIcon.ACTION} 跳过列表遍历，直走搜索入口检索会话: 【{chat_name}】...")
 
-        logger.info(f"{LogIcon.FAIL} 列表未找到 {chat_name}，检查并执行搜索...")
         search_el = self.find_element(HL.SEARCH_INPUT, timeout=1, raise_exception=False, expect_missing=True)
         if search_el is None:
             logger.info(f"{LogIcon.WARN} 当前未在搜索可用页面，尝试先归位回主页...")
             from pages.main.main_page import MainPage
             MainPage(self.driver).go_to_main_page(timeout=0.8, max_retries=2)
-            if self.enter_session(chat_name, match_type=match_type, timeout=timeout):
+            if not prefer_search and self.enter_session(chat_name, match_type=match_type, timeout=timeout):
                 logger.info(f"{LogIcon.SUCCESS} 归位后在首页列表中找到并成功进入: {chat_name}")
                 return
         logger.info(f"{LogIcon.ACTION} 点击搜索框并输入关键词...")
@@ -519,12 +551,22 @@ class ChatListPage(ChatPage):
         :param timeout: 超时时间 (秒)
         :return: bool 是否匹配成功
         """
+        target_clean = self.clean_ui_text(expect_name.strip())
         end_time = time.time() + timeout
         while time.time() < end_time:
-            elements = self.find_elements(HL.CONVERSATION_NAME, timeout=1, raise_exception=False)
-            if elements:
-                names = self.clean_ui_text([self.read_element_attr(e, "text") for e in elements if e])
-                if names and names[0] == expect_name:
+            if self._platform_name == "ios":
+                first_el = self.find_element(
+                    HL.CONVERSATION_FIRST_VISIBLE_ITEM,
+                    timeout=1,
+                    raise_exception=False,
+                    expect_missing=True,
+                )
+            else:
+                elements = self.find_elements(HL.CONVERSATION_NAME, timeout=1, raise_exception=False, expect_missing=True)
+                first_el = elements[0] if elements else None
+            if first_el is not None:
+                first_name = self.clean_ui_text(self.read_element_attr(first_el, "text").strip())
+                if first_name == target_clean:
                     return True
             time.sleep(0.3)
         return False
